@@ -11,26 +11,14 @@
             "id": "ce41653708aa2b37",
             "type": "leaf",
             "state": {
-              "type": "empty",
-              "state": {},
+              "type": "markdown",
+              "state": {
+                "file": "requirements/SRS.md",
+                "mode": "source",
+                "source": false
+              },
               "icon": "lucide-file",
-              "title": "Nova aba"
-            }
-          }
-        ]
-      },
-      {
-        "id": "6687381973b435e7",
-        "type": "tabs",
-        "children": [
-          {
-            "id": "0ea0e0657202a2cc",
-            "type": "leaf",
-            "state": {
-              "type": "graph",
-              "state": {},
-              "icon": "lucide-git-fork",
-              "title": "Visualização em gráfico"
+              "title": "SRS"
             }
           }
         ]
@@ -111,6 +99,7 @@
             "state": {
               "type": "backlink",
               "state": {
+                "file": "requirements/SRS.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -129,6 +118,7 @@
             "state": {
               "type": "outgoing-link",
               "state": {
+                "file": "requirements/SRS.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
@@ -171,7 +161,7 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "Bem-vindo.md",
+                "file": "requirements/SRS.md",
                 "followCursor": false,
                 "showSearch": false,
                 "searchQuery": ""
@@ -198,8 +188,16 @@
       "bases:Criar nova base": false
     }
   },
-  "active": "f8cd8def9edac98f",
+  "active": "ce41653708aa2b37",
   "lastOpenFiles": [
-    "Bem-vindo.md"
+    "Bem-vindo.md",
+    "modeling",
+    "Nova pasta",
+    "specs",
+    "requirements/SRS.md",
+    "requirements",
+    "requiriments",
+    "SRS.md",
+    "DRS_aplicativo_estudos_simulados.md"
   ]
 }
