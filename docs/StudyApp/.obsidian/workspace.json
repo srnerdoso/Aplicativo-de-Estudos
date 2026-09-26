@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "discipline.md",
-                "mode": "preview",
+                "file": "modeling/domain/modelo-conceitual.md",
+                "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "discipline"
+              "title": "modelo-conceitual"
             }
           }
         ]
@@ -188,8 +188,9 @@
       "bases:Criar nova base": false
     }
   },
-  "active": "f8cd8def9edac98f",
+  "active": "9f0be8fd7f3f9643",
   "lastOpenFiles": [
+    "modeling/usecases",
     "specs",
     "modeling/Sem título.canvas",
     "modeling/Sem título.md",
