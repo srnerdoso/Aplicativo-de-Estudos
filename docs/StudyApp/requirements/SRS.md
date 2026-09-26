@@ -1118,17 +1118,51 @@ projeto/
     └── ...
 ```
 
-### DR-02 — PlantUML
-A modelagem UML deverá utilizar **PlantUML como formato-fonte dos diagramas**.
+### DR-02 — Mermaid como formato padrão de diagramas
+A documentação deverá utilizar **Mermaid como formato padrão para diagramas**.
 
-Os diagramas deverão ser armazenados como arquivos `.puml` dentro do vault, permitindo versionamento pelo Git, edição por agentes de IA, revisão das alterações por diff, geração dos diagramas, reutilização dos elementos entre diagramas e manutenção da modelagem como código.
+Os diagramas Mermaid deverão ser armazenados diretamente em arquivos Markdown sempre que isso for adequado, permitindo:
 
-O vault deverá utilizar o **plugin PlantUML para Obsidian** para renderização dos diagramas PlantUML.
+- versionamento pelo Git;
+- edição por agentes de IA;
+- revisão das alterações por diff;
+- renderização nativa pelo GitHub;
+- visualização integrada no Obsidian;
+- manutenção dos diagramas junto da documentação que os explica.
 
-O Canvas nativo do Obsidian poderá ser utilizado para modelagem exploratória/conceitual, mas não será o formato principal da UML.
+Mermaid será tratado principalmente como uma ferramenta de documentação visual, e não como um modelo formal obrigatório que a implementação deverá seguir rigidamente.
 
-### DR-03 — Documentação orientada a agentes
-A documentação e os modelos deverão utilizar formatos que possam ser lidos, interpretados e modificados por agentes de IA, priorizando Markdown e PlantUML em detrimento de formatos exclusivamente gráficos.
+### DR-03 — Modelagem formal seletiva
+A modelagem formal não deverá ser obrigatória para todo o sistema.
+
+Deverão ser formalizadas principalmente as decisões que possuam impacto relevante no domínio ou na arquitetura, como:
+
+- entidades centrais do domínio;
+- relacionamentos importantes;
+- agregados e Aggregate Roots, quando necessários;
+- invariantes relevantes;
+- limites de módulos ou Bounded Contexts;
+- fluxos de negócio críticos;
+- decisões arquiteturais que exijam representação estrutural.
+
+Detalhes de implementação e estruturas sujeitas a mudanças frequentes poderão ser documentados por diagramas derivados da implementação, sem obrigação de manter um modelo formal completo e sincronizado com o código.
+
+O objetivo é reduzir o custo de manutenção da documentação em um processo de desenvolvimento ágil e iterativo.
+
+### DR-04 — Canvas para exploração
+O Canvas nativo do Obsidian poderá ser utilizado para exploração visual, brainstorming e organização conceitual durante a análise e modelagem.
+
+O Canvas não será considerado fonte normativa do modelo e não substituirá os artefatos textuais versionados.
+
+### DR-05 — Documentação orientada a agentes
+A documentação e os modelos deverão utilizar formatos que possam ser lidos, interpretados e modificados por agentes de IA, priorizando **Markdown e Mermaid** em detrimento de formatos exclusivamente gráficos.
+
+Os diagramas deverão ser considerados documentação derivada sempre que não houver uma decisão explícita de modelagem formal associada a eles. A documentação deverá permanecer compatível com o fluxo de desenvolvimento orientado por SDD.
+
+### DR-06 — Uso excepcional de outras linguagens de diagramas
+Outras linguagens de diagramas, incluindo PlantUML, poderão ser utilizadas quando Mermaid não representar adequadamente uma necessidade específica de modelagem.
+
+A introdução de outra linguagem deverá ocorrer de forma localizada, sem exigir a conversão dos diagramas existentes.
 
 ---
 
@@ -1187,15 +1221,15 @@ O sistema deverá ser considerado aderente aos requisitos quando:
 
 # 29. Próxima etapa
 
-Com o DRS consolidado, a próxima etapa recomendada é a **modelagem conceitual**, começando por:
+Com o DRS consolidado, a próxima etapa recomendada é a **modelagem conceitual seletiva**, começando por:
 
-1. identificação das entidades;
-2. Value Objects;
-3. relacionamentos;
-4. agregados e Aggregate Roots;
-5. regras de invariantes;
-6. módulos/bounded contexts;
-7. casos de uso;
-8. diagramas necessários.
+1. identificação das entidades centrais;
+2. Value Objects relevantes;
+3. relacionamentos importantes;
+4. agregados e Aggregate Roots quando necessários;
+5. invariantes e regras de domínio;
+6. módulos/Bounded Contexts;
+7. casos de uso prioritários;
+8. identificação dos diagramas realmente úteis para documentação.
 
-A modelagem deve ser derivada deste DRS, sem introduzir funcionalidades que não estejam justificadas pelos requisitos.
+A modelagem deve ser derivada deste DRS, sem introduzir funcionalidades que não estejam justificadas pelos requisitos. Os diagramas não deverão ser tratados como uma barreira à evolução do sistema: quando os requisitos, o SDD ou a implementação mudarem, a documentação deverá ser atualizada conforme a necessidade e o nível de formalidade de cada artefato.

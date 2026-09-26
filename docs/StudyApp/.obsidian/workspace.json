@@ -8,17 +8,17 @@
         "type": "tabs",
         "children": [
           {
-            "id": "ce41653708aa2b37",
+            "id": "9f0be8fd7f3f9643",
             "type": "leaf",
             "state": {
               "type": "markdown",
               "state": {
-                "file": "requirements/SRS.md",
-                "mode": "source",
+                "file": "discipline.md",
+                "mode": "preview",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "SRS"
+              "title": "discipline"
             }
           }
         ]
@@ -188,13 +188,18 @@
       "bases:Criar nova base": false
     }
   },
-  "active": "ce41653708aa2b37",
+  "active": "f8cd8def9edac98f",
   "lastOpenFiles": [
+    "specs",
+    "modeling/Sem título.canvas",
+    "modeling/Sem título.md",
+    "discipline.md",
+    "modeling/knowledge_organization.puml",
+    "requirements/SRS.md",
     "Bem-vindo.md",
     "modeling",
     "Nova pasta",
     "specs",
-    "requirements/SRS.md",
     "requirements",
     "requiriments",
     "SRS.md",
