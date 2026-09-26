@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "modeling/domain/modelo-conceitual.md",
+                "file": "modeling/usecases/organizacao-conhecimento.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "modelo-conceitual"
+              "title": "organizacao-conhecimento"
             }
           }
         ]
@@ -190,6 +190,9 @@
   },
   "active": "9f0be8fd7f3f9643",
   "lastOpenFiles": [
+    "modeling/domain/modelo-conceitual.md",
+    "modeling/usecases/organizacao-conhecimento.md",
+    "modeling/usecases/Não confirmado 369754.crdownload",
     "modeling/usecases",
     "specs",
     "modeling/Sem título.canvas",

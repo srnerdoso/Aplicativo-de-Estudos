@@ -1,4 +1,5 @@
 ### Obsidian ###
-.obsidian/workspace.json
-.obsidian/graph.json
-.obsidian/appearance.json
+*.obsidian/workspace.json
+*.obsidian/graph.json
+*.obsidian/appearance.json
+*.obsidian/workspace.json
