@@ -20,8 +20,8 @@ Este documento **não define implementação** e não substitui o DRS como fonte
 
 ### Requisitos abrangidos neste recorte
 
-- RF-01 a RF-14.
-- RN-06.
+- [[SRS#RF-01 — Gerenciamento de disciplinas|RF-01]] a [[SRS#RF-14 — Origem da questão|RF-14]].
+- [[SRS#RN-06 — Questões geradas|RN-06]].
 - Regras e decisões de modelagem já registradas no modelo conceitual.
 
 Requisitos de simulados, tentativas, estatísticas, materiais, RAG, sincronização e configurações ficam fora do escopo detalhado deste documento, embora alguns casos possam posteriormente depender deles.
@@ -113,7 +113,7 @@ flowchart LR
 - Dados inválidos devem impedir a operação.
 - Dependências de exclusão que não estejam definidas pelo DRS não devem ser inventadas nesta etapa; devem ser resolvidas durante a modelagem dos agregados e das regras de ciclo de vida.
 
-**Requisitos relacionados:** RF-01.
+**Requisitos relacionados:** [[SRS#RF-01 — Gerenciamento de disciplinas|RF-01]].
 
 **Observação de modelagem:** o modelo conceitual considera Disciplina como candidata a raiz do agregado `KnowledgeTree`, mas essa fronteira ainda deve ser validada pelos casos de uso e pelas regras de exclusão.
 
@@ -137,7 +137,7 @@ flowchart LR
 4. O sistema persiste a operação.
 5. O sistema apresenta o estado atualizado.
 
-**Requisitos relacionados:** RF-02.
+**Requisitos relacionados:** [[SRS#RF-02 — Gerenciamento de assuntos|RF-02]].
 
 **Regra relacionada:** R-02 / hierarquia de assuntos.
 
@@ -161,7 +161,7 @@ flowchart LR
 4. O sistema persiste a alteração.
 5. O sistema apresenta o estado atualizado.
 
-**Requisitos relacionados:** RF-03.
+**Requisitos relacionados:** [[SRS#RF-03 — Gerenciamento de subassuntos|RF-03]].
 
 **Observação:** o DRS exige a existência de subassuntos, mas não detalha regras adicionais de exclusão, portanto essas regras permanecem pendentes de modelagem.
 
@@ -203,7 +203,7 @@ flowchart LR
 - Conteúdo incompatível com o tipo de questão deve ser rejeitado.
 - O DRS não exige um fluxo de aprovação para questões criadas manualmente.
 
-**Requisitos relacionados:** RF-04, RF-05, RF-06, RF-09, RF-11, RF-13, RF-14.
+**Requisitos relacionados:** [[SRS#RF-04 — Associação de questões|RF-04]], [[SRS#RF-05 — Questões sem classificação|RF-05]], [[SRS#RF-06 — Criação manual de questões|RF-06]], [[SRS#RF-09 — Tipos de questão|RF-09]], [[SRS#RF-11 — Dificuldade|RF-11]], [[SRS#RF-13 — Metadados de questão|RF-13]], [[SRS#RF-14 — Origem da questão|RF-14]].
 
 **Regras relacionadas:** R-03 / independência temática; R-05 / edição estrutural.
 
@@ -238,9 +238,9 @@ flowchart LR
 - Uma questão gerada não pode entrar automaticamente como questão definitiva.
 - A dificuldade pode ser sugerida ou definida pela IA, mas continua editável pelo usuário.
 
-**Requisitos relacionados:** RF-07, RF-09, RF-11, RF-13, RF-14, RF-73 e RF-78.
+**Requisitos relacionados:** [[SRS#RF-07 — Geração de questões por IA|RF-07]], [[SRS#RF-09 — Tipos de questão|RF-09]], [[SRS#RF-11 — Dificuldade|RF-11]], [[SRS#RF-13 — Metadados de questão|RF-13]], [[SRS#RF-14 — Origem da questão|RF-14]], [[SRS#RF-73 — Questões geradas como rascunho|RF-73]] e [[SRS#RF-78 — Falha do provedor|RF-78]].
 
-**Regra relacionada:** RN-06.
+**Regra relacionada:** [[SRS#RN-06 — Questões geradas|RN-06]].
 
 ---
 
@@ -271,7 +271,7 @@ flowchart LR
 - TXT;
 - formatos Anki.
 
-**Requisitos relacionados:** RF-08, RF-14, RF-133, RF-134 e RF-135.
+**Requisitos relacionados:** [[SRS#RF-08 — Importação de questões|RF-08]], [[SRS#RF-14 — Origem da questão|RF-14]], [[SRS#RF-133 — Importação|RF-133]], [[SRS#RF-134 — Detecção de duplicidade|RF-134]] e [[SRS#RF-135 — Conflitos de importação|RF-135]].
 
 **Observação:** o detalhamento de importação foi mantido neste documento apenas no nível necessário para o domínio de questões; regras de formatos e mapeamento de campos devem ser detalhadas posteriormente na modelagem de importação.
 
@@ -301,9 +301,9 @@ flowchart LR
 - O usuário pode editar antes de aprovar.
 - A edição pode incluir alteração estrutural da questão.
 
-**Requisitos relacionados:** RF-07, RF-73, RF-74 e RF-75.
+**Requisitos relacionados:** [[SRS#RF-07 — Geração de questões por IA|RF-07]], [[SRS#RF-73 — Questões geradas como rascunho|RF-73]], [[SRS#RF-74 — Aprovação de questão|RF-74]] e [[SRS#RF-75 — Revisão de correção|RF-75]].
 
-**Regras relacionadas:** RN-06 e R-04.
+**Regras relacionadas:** [[SRS#RN-06 — Questões geradas|RN-06]] e R-04.
 
 **Decisão de modelagem existente:** rejeitar um rascunho de IA não o envia para a lixeira.
 
@@ -339,7 +339,7 @@ flowchart LR
 - dificuldade, quando tratada pelo UC-10;
 - classificação temática, quando tratada pelo UC-09.
 
-**Requisitos relacionados:** RF-06, RF-09, RF-12 e RF-13.
+**Requisitos relacionados:** [[SRS#RF-06 — Criação manual de questões|RF-06]], [[SRS#RF-09 — Tipos de questão|RF-09]], [[SRS#RF-12 — Edição de dificuldade|RF-12]] e [[SRS#RF-13 — Metadados de questão|RF-13]].
 
 **Regra relacionada:** R-05 / edição estrutural.
 
@@ -366,7 +366,7 @@ flowchart LR
 5. O sistema preserva a possibilidade de a questão permanecer sem classificação.
 6. Quando uma associação ocorre em nível inferior, o sistema deriva a associação aos níveis superiores conforme a decisão de modelagem vigente.
 
-**Requisitos relacionados:** RF-04 e RF-05.
+**Requisitos relacionados:** [[SRS#RF-04 — Associação de questões|RF-04]] e [[SRS#RF-05 — Questões sem classificação|RF-05]].
 
 **Regras relacionadas:** R-03 / independência temática e decisão de associação temática herdada.
 
@@ -391,7 +391,7 @@ flowchart LR
 3. A dificuldade é associada à questão.
 4. O usuário pode alterar o valor posteriormente.
 
-**Requisitos relacionados:** RF-11 e RF-12.
+**Requisitos relacionados:** [[SRS#RF-11 — Dificuldade|RF-11]] e [[SRS#RF-12 — Edição de dificuldade|RF-12]].
 
 **Observação:** os valores concretos e a semântica dos níveis de dificuldade ainda precisam ser definidos no refinamento do domínio.
 
