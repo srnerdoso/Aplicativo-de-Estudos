@@ -54,3 +54,4 @@ Este documento modela os casos de uso do Bounded Context **Ciclo de Vida, Import
 ### UC-54 — Restaurar pacote de dados exportados com segurança
 1. O usuário seleciona um pacote anteriormente exportado para restauração ([[SRS#RF-137 — Restauração segura|RF-137]]).
 2. O sistema gera automaticamente um backup `pre_restore` do estado atual (`RN-25`) e aplica a restauração do pacote.
+

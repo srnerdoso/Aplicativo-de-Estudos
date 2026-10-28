@@ -67,3 +67,4 @@
   - manifesto do snapshot (`BackupManifest { id, trigger: 'scheduled' | 'manual' | 'pre_restore', createdAt, appVersion, sha256Checksum }`);
   - referências/arquivos locais de materiais e Skills instalados, **excluindo estritamente credenciais e segredos** ([[SRS#RF-123 — Credenciais não sincronizadas|RF-123]]).
 - O agendador `BackupSchedulerService` executa a cada `intervalMinutes` (padrão `30`, [[SRS#RF-110 — Intervalo|RF-110]]) quando houve alteração no banco desde o último snapshot, e o `BackupRetentionService` remove automaticamente snapshots com idade superior a `retentionDays` (padrão `2 dias`, [[SRS#RF-111 — Retenção|RF-111]], [[SRS#RF-113 — Limpeza|RF-113]]).
+
