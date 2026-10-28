@@ -78,8 +78,8 @@ foreach ($f in $docFiles) {
     $lines = Get-Content $f.FullName -Encoding UTF8
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
-        $matches = [regex]::Matches($line, '\[\[([^\]]+)\]\]')
-        foreach ($m in $matches) {
+        $regexMatches = [regex]::Matches($line, '\[\[([^\]]+)\]\]')
+        foreach ($m in $regexMatches) {
             $totalLinks++
             $raw = $m.Groups[1].Value
             # Separar label por \| ou |
@@ -131,8 +131,8 @@ foreach ($f in $docFiles) {
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
         if ($line -match '^\s*\|.*\|\s*$') {
-            $matches = [regex]::Matches($line, '\[\[([^\]]+)\]\]')
-            foreach ($m in $matches) {
+            $regexMatches = [regex]::Matches($line, '\[\[([^\]]+)\]\]')
+            foreach ($m in $regexMatches) {
                 $inner = $m.Groups[1].Value
                 if ($inner -match '(?<!\\)\|') {
                     $unescapedPipes += [PSCustomObject]@{
