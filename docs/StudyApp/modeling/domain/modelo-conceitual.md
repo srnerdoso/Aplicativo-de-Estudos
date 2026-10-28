@@ -43,13 +43,13 @@ Ele foi identificado como o Documento de Requisitos de Software (DRS), **Versão
 | **OriginInfo** | Agrupa os dados de Origem (Manual, IA, Importação) com a data de criação. |
 | **Bibliography** | Agrupa a string de referência bibliográfica e a página ([[SRS#RF-13 — Metadados de questão|RF-13]]), conceitos que só fazem sentido juntos. |
 | **Difficulty** | Atributo classificador e comparável, sem necessidade de identidade. |
-| **ApprovalStatus** | Representa o estado (Rascunho, Aprovado, Rejeitado) decorrente da [[SRS#RN-06 — Questões geradas|RN-06]]. |
+| **ApprovalStatus** | Representa o estado (Rascunho, Aprovado) decorrente da [[SRS#RN-06 — Questões geradas\|RN-06]]. A rejeição não é um estado: move a questão para a lixeira ([[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA\|D-03]]). |
 
 ## 6. Relacionamentos
 | Origem | Relação | Destino | Cardinalidade | Significado |
 | ------ | ------- | ------- | ------------- | ----------- |
-| Assunto | Pertence a | Disciplina | 1:1 | Subordinação obrigatória do tema maior. |
-| Subassunto | Pertence a | Assunto | 1:1 | Subordinação hierárquica. |
+| Assunto | Pertence a | Disciplina | N:1 | Cada Assunto pertence a exatamente uma Disciplina; uma Disciplina tem 0..* Assuntos ([[decisoes-organizacao-conhecimento#D-01 — Cardinalidade da hierarquia\|D-01]]). |
+| Subassunto | Pertence a | Assunto | N:1 | Cada Subassunto pertence a exatamente um Assunto; um Assunto tem 0..* Subassuntos ([[decisoes-organizacao-conhecimento#D-01 — Cardinalidade da hierarquia\|D-01]]). |
 | Questão | Classificada em | Conhecimento (Nó) | N:M | A questão vinculada a um nó inferior (ex: Subassunto) infere automaticamente a associação aos nós ascendentes. |
 | Questão | Possui | QuestionContent | 1:1 | Composição forte da estrutura de avaliação. |
 
@@ -59,17 +59,17 @@ Ele foi identificado como o Documento de Requisitos de Software (DRS), **Versão
 | R-01 | Obrigação do Rascunho | Questão, ApprovalStatus, OriginInfo | [[SRS#RN-06 — Questões geradas|RN-06]], [[SRS#RF-73 — Questões geradas como rascunho|RF-73]] |
 | R-02 | Hierarquia de Assuntos | Disciplina, Assunto | [[SRS#RF-02 — Gerenciamento de assuntos|RF-02]] |
 | R-03 | Independência Temática | Questão, Conhecimento | [[SRS#RF-05 — Questões sem classificação|RF-05]] |
-| R-04 | Descarte de Rascunho | Questão | Decisão de Modelagem |
+| R-04 | Rejeição de Rascunho vai para a Lixeira | Questão, ApprovalStatus | [[SRS#RF-138 — Lixeira\|RF-138]], [[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA\|D-03]] |
 | R-05 | Edição Estrutural | Questão, QuestionContent | Decisão de Modelagem |
 
-* **R-04**: Rascunhos rejeitados são destruídos permanentemente, sem passar pela lixeira.
+* **R-04**: Rejeitar um rascunho o move para a lixeira, como qualquer exclusão; restaurado, ele volta como Rascunho ([[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA|D-03]], revoga a versão anterior desta regra).
 * **R-05**: A edição do gabarito ou opções de uma questão altera a entidade original, e não cria uma nova versão.
 
 ## 8. Decisões de modelagem consolidadas
 1. **Associação Temática Herdada:** A associação da questão ocorre em um nível específico (ex: Subassunto), inferindo automaticamente o pertencimento à Disciplina pai e Assunto pai para fins de estatística.
 2. **Ciclo de vida de Tags:** Tags não são entidades com identidade própria; são strings livres inseridas e gerenciadas pelo usuário na própria questão.
-3. **Aprovação de Questões Rascunho ([[SRS#RN-06 — Questões geradas|RN-06]]):** Ao rejeitar uma questão gerada por IA, ela é destruída permanentemente, não sendo enviada para a lixeira.
-4. **Edição Pós-Uso:** Alterar o conteúdo (`QuestionContent`) de uma questão já resolvida altera o registro original na base.
+3. **Aprovação de Questões Rascunho ([[SRS#RN-06 — Questões geradas|RN-06]]):** Ao rejeitar uma questão gerada por IA, ela é enviada para a lixeira ([[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA|D-03]]).
+4. **Edição Pós-Uso:** Alterar o conteúdo (`QuestionContent`) de uma questão já resolvida altera o registro original na base; a Tentativa preserva o que foi apresentado por meio de um snapshot ([[decisoes-organizacao-conhecimento#D-05 — Edição de questões já utilizadas|D-05]]).
 
 ## 9. Possíveis Aggregates
 * **Aggregate: Question**
@@ -77,10 +77,8 @@ Ele foi identificado como o Documento de Requisitos de Software (DRS), **Versão
   * **Objetos pertencentes**: QuestionContent, Bibliography, OriginInfo, Tags, Difficulty, ApprovalStatus.
   * **Motivo da fronteira**: A Questão é uma fronteira transacional óbvia. Você não edita as opções de resposta isoladamente num vácuo, você edita a *Questão*. Alterar o gabarito ou as opções tem impactos semânticos na validade do bloco inteiro.
   * **Invariantes protegidas**: A questão não pode ter gabarito nulo; Se for tipo V/F as opções só podem ser booleanas; Questões vindas da IA entram obrigatoriamente com o `ApprovalStatus` de "Rascunho".
-* **Aggregate: KnowledgeTree (Árvore de Conhecimento)**
-  * **Root**: Disciplina.
-  * **Objetos pertencentes**: Assuntos, Subassuntos.
-  * **Motivo da fronteira (Candidato a revisão)**: Embora você possa querer editar um Subassunto sozinho, as estatísticas de desempenho ([[SRS#RF-36 — Dimensões estatísticas|RF-36]], [[SRS#RF-42 — Evolução|RF-42]]) fluem hierarquicamente. Excluir uma Disciplina cascateia na exclusão (ou orfandade) de assuntos. Tratar a árvore como um Aggregate forte garante que um Assunto nunca seja inserido numa Disciplina inexistente.
+* **Aggregate: KnowledgeTree (Árvore de Conhecimento)** — **descartado.**
+  * Disciplina, Assunto e Subassunto passaram a ser agregados independentes, com referência ao pai por ID ([[decisoes-organizacao-conhecimento#D-02 — Fronteira dos agregados da hierarquia|D-02]]). Ver [[modelo-dominio-questoes]].
 
 ## 10. Possíveis fronteiras de Bounded Context
 1. **Contexto de Organização do Conhecimento (Core Domain):**
@@ -128,8 +126,8 @@ classDiagram
         +DateTime createdAt
     }
 
-    Disciplina "1" *-- "0..*" Assunto : contains
-    Assunto "1" *-- "0..*" Subassunto : contains
+    Assunto "0..*" --> "1" Disciplina : pertence a
+    Subassunto "0..*" --> "1" Assunto : pertence a
 
     Questao *-- "1" QuestionContent : has content
     Questao *-- "0..1" Bibliography : has
@@ -139,3 +137,7 @@ classDiagram
     Questao "0..*" --> "0..*" Assunto : relates to
     Questao "0..*" --> "0..*" Subassunto : relates to
 ```
+
+## 12. Refinamento posterior
+Este modelo conceitual foi refinado em [[modelo-dominio-questoes]], aplicando as decisões de [[decisoes-organizacao-conhecimento]].
+
