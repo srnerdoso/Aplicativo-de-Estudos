@@ -204,8 +204,7 @@ Aplicativo de Estudos/
 │   │   ├── modeling/                       # Modelos de domínio tático e casos de uso
 │   │   └── architecture/                   # Especificações de arquitetura, persistência e segurança
 │   └── superpowers/                        # Especificações de design e planos detalhados de tarefas
-├── AGENTS.md                               # Regra hierárquica raiz e protocolo operacional para agentes de IA
-├── CONTEXT.md                              # Mapa técnico de alta densidade (< 15 KB) para agentes de IA
+├── AGENTS.md                               # Documento central AI-First (Arquitetura, Guardrails, Bounded Contexts, SQLite e Roteamento)
 └── README.md                               # Este arquivo (Portal de entrada e visão human-first)
 ```
 
@@ -251,6 +250,6 @@ O desenvolvimento do StudyApp segue um planejamento rigoroso dividido em fases e
 3. Consulte o esquema de dados em [persistencia-sqlite.md](docs/StudyApp/architecture/persistencia-sqlite.md) antes de criar novos fluxos de persistência.
 
 ### Para Agentes de IA (Antigravity e Subagentes)
-* O arquivo `CONTEXT.md` (na raiz do repositório) foi projetado com máxima densidade de contexto técnico para guiar o planejamento e a codificação.
-* Consulte sempre a **Tabela de Roteamento Tarefa $\rightarrow$ Especificação** em `CONTEXT.md` para ler apenas os documentos estritamente necessários antes de iniciar qualquer tarefa.
+* O arquivo `AGENTS.md` (na raiz do repositório) foi projetado com máxima densidade de contexto técnico (AI-First) para guiar o planejamento e a codificação, sendo descoberto automaticamente pelo Antigravity.
+* Consulte sempre a **Tabela de Roteamento Tarefa $\rightarrow$ Especificação** em `AGENTS.md` para ler apenas os documentos estritamente necessários antes de iniciar qualquer tarefa.
 * Utilize as skills locais de `.agents/skills/` (`studyapp-spec-navigator`, `studyapp-domain-builder`, `studyapp-docs-auditor`) para garantir conformidade imediata com a arquitetura e os invariantes do projeto.
