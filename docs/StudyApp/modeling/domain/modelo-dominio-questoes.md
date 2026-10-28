@@ -292,9 +292,9 @@ Cópia imutável gravada pela Tentativa quando a questão é apresentada ([[SRS#
 
 ## 9. Pendências remanescentes
 
-- **PA-01 — Níveis de dificuldade:** valores e semântica de `DifficultyLevel` ([[SRS#RF-11 — Dificuldade|RF-11]], [[SRS#RN-19 — Dificuldade|RN-19]]). Precisa ser decidido antes de modelar a recuperação de pontos fracos.
-- **PA-02 — Classificação no snapshot:** decidir se `QuestionSnapshot` também guarda a classificação temática da época, o que afeta como as estatísticas por dimensão ([[SRS#RF-36 — Dimensões estatísticas|RF-36]]) reagem a uma reclassificação. Resolver na modelagem de Tentativa/Desempenho.
-- **PA-03 — Critério de duplicidade na importação:** o que torna duas questões "possivelmente duplicadas" ([[SRS#RF-134 — Detecção de duplicidade|RF-134]]). Resolver na modelagem de importação.
+- ~~**PA-01 — Níveis de dificuldade:**~~ Resolvido em [[decisoes-desempenho-pontos-fracos#DD-01 — Escala de DifficultyLevel e resolução de PA-01|DD-01]] (`Easy`, `Medium`, `Hard`).
+- ~~**PA-02 — Classificação no snapshot:**~~ Resolvido em [[decisoes-simulados-tentativas#DS-02 — Momento da captura do QuestionSnapshot|DS-02]] e [[decisoes-desempenho-pontos-fracos#DD-02 — Classificação temática nas estatísticas e resolução de PA-02|DD-02]].
+- ~~**PA-03 — Critério de duplicidade na importação:**~~ Resolvido em [[decisoes-ciclo-vida-importacao-backup#DL-02 — Critério de detecção de duplicidade na importação e resolução de PA-03 (RF-134)|DL-02]].
 
 ## 10. Próximo passo
 
