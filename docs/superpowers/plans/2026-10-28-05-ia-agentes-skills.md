@@ -35,7 +35,7 @@
     - `DA-05 — Composição dinâmica de contexto mínimo e orçamento de tokens (RN-11 e RNF-01)`
     - `DA-06 — Abstração AIProvider, modelo global, credenciais locais e falha de provedor`
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Registro de Decisões: IA, Agentes Especializados e Sistema de Skills (BC-05)
@@ -124,7 +124,7 @@
 - Quando uma chamada a `AIProvider` falha por rede, cota ou indisponibilidade ([[SRS#RF-78 — Falha do provedor|RF-78]], [[SRS#RNF-09 — Disponibilidade da IA|RNF-09]]), o sistema retorna um erro de domínio tipado (`AIProviderUnavailableError`), preserva os dados em tela, notifica o usuário e oferece a troca imediata para outro provedor/modelo configurado, sem bloquear nenhuma funcionalidade offline do aplicativo ([[SRS#RF-145 — Operação offline|RF-145]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 6 headings de decisão**
+- [x] **Step 2: Verificar os 6 headings de decisão**
 
 Run:
 ```powershell
@@ -132,7 +132,7 @@ Select-String -Path "docs\StudyApp\decisions\decisoes-ia-agentes-skills.md" -Pat
 ```
 Expected: `6`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/decisions/decisoes-ia-agentes-skills.md
@@ -150,7 +150,7 @@ git commit -m "docs: record modeling decisions DA-01 to DA-06 for AI agents and 
 - Consumes: `SRS.md` (`RF-54` a `RF-78`, `RN-06`, `RN-07`, `RN-11` a `RN-14`), `decisoes-ia-agentes-skills.md`.
 - Produces: casos de uso `UC-37` a `UC-46` no arquivo `ia-agentes-skills`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Casos de Uso: IA, Agentes Especializados e Sistema de Skills (BC-05)
@@ -228,7 +228,7 @@ Este documento modela os casos de uso do Bounded Context **Orquestração de IA 
 1. Se uma Skill apresentar corrupção de manifesto ou tentar invocar uma ferramenta não declarada em seu manifesto / não aprovada pelo usuário, o `ToolExecutionGuard` aborta a chamada, registra log diagnóstico local e, em caso de violação estrutural, altera o estado da Skill para `blocked` ([[SRS#RF-66 — Bloqueio|RF-66]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 10 casos de uso (`UC-37` a `UC-46`)**
+- [x] **Step 2: Verificar os 10 casos de uso (`UC-37` a `UC-46`)**
 
 Run:
 ```powershell
@@ -236,12 +236,7 @@ Select-String -Path "docs\StudyApp\modeling\usecases\ia-agentes-skills.md" -Patt
 ```
 Expected: `10`
 
-- [ ] **Step 3: Commit**
-
-```powershell
-git add docs/StudyApp/modeling/usecases/ia-agentes-skills.md
-git commit -m "docs: add use cases UC-37 to UC-46 for AI agents and skills"
-```
+- [x] **Step 3: Commit**
 
 ---
 
@@ -258,7 +253,7 @@ git commit -m "docs: add use cases UC-37 to UC-46 for AI agents and skills"
   - Invariantes `AI-01` a `AI-12`;
   - Portas `AIProvider`, `ToolExecutionGuard`, `ContextComposerService`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Arquitetura e Modelo de Domínio Tático: IA, Agentes e Skills (BC-05)
@@ -420,7 +415,7 @@ interface ToolExecutionGuard {
 ```
 ~~~~
 
-- [ ] **Step 2: Verificar as 12 invariantes (`AI-01` a `AI-12`) e validar todos os wikilinks**
+- [x] **Step 2: Verificar as 12 invariantes (`AI-01` a `AI-12`) e validar todos os wikilinks**
 
 Run:
 ```powershell
@@ -448,7 +443,7 @@ foreach ($f in $files) {
 ```
 Expected: `12` na primeira linha e `links quebrados: 0` na última.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/architecture/arquitetura-ia-skills.md
