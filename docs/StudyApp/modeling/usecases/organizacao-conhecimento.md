@@ -454,7 +454,7 @@ As pendências que restam estão em [[modelo-dominio-questoes#9. Pendências rem
 O próximo passo não é criar mais diagramas de casos de uso. A partir deste documento, o refinamento deve seguir para:
 
 1. ~~**Agregados e invariantes**, validando principalmente `Question` e `KnowledgeTree`.~~ Concluído em [[modelo-dominio-questoes]].
-2. **Bounded Contexts**, verificando se Organização do Conhecimento deve permanecer como um único contexto ou ser separado de partes do domínio de questões.
+2. ~~**Bounded Contexts**, verificando se Organização do Conhecimento deve permanecer como um único contexto ou ser separado de partes do domínio de questões.~~ Concluído em [[context-map]].
 3. **Casos de uso transversais**, conectando Questão aos contextos de Simulado, Tentativa e Desempenho.
 4. **Diagramas de sequência**, somente para os fluxos que possuírem complexidade relevante.
 
