@@ -41,7 +41,7 @@ Ele foi identificado como o Documento de Requisitos de Software (DRS), **Versão
 | -------- | ------------- |
 | **QuestionContent** | Representa o conteúdo (enunciado, opções, gabarito ou resposta esperada) dependendo do Tipo da Questão. A integridade da questão depende do estado coerente destes dados em bloco. |
 | **OriginInfo** | Agrupa os dados de Origem (Manual, IA, Importação) com a data de criação. |
-| **Bibliography** | Agrupa a string de referência bibliográfica e a página ([[SRS#RF-13 — Metadados de questão|RF-13]]), conceitos que só fazem sentido juntos. |
+| **Bibliography** | Agrupa a string de referência bibliográfica e a página ([[SRS#RF-13 — Metadados de questão\|RF-13]]), conceitos que só fazem sentido juntos. |
 | **Difficulty** | Atributo classificador e comparável, sem necessidade de identidade. |
 | **ApprovalStatus** | Representa o estado (Rascunho, Aprovado) decorrente da [[SRS#RN-06 — Questões geradas\|RN-06]]. A rejeição não é um estado: move a questão para a lixeira ([[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA\|D-03]]). |
 
@@ -56,9 +56,9 @@ Ele foi identificado como o Documento de Requisitos de Software (DRS), **Versão
 ## 7. Regras e invariantes
 | ID | Regra | Conceitos envolvidos | Requisito de origem |
 | -- | ----- | -------------------- | ------------------- |
-| R-01 | Obrigação do Rascunho | Questão, ApprovalStatus, OriginInfo | [[SRS#RN-06 — Questões geradas|RN-06]], [[SRS#RF-73 — Questões geradas como rascunho|RF-73]] |
-| R-02 | Hierarquia de Assuntos | Disciplina, Assunto | [[SRS#RF-02 — Gerenciamento de assuntos|RF-02]] |
-| R-03 | Independência Temática | Questão, Conhecimento | [[SRS#RF-05 — Questões sem classificação|RF-05]] |
+| R-01 | Obrigação do Rascunho | Questão, ApprovalStatus, OriginInfo | [[SRS#RN-06 — Questões geradas\|RN-06]], [[SRS#RF-73 — Questões geradas como rascunho\|RF-73]] |
+| R-02 | Hierarquia de Assuntos | Disciplina, Assunto | [[SRS#RF-02 — Gerenciamento de assuntos\|RF-02]] |
+| R-03 | Independência Temática | Questão, Conhecimento | [[SRS#RF-05 — Questões sem classificação\|RF-05]] |
 | R-04 | Rejeição de Rascunho vai para a Lixeira | Questão, ApprovalStatus | [[SRS#RF-138 — Lixeira\|RF-138]], [[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA\|D-03]] |
 | R-05 | Edição Estrutural | Questão, QuestionContent | Decisão de Modelagem |
 

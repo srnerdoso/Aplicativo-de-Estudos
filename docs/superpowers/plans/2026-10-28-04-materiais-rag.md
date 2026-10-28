@@ -34,7 +34,7 @@
     - `DM-04 — Estratégia de embeddings locais e reconstrução do índice (RN-21)`
     - `DM-05 — Ciclo de vida de indexação em segundo plano e lixeira`
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Registro de Decisões: Materiais de Estudo e RAG Local (BC-04)
@@ -101,7 +101,7 @@
 - Se o `StudyMaterial` for restaurado da lixeira (`restore`), o sistema dispara automaticamente um novo job de indexação em segundo plano ([[SRS#RF-83 — Indexação automática|RF-83]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 5 headings de decisão**
+- [x] **Step 2: Verificar os 5 headings de decisão**
 
 Run:
 ```powershell
@@ -109,7 +109,7 @@ Select-String -Path "docs\StudyApp\decisions\decisoes-materiais-rag.md" -Pattern
 ```
 Expected: `5`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/decisions/decisoes-materiais-rag.md
@@ -127,7 +127,7 @@ git commit -m "docs: record modeling decisions DM-01 to DM-05 for study material
 - Consumes: `SRS.md` (`RF-79` a `RF-92`, `RN-08` a `RN-10`), `decisoes-materiais-rag.md`.
 - Produces: casos de uso `UC-29` a `UC-36` no arquivo `materiais-rag`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Casos de Uso: Materiais de Estudo e RAG Local (BC-04)
@@ -188,7 +188,7 @@ Este documento modela os casos de uso do Bounded Context **Materiais de Estudo e
 2. O sistema filtra apenas materiais ativos e indexados na sua versão vigente (`RN-09`) que estejam associados ao escopo da operação, executa busca híbrida + reranking e devolve apenas os chunks mais relevantes dentro do limite de tokens ([[SRS#RF-92 — Contexto adaptativo|RF-92]], [[SRS#RN-11 — Contexto mínimo|RN-11]]) com suas respectivas `RAGReference`s ([[SRS#RF-91 — Referências RAG|RF-91]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 8 casos de uso (`UC-29` a `UC-36`)**
+- [x] **Step 2: Verificar os 8 casos de uso (`UC-29` a `UC-36`)**
 
 Run:
 ```powershell
@@ -196,7 +196,7 @@ Select-String -Path "docs\StudyApp\modeling\usecases\materiais-rag.md" -Pattern 
 ```
 Expected: `8`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/usecases/materiais-rag.md
@@ -218,7 +218,7 @@ git commit -m "docs: add use cases UC-29 to UC-36 for study materials and RAG"
   - Invariantes `M-01` a `M-10`;
   - Portas `DocumentExtractorPort`, `EmbeddingProviderPort`, `RAGIndexRepositoryPort`, `RAGRetrievalPort`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Modelo de Domínio Tático: Materiais de Estudo e RAG Local (BC-04)
@@ -373,7 +373,7 @@ type RetrievedChunkWithReference = {
 | `StudyMaterialTrashed` / `StudyMaterialRestored` | Envio à lixeira (com remoção do índice `RN-10`) ou restauração. | Indexador (`BC-04`), Lixeira (`BC-06`), Sincronização (`BC-07`) |
 ~~~~
 
-- [ ] **Step 2: Verificar as 10 invariantes (`M-01` a `M-10`) e validar todos os wikilinks**
+- [x] **Step 2: Verificar as 10 invariantes (`M-01` a `M-10`) e validar todos os wikilinks**
 
 Run:
 ```powershell
@@ -401,7 +401,7 @@ foreach ($f in $files) {
 ```
 Expected: `10` na primeira linha e `links quebrados: 0` na última.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/domain/modelo-dominio-materiais-rag.md
