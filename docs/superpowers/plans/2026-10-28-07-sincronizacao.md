@@ -35,7 +35,7 @@
     - `DY-05 — Escopo estrito de dados sincronizados vs excluídos da sincronização`
     - `DY-06 — Identidade Google única e desconexão sem perda de dados locais (RN-27, RN-28 e RF-108)`
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Registro de Decisões: Sincronização Multi-Dispositivo e Resolução de Conflitos (BC-07)
@@ -124,7 +124,7 @@
   3. **Preserva 100% do banco SQLite, materiais, questões, tentativas e configurações locais**, mantendo o aplicativo plenamente funcional em modo offline (`RF-108`, `RF-145`).
 ~~~~
 
-- [ ] **Step 2: Verificar os 6 headings de decisão**
+- [x] **Step 2: Verificar os 6 headings de decisão**
 
 Run:
 ```powershell
@@ -132,7 +132,7 @@ Select-String -Path "docs\StudyApp\decisions\decisoes-sincronizacao.md" -Pattern
 ```
 Expected: `6`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/decisions/decisoes-sincronizacao.md
@@ -150,7 +150,7 @@ git commit -m "docs: record modeling decisions DY-01 to DY-06 for synchronizatio
 - Consumes: `SRS.md` (`RF-93` a `RF-108`, `RN-15`, `RN-16`, `RN-27`, `RN-28`), `decisoes-sincronizacao.md`.
 - Produces: casos de uso `UC-55` a `UC-62` no arquivo `sincronizacao`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Casos de Uso: Sincronização Multi-Dispositivo e Resolução de Conflitos (BC-07)
@@ -210,7 +210,7 @@ Este documento modela os casos de uso do Bounded Context **Sincronização Multi
 1. Caso ocorra falha de rede, expiração de token ou erro do provedor durante `UC-56`, o sistema aborta a transação remota de forma atômica, mantém as alterações locais na fila de pendências e exibe notificação imediata ao usuário com o diagnóstico da falha ([[SRS#RF-142 — Notificação de falha de sincronização|RF-142]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 8 casos de uso (`UC-55` a `UC-62`)**
+- [x] **Step 2: Verificar os 8 casos de uso (`UC-55` a `UC-62`)**
 
 Run:
 ```powershell
@@ -218,7 +218,7 @@ Select-String -Path "docs\StudyApp\modeling\usecases\sincronizacao.md" -Pattern 
 ```
 Expected: `8`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/usecases/sincronizacao.md
@@ -240,7 +240,7 @@ git commit -m "docs: add use cases UC-55 to UC-62 for synchronization and confli
   - Invariantes `Y-01` a `Y-12`;
   - Portas `SyncProvider`, `ConflictMergePolicy`, `IncrementedCopyNameGenerator`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Arquitetura e Modelo de Domínio Tático: Sincronização e Conflitos (BC-07)
@@ -356,7 +356,7 @@ export function generateIncrementedCopyName(
 | `Y-12` | Qualquer falha durante uma sessão de sincronização emite imediatamente o evento `SyncFailedNotice` para exibição na UI sem deixar transações parciais corrompidas. | `SyncEngineService` | [[SRS#RF-142 — Notificação de falha de sincronização\|RF-142]], [[SRS#RNF-05 — Integridade\|RNF-05]] |
 ~~~~
 
-- [ ] **Step 2: Verificar as 12 invariantes (`Y-01` a `Y-12`) e validar todos os wikilinks**
+- [x] **Step 2: Verificar as 12 invariantes (`Y-01` a `Y-12`) e validar todos os wikilinks**
 
 Run:
 ```powershell
@@ -384,7 +384,7 @@ foreach ($f in $files) {
 ```
 Expected: `12` na primeira linha e `links quebrados: 0` na última.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/architecture/arquitetura-sincronizacao.md
