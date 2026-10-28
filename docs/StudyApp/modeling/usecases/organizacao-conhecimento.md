@@ -115,7 +115,7 @@ flowchart LR
 
 **Requisitos relacionados:** [[SRS#RF-01 — Gerenciamento de disciplinas|RF-01]].
 
-**Observação de modelagem:** o modelo conceitual considera Disciplina como candidata a raiz do agregado `KnowledgeTree`, mas essa fronteira ainda deve ser validada pelos casos de uso e pelas regras de exclusão.
+**Observação de modelagem:** Disciplina é um agregado independente ([[decisoes-organizacao-conhecimento#D-02 — Fronteira dos agregados da hierarquia|D-02]]). Excluí-la envia a Disciplina e seus descendentes para a lixeira, sem excluir questões ([[decisoes-organizacao-conhecimento#D-06 — Exclusão de nós com descendentes ou questões|D-06]]).
 
 ---
 
@@ -163,7 +163,7 @@ flowchart LR
 
 **Requisitos relacionados:** [[SRS#RF-03 — Gerenciamento de subassuntos|RF-03]].
 
-**Observação:** o DRS exige a existência de subassuntos, mas não detalha regras adicionais de exclusão, portanto essas regras permanecem pendentes de modelagem.
+**Observação:** a exclusão de subassuntos segue [[decisoes-organizacao-conhecimento#D-06 — Exclusão de nós com descendentes ou questões|D-06]].
 
 ---
 
@@ -294,7 +294,7 @@ flowchart LR
 3. O usuário pode editar o rascunho.
 4. O usuário escolhe aprovar ou rejeitar.
 5. Em caso de aprovação, o sistema altera o estado para a situação definitiva prevista pelo domínio.
-6. Em caso de rejeição, o sistema destrói permanentemente o rascunho.
+6. Em caso de rejeição, o sistema move o rascunho para a lixeira.
 
 **Alternativas:**
 
@@ -305,7 +305,7 @@ flowchart LR
 
 **Regras relacionadas:** [[SRS#RN-06 — Questões geradas|RN-06]] e R-04.
 
-**Decisão de modelagem existente:** rejeitar um rascunho de IA não o envia para a lixeira.
+**Decisão de modelagem:** rejeitar um rascunho de IA o envia para a lixeira; restaurado, ele volta como Rascunho ([[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA|D-03]]).
 
 ---
 
@@ -427,7 +427,7 @@ Os casos de uso deste recorte devem respeitar, no mínimo:
 2. Questões podem ter múltiplas associações temáticas conforme o modelo permitido.
 3. A hierarquia Disciplina → Assunto → Subassunto deve ser preservada.
 4. Questões geradas por IA entram inicialmente como `Rascunho`.
-5. Rascunhos rejeitados por IA são destruídos permanentemente.
+5. Rascunhos de IA rejeitados vão para a lixeira ([[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA|D-03]]).
 6. A origem da questão distingue manual, IA e importação.
 7. A dificuldade pode ser definida pela IA ou pelo usuário e alterada posteriormente.
 8. A edição de `QuestionContent` altera a questão original, preservando sua identidade.
@@ -436,33 +436,24 @@ Os casos de uso deste recorte devem respeitar, no mínimo:
 
 ## 9. Pontos em aberto para o próximo refinamento
 
-### 9.1 Cardinalidades da hierarquia
+Os pontos registrados nesta seção foram resolvidos em 2026-10-27:
 
-Existe uma inconsistência entre o texto do modelo conceitual e o seu diagrama Mermaid: a tabela descreve vínculos obrigatórios `1:1`, enquanto o diagrama representa uma Disciplina contendo `0..*` Assuntos e um Assunto contendo `0..*` Subassuntos.
+| Ponto | Resolução |
+|---|---|
+| 9.1 Cardinalidades da hierarquia | [[decisoes-organizacao-conhecimento#D-01 — Cardinalidade da hierarquia\|D-01]] |
+| 9.2 Agregado da árvore de conhecimento | [[decisoes-organizacao-conhecimento#D-02 — Fronteira dos agregados da hierarquia\|D-02]] |
+| 9.3 Estado definitivo da questão aprovada | [[decisoes-organizacao-conhecimento#D-03 — Rejeição de rascunho gerado por IA\|D-03]] |
+| 9.4 Classificação múltipla | [[decisoes-organizacao-conhecimento#D-04 — Classificação temática múltipla\|D-04]] |
+| 9.5 Edição de questões já utilizadas | [[decisoes-organizacao-conhecimento#D-05 — Edição de questões já utilizadas\|D-05]] |
+| Exclusão de nós com descendentes (UC-01 a UC-03) | [[decisoes-organizacao-conhecimento#D-06 — Exclusão de nós com descendentes ou questões\|D-06]] |
 
-O DRS confirma o vínculo hierárquico, mas não define explicitamente o limite quantitativo de filhos. Essa decisão deve ser resolvida antes de congelar as cardinalidades do modelo de domínio.
-
-### 9.2 Agregado da árvore de conhecimento
-
-`KnowledgeTree` foi identificado como agregado candidato com Disciplina como raiz, mas os casos de uso mostram que Subassunto e Assunto são manipulados individualmente pelo usuário. A fronteira do agregado deve ser validada pelas invariantes que realmente precisam ser garantidas transacionalmente.
-
-### 9.3 Estado definitivo da questão aprovada
-
-O modelo conceitual define explicitamente `Rascunho`, `Aprovado` e `Rejeitado` como possibilidades de `ApprovalStatus`, enquanto a regra de rejeição determina destruição permanente. É necessário decidir se `Rejeitado` precisa persistir como estado ou se representa somente um resultado transitório da revisão.
-
-### 9.4 Classificação múltipla
-
-O DRS permite associação de uma questão a zero ou várias disciplinas, assuntos e subassuntos. O próximo modelo deve definir se combinações arbitrárias são permitidas ou se há invariantes entre níveis da mesma classificação.
-
-### 9.5 Edição de questões já utilizadas
-
-A decisão atual estabelece que a edição altera a questão original. Como questões podem ser referenciadas por tentativas e estatísticas em outros contextos, o impacto dessa decisão deve ser tratado quando os agregados de Simulado e Tentativa forem modelados.
+As pendências que restam estão em [[modelo-dominio-questoes#9. Pendências remanescentes]].
 
 ## 10. Próximo artefato de modelagem
 
 O próximo passo não é criar mais diagramas de casos de uso. A partir deste documento, o refinamento deve seguir para:
 
-1. **Agregados e invariantes**, validando principalmente `Question` e `KnowledgeTree`.
+1. ~~**Agregados e invariantes**, validando principalmente `Question` e `KnowledgeTree`.~~ Concluído em [[modelo-dominio-questoes]].
 2. **Bounded Contexts**, verificando se Organização do Conhecimento deve permanecer como um único contexto ou ser separado de partes do domínio de questões.
 3. **Casos de uso transversais**, conectando Questão aos contextos de Simulado, Tentativa e Desempenho.
 4. **Diagramas de sequência**, somente para os fluxos que possuírem complexidade relevante.
