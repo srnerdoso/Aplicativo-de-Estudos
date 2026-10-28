@@ -36,7 +36,7 @@
     - `DD-05 — Regra de recuperação ponderada pela dificuldade (RN-18 e RN-19)`
     - `DD-06 — Reconstrução de dados derivados e exclusão de histórico (RN-21 e RF-51)`
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Registro de Decisões: Desempenho, Estatísticas e Pontos Fracos (BC-03)
@@ -130,7 +130,7 @@
 - Sempre que uma tentativa é concluída (`AttemptCompleted`), alterada pós-finalização (`AttemptAnswerAmended`), enviada à lixeira (`AttemptTrashed`), restaurada (`AttemptRestored`) ou quando o histórico é limpo ([[SRS#RF-50 — Exclusão do histórico|RF-50]]), a projeção local dos nós afetados é recalculada.
 ~~~~
 
-- [ ] **Step 2: Verificar os 6 headings de decisão**
+- [x] **Step 2: Verificar os 6 headings de decisão**
 
 Run:
 ```powershell
@@ -138,7 +138,7 @@ Select-String -Path "docs\StudyApp\decisions\decisoes-desempenho-pontos-fracos.m
 ```
 Expected: `6`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/decisions/decisoes-desempenho-pontos-fracos.md
@@ -156,7 +156,7 @@ git commit -m "docs: record modeling decisions DD-01 to DD-06 for performance an
 - Consumes: `SRS.md` (`RF-34` a `RF-53`, `RN-18` a `RN-21`), `decisoes-desempenho-pontos-fracos.md`.
 - Produces: casos de uso `UC-21` a `UC-28` no arquivo `desempenho-pontos-fracos`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Casos de Uso: Desempenho, Estatísticas e Pontos Fracos (BC-03)
@@ -219,7 +219,7 @@ Este documento modela os casos de uso do Bounded Context **Desempenho e Pontos F
 3. O serviço `PerformanceProjectionService` reconstrói imediatamente as métricas e os pontos fracos ignorando todas as tentativas na lixeira ([[SRS#RF-51 — Exclusão das estatísticas|RF-51]], [[SRS#RN-21 — Dados derivados|RN-21]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 8 casos de uso (`UC-21` a `UC-28`)**
+- [x] **Step 2: Verificar os 8 casos de uso (`UC-21` a `UC-28`)**
 
 Run:
 ```powershell
@@ -227,7 +227,7 @@ Select-String -Path "docs\StudyApp\modeling\usecases\desempenho-pontos-fracos.md
 ```
 Expected: `8`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/usecases/desempenho-pontos-fracos.md
@@ -249,7 +249,7 @@ git commit -m "docs: add use cases UC-21 to UC-28 for performance and weak point
   - Invariantes `P-01` a `P-10`;
   - Serviços `WeakPointScoringPolicy`, `RecoveryProgressionPolicy`, `PerformanceProjectionService`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Modelo de Domínio Tático: Desempenho, Estatísticas e Pontos Fracos (BC-03)
@@ -370,7 +370,7 @@ interface PerformanceProjectionService {
 ```
 ~~~~
 
-- [ ] **Step 2: Verificar as 10 invariantes (`P-01` a `P-10`)**
+- [x] **Step 2: Verificar as 10 invariantes (`P-01` a `P-10`)**
 
 Run:
 ```powershell
@@ -378,7 +378,7 @@ Select-String -Path "docs\StudyApp\modeling\domain\modelo-dominio-desempenho.md"
 ```
 Expected: `10`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/domain/modelo-dominio-desempenho.md
@@ -396,7 +396,7 @@ git commit -m "docs: add tactical domain model for performance and weak points (
 - Consumes: `decisoes-desempenho-pontos-fracos.md` (`DD-01`, `DD-02`).
 - Produces: seção 9 de `modelo-dominio-questoes.md` atualizada e 0 links quebrados.
 
-- [ ] **Step 1: Atualizar PA-01 e PA-02 em `docs/StudyApp/modeling/domain/modelo-dominio-questoes.md`**
+- [x] **Step 1: Atualizar PA-01 e PA-02 em `docs/StudyApp/modeling/domain/modelo-dominio-questoes.md`**
 
 Substituir na seção `## 9. Pendências remanescentes`:
 - De:
@@ -410,7 +410,7 @@ Substituir na seção `## 9. Pendências remanescentes`:
   - ~~**PA-02 — Classificação no snapshot:**~~ Resolvido em [[decisoes-simulados-tentativas#DS-02 — Momento da captura do QuestionSnapshot|DS-02]] e [[decisoes-desempenho-pontos-fracos#DD-02 — Classificação temática nas estatísticas e resolução de PA-02|DD-02]].
   ```
 
-- [ ] **Step 2: Validar wikilinks em todos os documentos do plano**
+- [x] **Step 2: Validar wikilinks em todos os documentos do plano**
 
 Run:
 ```powershell
@@ -442,7 +442,7 @@ foreach ($f in $files) {
 ```
 Expected: `links quebrados: 0`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/domain/modelo-dominio-questoes.md
