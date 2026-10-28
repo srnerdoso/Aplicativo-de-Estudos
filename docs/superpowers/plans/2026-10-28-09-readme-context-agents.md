@@ -28,13 +28,13 @@
 - Consumes: Arquivos existentes de documentação e planos anteriores.
 - Produces: Base 100% limpa com zero pipes desescapados e rastreamento de tarefas anteriores concluído.
 
-- [ ] **Step 1: Escapar os 4 pipes em `modelo-conceitual.md`**
+- [x] **Step 1: Escapar os 4 pipes em `modelo-conceitual.md`**
 Substituir as ocorrências de `[[...|...]]` por `[[...\|...]]` nas linhas 44, 59, 60 e 61 de `docs/StudyApp/modeling/domain/modelo-conceitual.md`.
 
-- [ ] **Step 2: Marcar checkboxes concluídos no Plano 01 e Plano 04**
+- [x] **Step 2: Marcar checkboxes concluídos no Plano 01 e Plano 04**
 Atualizar `- [ ]` para `- [x]` nas tarefas já implementadas de `docs/superpowers/plans/2026-10-28-01-context-map.md` e `docs/superpowers/plans/2026-10-28-04-materiais-rag.md`.
 
-- [ ] **Step 3: Verificar sintaxe dos arquivos modificados**
+- [x] **Step 3: Verificar sintaxe dos arquivos modificados**
 Garantir que não restem pipes `|` não escapados dentro de células de tabela em `modelo-conceitual.md`.
 
 ---
@@ -48,61 +48,51 @@ Garantir que não restem pipes `|` não escapados dentro de células de tabela e
 - Consumes: `docs/superpowers/specs/2026-10-28-readme-context-agents-design.md`, `docs/StudyApp/requirements/SRS.md`, `docs/StudyApp/architecture/arquitetura-sistema.md`.
 - Produces: Ponto de entrada amigável para humanos, apresentando a visão do produto, arquitetura hexagonal, stack e mapa dos 27 documentos.
 
-- [ ] **Step 1: Redigir o `README.md`**
-Escrever `README.md` na raiz do repositório contendo:
-  - Header com título "StudyApp", badges informativas e propósito (plataforma local-first/offline-first de estudos).
-  - Principais funcionalidades organizadas por módulos (Organização por DAG, Questões e Simulados, Diagnóstico de Pontos Fracos, RAG Híbrido, Assistente IA anti-spoiler, Backup e Sync E2EE).
-  - Diagrama Mermaid da Arquitetura Hexagonal (`React + Zustand + TS` ↔ IPC Tauri ↔ `Rust + SQLite/FTS5/SQLCipher`).
-  - Tabela da Stack Tecnológica oficial.
-  - Tabela completa de navegação para os 27 documentos de `docs/StudyApp/`.
-  - Estrutura de pastas do repositório.
-  - Roadmap e status atual do projeto.
+- [x] **Step 1: Redigir o `README.md`**
+Escrever `README.md` na raiz do repositório contendo visão human-first, badges, diferenciais funcionais, diagrama Mermaid hexagonal, tabela da stack e mapa navegável dos 27 documentos.
 
-- [ ] **Step 2: Validar links e tabelas do `README.md`**
+- [x] **Step 2: Validar links e tabelas do `README.md`**
 Verificar se todos os links relativos apontam para caminhos existentes em `docs/StudyApp/`.
 
 ---
 
-### Task 3: Implementar o `CONTEXT.md` (AI-First, Token-Efficient)
+### Task 3: Implementar o `AGENTS.md` (AI-First na Raiz, Token-Efficient)
 
 **Files:**
-- Create: `CONTEXT.md`
+- Create: `AGENTS.md`
 
 **Interfaces:**
 - Consumes: `docs/superpowers/specs/2026-10-28-readme-context-agents-design.md`, `docs/StudyApp/modeling/domain/context-map.md`, `docs/StudyApp/architecture/persistencia-sqlite.md`.
-- Produces: Resumo técnico executivo de alta densidade (< 15 KB) para injeção rápida em agentes de IA.
+- Produces: Documento unificado central AI-First na raiz do repositório (< 20 KB), combinando protocolo operacional de agentes, guardrails inegociáveis, matriz mestra dos 8 Bounded Contexts, tabela de roteamento de especificações e síntese do schema SQLite.
 
-- [ ] **Step 1: Redigir o `CONTEXT.md`**
-Escrever `CONTEXT.md` na raiz do repositório contendo:
-  - Identidade do Sistema e Princípios Fundamentais (Local-First, Offline-First, Hexagonal/DDD).
+- [ ] **Step 1: Redigir o `AGENTS.md` na raiz do repositório**
+Escrever `AGENTS.md` sem frontmatter YAML (conforme convenção nativa do Antigravity), cobrindo:
+  - Protocolo Operacional para Agentes (TDD, consulta às specs antes de codificar, respeito aos 91 invariantes).
+  - Identidade do Sistema e Princípios Fundamentais (Local-First, Offline-First, Hexagonal/DDD, Tauri 2 + Rust + React/TS/Zustand + SQLite).
   - Guardrails Inegociáveis (Pureza de `src/domain/`, UnitOfWork, Separação de tabelas primárias vs derivadas, Política Anti-Spoiler e Staging de IA).
   - Matriz Mestra dos 8 Bounded Contexts (`BC-01` a `BC-08`) com Agregados, Decisões, UCs e Invariantes.
   - Guia de Roteamento de Especificações ("Se sua tarefa é X, leia Y").
   - Síntese da Persistência SQLite (as 17 tabelas, tipos de merge HLC e pragmas obrigatórios).
 
-- [ ] **Step 2: Validar o tamanho do `CONTEXT.md`**
-Garantir via PowerShell que o tamanho do arquivo seja menor que 15.000 bytes.
+- [ ] **Step 2: Validar o tamanho e integridade do `AGENTS.md`**
+Garantir via PowerShell que o tamanho do arquivo seja menor que 24.000 bytes (orçamento do motor de regras do Antigravity).
 
 ---
 
-### Task 4: Implementar `AGENTS.md` e Regras de Workspace (`.agents/rules/`)
+### Task 4: Implementar Regras de Workspace (`.agents/rules/`)
 
 **Files:**
-- Create: `AGENTS.md`
 - Create: `.agents/rules/architecture-and-ddd.md`
 - Create: `.agents/rules/documentation-conventions.md`
 
 **Interfaces:**
 - Consumes: Convenções da skill nativa `agy-customizations/docs/rules.md`.
-- Produces: Regras automáticas de contexto para Antigravity e outros agentes de IA no workspace.
+- Produces: Regras automáticas modulares de contexto para Antigravity e outros agentes de IA no workspace.
 
-- [ ] **Step 1: Criar o `AGENTS.md` na raiz**
-Estruturar o arquivo sem frontmatter, com diretrizes de operação para agentes e inclusão de `@[CONTEXT.md](CONTEXT.md)`.
-
-- [ ] **Step 2: Criar `.agents/rules/architecture-and-ddd.md`**
+- [ ] **Step 1: Criar `.agents/rules/architecture-and-ddd.md`**
 Documentar regras estritas sobre a estrutura de diretórios em `app/src/`, contratos de portas, imutabilidade de histórico de simulados e isolamento de dependências externas.
 
-- [ ] **Step 3: Criar `.agents/rules/documentation-conventions.md`**
+- [ ] **Step 2: Criar `.agents/rules/documentation-conventions.md`**
 Documentar regras para modificação de especificações em `docs/StudyApp/` (Obsidian wikilinks, escape de pipes em tabelas, preservação de IDs sequenciais).
 
 ---
