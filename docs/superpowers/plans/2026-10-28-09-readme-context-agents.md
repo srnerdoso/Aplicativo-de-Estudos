@@ -89,10 +89,10 @@ Garantir via PowerShell que o tamanho do arquivo seja menor que 24.000 bytes (or
 - Consumes: Convenções da skill nativa `agy-customizations/docs/rules.md`.
 - Produces: Regras automáticas modulares de contexto para Antigravity e outros agentes de IA no workspace.
 
-- [ ] **Step 1: Criar `.agents/rules/architecture-and-ddd.md`**
+- [x] **Step 1: Criar `.agents/rules/architecture-and-ddd.md`**
 Documentar regras estritas sobre a estrutura de diretórios em `app/src/`, contratos de portas, imutabilidade de histórico de simulados e isolamento de dependências externas.
 
-- [ ] **Step 2: Criar `.agents/rules/documentation-conventions.md`**
+- [x] **Step 2: Criar `.agents/rules/documentation-conventions.md`**
 Documentar regras para modificação de especificações em `docs/StudyApp/` (Obsidian wikilinks, escape de pipes em tabelas, preservação de IDs sequenciais).
 
 ---
