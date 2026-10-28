@@ -109,13 +109,13 @@ Documentar regras para modificação de especificações em `docs/StudyApp/` (Ob
 - Consumes: Diretrizes de `agy-customizations/docs/skills.md` e `writing-skills`.
 - Produces: 3 skills sob demanda para guiar agentes em navegação de requisitos, implementação de domínio e auditoria contínua.
 
-- [ ] **Step 1: Criar `studyapp-spec-navigator/SKILL.md`**
+- [x] **Step 1: Criar `studyapp-spec-navigator/SKILL.md`**
 Definir a skill com frontmatter e runbook de busca e mapeamento das especificações de cada Bounded Context.
 
-- [ ] **Step 2: Criar `studyapp-domain-builder/SKILL.md`**
+- [x] **Step 2: Criar `studyapp-domain-builder/SKILL.md`**
 Definir a skill com frontmatter e ciclo TDD passo a passo para construir agregados, portas e use cases sem acoplamento a frameworks.
 
-- [ ] **Step 3: Criar `studyapp-docs-auditor/SKILL.md` e seu script executável `verify-docs.ps1`**
+- [x] **Step 3: Criar `studyapp-docs-auditor/SKILL.md` e seu script executável `verify-docs.ps1`**
 Implementar o script PowerShell que valida automaticamente se todos os wikilinks existem, se não há pipes desescapados em tabelas e se os totais de decisões, UCs e invariantes conferem.
 
 ---
@@ -125,9 +125,9 @@ Implementar o script PowerShell que valida automaticamente se todos os wikilinks
 **Files:**
 - Read/Test: Todos os novos arquivos e os 27 documentos de `docs/StudyApp/`.
 
-- [ ] **Step 1: Executar o script de auditoria `verify-docs.ps1`**
+- [x] **Step 1: Executar o script de auditoria `verify-docs.ps1`**
 Executar `.agents/skills/studyapp-docs-auditor/scripts/verify-docs.ps1` e confirmar código de saída 0 com relatório sem erros.
 
-- [ ] **Step 2: Verificar limites de tamanho e estrutura do `.agents/`**
+- [x] **Step 2: Verificar limites de tamanho e estrutura do `.agents/`**
 Verificar se nenhum arquivo de regra excede 24 KB e se todas as 3 skills estão no formato exigido.
 
