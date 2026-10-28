@@ -1,6 +1,6 @@
 # Modelagem de Ciclo de Vida, Lixeira, Importação/Exportação e Backup (BC-06) - Plano de Implementação
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Registrar as decisões de projeto (`DL-01` a `DL-05`), especificar os casos de uso (`UC-47` a `UC-54`) e construir o Modelo de Domínio Tático de Ciclo de Vida, Lixeira, Importação/Exportação e Backup Local (`BC-06`), cobrindo `RF-109` a `RF-116`, `RF-133` a `RF-140`, `RN-17` e `RN-22` a `RN-25`, além de fechar a pendência `PA-03` de `modelo-dominio-questoes.md`.
 
@@ -34,7 +34,7 @@
     - `DL-04 — Exportação seletiva e restauração segura (RF-136 e RF-137)`
     - `DL-05 — Arquitetura de Backup Local, snapshots completos e pré-restauração (RN-22 a RN-25)`
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Registro de Decisões: Ciclo de Vida, Lixeira, Importação/Exportação e Backup (BC-06)
@@ -108,7 +108,7 @@
 - O agendador `BackupSchedulerService` executa a cada `intervalMinutes` (padrão `30`, [[SRS#RF-110 — Intervalo|RF-110]]) quando houve alteração no banco desde o último snapshot, e o `BackupRetentionService` remove automaticamente snapshots com idade superior a `retentionDays` (padrão `2 dias`, [[SRS#RF-111 — Retenção|RF-111]], [[SRS#RF-113 — Limpeza|RF-113]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 5 headings de decisão**
+- [x] **Step 2: Verificar os 5 headings de decisão**
 
 Run:
 ```powershell
@@ -116,7 +116,7 @@ Select-String -Path "docs\StudyApp\decisions\decisoes-ciclo-vida-importacao-back
 ```
 Expected: `5`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/decisions/decisoes-ciclo-vida-importacao-backup.md
@@ -134,7 +134,7 @@ git commit -m "docs: record modeling decisions DL-01 to DL-05 for lifecycle, imp
 - Consumes: `SRS.md` (`RF-109` a `RF-116`, `RF-133` a `RF-140`, `RN-17`, `RN-22` a `RN-25`), `decisoes-ciclo-vida-importacao-backup.md`.
 - Produces: casos de uso `UC-47` a `UC-54` no arquivo `ciclo-vida-importacao-backup`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Casos de Uso: Ciclo de Vida, Lixeira, Importação/Exportação e Backup (BC-06)
@@ -195,7 +195,7 @@ Este documento modela os casos de uso do Bounded Context **Ciclo de Vida, Import
 2. O sistema gera automaticamente um backup `pre_restore` do estado atual (`RN-25`) e aplica a restauração do pacote.
 ~~~~
 
-- [ ] **Step 2: Verificar os 8 casos de uso (`UC-47` a `UC-54`)**
+- [x] **Step 2: Verificar os 8 casos de uso (`UC-47` a `UC-54`)**
 
 Run:
 ```powershell
@@ -203,7 +203,7 @@ Select-String -Path "docs\StudyApp\modeling\usecases\ciclo-vida-importacao-backu
 ```
 Expected: `8`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/usecases/ciclo-vida-importacao-backup.md
@@ -224,7 +224,7 @@ git commit -m "docs: add use cases UC-47 to UC-54 for lifecycle, import/export, 
   - Entidades e VOs `TrashEntry`, `TrashRetentionPolicy`, `ImportSession`, `ImportCandidateQuestion`, `DuplicateMatch`, `BackupSnapshot`, `BackupConfig`;
   - Invariantes `L-01` a `L-11`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Modelo de Domínio Tático: Ciclo de Vida, Importação/Exportação e Backup (BC-06)
@@ -326,7 +326,7 @@ interface LocalBackupService {
 ```
 ~~~~
 
-- [ ] **Step 2: Verificar as 11 invariantes (`L-01` a `L-11`)**
+- [x] **Step 2: Verificar as 11 invariantes (`L-01` a `L-11`)**
 
 Run:
 ```powershell
@@ -334,7 +334,7 @@ Select-String -Path "docs\StudyApp\modeling\domain\modelo-ciclo-vida-importacao-
 ```
 Expected: `11`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/domain/modelo-ciclo-vida-importacao-backup.md
@@ -352,13 +352,13 @@ git commit -m "docs: add tactical domain model for lifecycle, import/export, and
 - Consumes: `decisoes-ciclo-vida-importacao-backup.md` (`DL-02`).
 - Produces: `PA-03` marcada como resolvida e 0 wikilinks quebrados.
 
-- [ ] **Step 1: Atualizar PA-03 em `docs/StudyApp/modeling/domain/modelo-dominio-questoes.md`**
+- [x] **Step 1: Atualizar PA-03 em `docs/StudyApp/modeling/domain/modelo-dominio-questoes.md`**
 
 Substituir na seção `## 9. Pendências remanescentes`:
 - De: `- **PA-03 — Critério de duplicidade na importação:** o que torna duas questões "possivelmente duplicadas" ([[SRS#RF-134 — Detecção de duplicidade|RF-134]]). Resolver na modelagem de importação.`
 - Para: `- ~~**PA-03 — Critério de duplicidade na importação:**~~ Resolvido em [[decisoes-ciclo-vida-importacao-backup#DL-02 — Critério de detecção de duplicidade na importação e resolução de PA-03 (RF-134)|DL-02]].`
 
-- [ ] **Step 2: Validar todos os wikilinks do plano**
+- [x] **Step 2: Validar todos os wikilinks do plano**
 
 Run:
 ```powershell
@@ -388,7 +388,7 @@ foreach ($f in $files) {
 ```
 Expected: `links quebrados: 0`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/domain/modelo-dominio-questoes.md
