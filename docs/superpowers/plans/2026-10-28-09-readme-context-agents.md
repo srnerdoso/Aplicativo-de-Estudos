@@ -65,7 +65,7 @@ Verificar se todos os links relativos apontam para caminhos existentes em `docs/
 - Consumes: `docs/superpowers/specs/2026-10-28-readme-context-agents-design.md`, `docs/StudyApp/modeling/domain/context-map.md`, `docs/StudyApp/architecture/persistencia-sqlite.md`.
 - Produces: Documento unificado central AI-First na raiz do repositório (< 20 KB), combinando protocolo operacional de agentes, guardrails inegociáveis, matriz mestra dos 8 Bounded Contexts, tabela de roteamento de especificações e síntese do schema SQLite.
 
-- [ ] **Step 1: Redigir o `AGENTS.md` na raiz do repositório**
+- [x] **Step 1: Redigir o `AGENTS.md` na raiz do repositório**
 Escrever `AGENTS.md` sem frontmatter YAML (conforme convenção nativa do Antigravity), cobrindo:
   - Protocolo Operacional para Agentes (TDD, consulta às specs antes de codificar, respeito aos 91 invariantes).
   - Identidade do Sistema e Princípios Fundamentais (Local-First, Offline-First, Hexagonal/DDD, Tauri 2 + Rust + React/TS/Zustand + SQLite).
@@ -74,7 +74,7 @@ Escrever `AGENTS.md` sem frontmatter YAML (conforme convenção nativa do Antigr
   - Guia de Roteamento de Especificações ("Se sua tarefa é X, leia Y").
   - Síntese da Persistência SQLite (as 17 tabelas, tipos de merge HLC e pragmas obrigatórios).
 
-- [ ] **Step 2: Validar o tamanho e integridade do `AGENTS.md`**
+- [x] **Step 2: Validar o tamanho e integridade do `AGENTS.md`**
 Garantir via PowerShell que o tamanho do arquivo seja menor que 24.000 bytes (orçamento do motor de regras do Antigravity).
 
 ---
