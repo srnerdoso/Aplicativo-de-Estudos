@@ -31,7 +31,7 @@
   - Fronteira entre camadas (`domain`, `application`, `infrastructure`, `presentation`) e processos (`WebView React/TS` ↔ `Tauri 2 Core Rust`);
   - Agregados/VOs de `BC-08`: `SyncedSettings` e `LocalDeviceSettings`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Arquitetura do Sistema e Gestão de Configurações (BC-08)
@@ -101,7 +101,7 @@ Atendendo [[SRS#RF-117 — Configurações|RF-117]] a [[SRS#RF-119 — Configura
 - **Segurança da cadeia de suprimentos ([[SRS#RF-147 — Auditoria de dependências|RF-147]], [[SRS#RF-148 — Lockfiles|RF-148]], [[SRS#RNF-16 — Segurança de dependências|RNF-16]]):** `package-lock.json` / `pnpm-lock.yaml` e `Cargo.lock` são versionados com integridade de hash obrigatória (`--frozen-lockfile`), auditados em CI via GitHub Actions (`npm audit` + `cargo audit`) e monitorados pelo Dependabot ([[SRS#18.1 Stack|SRS §18.1]]).
 ~~~~
 
-- [ ] **Step 2: Verificar seções de `arquitetura-sistema.md`**
+- [x] **Step 2: Verificar seções de `arquitetura-sistema.md`**
 
 Run:
 ```powershell
@@ -109,7 +109,7 @@ Select-String -Path "docs\StudyApp\architecture\arquitetura-sistema.md" -Pattern
 ```
 Expected: `4`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/architecture/arquitetura-sistema.md
@@ -128,7 +128,7 @@ git commit -m "docs: add system layered architecture and settings specification 
 - Produces:
   - Arquivo `persistencia-sqlite` com o schema DDL SQLite completo, separação entre tabelas sincronizáveis e tabelas derivadas, índices e protocolo `UnitOfWork`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Arquitetura de Persistência SQLite e Estratégia de Transações
@@ -423,7 +423,7 @@ CREATE VIRTUAL TABLE derived_rag_chunks_fts USING fts5(
 ```
 ~~~~
 
-- [ ] **Step 2: Verificar tabelas criadas no schema DDL**
+- [x] **Step 2: Verificar tabelas criadas no schema DDL**
 
 Run:
 ```powershell
@@ -431,7 +431,7 @@ Select-String -Path "docs\StudyApp\architecture\persistencia-sqlite.md" -Pattern
 ```
 Expected: `15`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/architecture/persistencia-sqlite.md
@@ -450,7 +450,7 @@ git commit -m "docs: add SQLite relational schema and transaction strategy speci
 - Produces:
   - Arquivo `seguranca-observabilidade-ui` e validação cruzada de todos os wikilinks do plano.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Arquitetura de Segurança, Observabilidade, Interface e Testes
@@ -508,7 +508,7 @@ Atendendo [[SRS#RF-125 — Navegação principal|RF-125]] a [[SRS#RF-132 — Den
 | **Interface e E2E** | `React Testing Library` + `Playwright` | Fluxos críticos de criação de questão, execução/pausa/alteração pós-finalização de simulado, acessibilidade por teclado/ARIA e resolução visual de conflitos. | Navegador headless com backend local isolado. |
 ~~~~
 
-- [ ] **Step 2: Validar todos os wikilinks nos 3 documentos de arquitetura**
+- [x] **Step 2: Validar todos os wikilinks nos 3 documentos de arquitetura**
 
 Run:
 ```powershell
@@ -535,7 +535,7 @@ foreach ($f in $files) {
 ```
 Expected: `links quebrados: 0`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/architecture/seguranca-observabilidade-ui.md
