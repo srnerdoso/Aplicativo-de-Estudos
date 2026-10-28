@@ -106,7 +106,7 @@ flowchart TB
     UC --> POL
     UC --> UOW
     UOW --> BUS
-    REPO ..|> UOW
+    REPO -.->|Implementa| UOW
     REPO --> RAG_NATIVE
     AI_ADAPT --> SEC_NATIVE
     SYNC_ADAPT --> SEC_NATIVE

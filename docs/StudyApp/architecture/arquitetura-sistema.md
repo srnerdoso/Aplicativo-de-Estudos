@@ -36,7 +36,7 @@ flowchart TB
     S --> UC
     UC --> AGG
     UC --> UOW
-    REPO ..|> UOW
+    REPO -.->|Implementa| UOW
     REPO --> RAG_NATIVE
     AI_ADAPT --> SEC_NATIVE
     SYNC_ADAPT --> SEC_NATIVE
