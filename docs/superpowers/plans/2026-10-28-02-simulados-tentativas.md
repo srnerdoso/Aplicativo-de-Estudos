@@ -36,7 +36,7 @@
     - `DS-05 — Semântica dos critérios de seleção automática`
     - `DS-06 — Exclusão de Simulado vs Tentativas`
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Registro de Decisões: Simulados e Tentativas (BC-02)
@@ -128,7 +128,7 @@
 - Mover um `Simulation` para a lixeira move em cascata (com o mesmo `TrashBatchId`) as suas `Attempt`s ativas; restaurar o `Simulation` restaura as `Attempt`s do mesmo `TrashBatchId` (mesmo padrão de [[decisoes-organizacao-conhecimento#D-06 — Exclusão de nós com descendentes ou questões|D-06]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 6 headings de decisão**
+- [x] **Step 2: Verificar os 6 headings de decisão**
 
 Run:
 ```powershell
@@ -136,7 +136,7 @@ Select-String -Path "docs\StudyApp\decisions\decisoes-simulados-tentativas.md" -
 ```
 Expected: `6`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/decisions/decisoes-simulados-tentativas.md
@@ -154,7 +154,7 @@ git commit -m "docs: record modeling decisions DS-01 to DS-06 for simulations an
 - Consumes: `SRS.md` (`RF-15` a `RF-33`, `RN-01` a `RN-05`), `decisoes-simulados-tentativas.md` (`DS-01` a `DS-06`), `modelo-dominio-questoes.md`.
 - Produces: catálogo e especificação dos casos de uso `UC-11` a `UC-20` no arquivo `simulados-tentativas`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Casos de Uso: Simulados e Tentativas (BC-02)
@@ -267,7 +267,7 @@ flowchart TD
 3. O sistema emite `AttemptTrashed` para que as estatísticas e pontos fracos desconsiderem imediatamente os dados na lixeira ([[SRS#RF-51 — Exclusão das estatísticas|RF-51]]).
 ~~~~
 
-- [ ] **Step 2: Verificar os 10 casos de uso (`UC-11` a `UC-20`)**
+- [x] **Step 2: Verificar os 10 casos de uso (`UC-11` a `UC-20`)**
 
 Run:
 ```powershell
@@ -275,7 +275,7 @@ Select-String -Path "docs\StudyApp\modeling\usecases\simulados-tentativas.md" -P
 ```
 Expected: `10`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/usecases/simulados-tentativas.md
@@ -298,7 +298,7 @@ git commit -m "docs: add use cases UC-11 to UC-20 for simulations and attempts"
   - Invariantes `S-01`..`S-06` e `A-01`..`A-12`;
   - Serviços `QuestionSelectionService`, `ObjectiveAnswerEvaluator`, `AttemptScoringService`, `AttemptComparisonService`.
 
-- [ ] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
+- [x] **Step 1: Criar o arquivo com o conteúdo abaixo (integral)**
 
 ~~~~markdown
 # Modelo de Domínio Tático: Simulados e Tentativas (BC-02)
@@ -533,7 +533,7 @@ type AttemptComparison = {
 | `AttemptTrashed` / `AttemptRestored` | Envio à lixeira ou restauração. | `attemptId`, `batchId` | Desempenho (`BC-03` — [[SRS#RF-51 — Exclusão das estatísticas\|RF-51]]), Lixeira (`BC-06`), Sincronização (`BC-07`) |
 ~~~~
 
-- [ ] **Step 2: Verificar seções e invariantes (`S-01`..`S-06` e `A-01`..`A-12`)**
+- [x] **Step 2: Verificar seções e invariantes (`S-01`..`S-06` e `A-01`..`A-12`)**
 
 Run:
 ```powershell
@@ -542,7 +542,7 @@ Select-String -Path "docs\StudyApp\modeling\domain\modelo-dominio-simulados.md" 
 ```
 Expected: `6` na primeira linha e `12` na segunda linha.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```powershell
 git add docs/StudyApp/modeling/domain/modelo-dominio-simulados.md
@@ -560,7 +560,7 @@ git commit -m "docs: add tactical domain model for simulations and attempts (BC-
 - Consumes: todos os artefatos das Tasks 1–3.
 - Produces: confirmação de 0 wikilinks quebrados.
 
-- [ ] **Step 1: Executar verificador de wikilinks**
+- [x] **Step 1: Executar verificador de wikilinks**
 
 Run:
 ```powershell
@@ -589,6 +589,6 @@ foreach ($f in $files) {
 ```
 Expected: `links quebrados: 0`
 
-- [ ] **Step 2: Corrigir e commitar se houver algum link quebrado**
+- [x] **Step 2: Corrigir e commitar se houver algum link quebrado** (0 links quebrados detectados)
 
 Se `links quebrados` for maior que `0`, ajustar o heading no link e commitar com `git commit -m "docs: fix broken wikilinks in simulations modeling documents"`.
