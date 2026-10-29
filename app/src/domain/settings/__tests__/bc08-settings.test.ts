@@ -1,0 +1,179 @@
+import { describe, it, expect } from 'vitest';
+import {
+  LocalDeviceSettings,
+  SyncedSettings,
+} from '../index';
+import {
+  CredentialVaultRef,
+  SecurityPolicy,
+} from '../../security/index';
+import { InvariantViolationException } from '../../shared/DomainException';
+
+describe('BC-08 Domain Models: Settings & Security', () => {
+  describe('LocalDeviceSettings (Invariant UI-01)', () => {
+    it('creates default settings with valid properties', () => {
+      const settings = LocalDeviceSettings.createDefault('device-123');
+      expect(settings.deviceId).toBe('device-123');
+      expect(settings.fontScalePercent).toBe(100);
+      expect(settings.themeMode).toBe('light');
+      expect(settings.layoutDensity).toBe('comfortable');
+      expect(settings.readingFontFamily).toBe('inter');
+      expect(settings.backupIntervalMinutes).toBe(30);
+      expect(settings.pinLockEnabled).toBe(false);
+    });
+
+    it('updates preferences within valid bounds and accumulates domain event', () => {
+      const settings = LocalDeviceSettings.createDefault('device-123');
+      expect(settings.peekDomainEvents().length).toBe(0);
+
+      settings.updatePreferences({
+        fontScalePercent: 125,
+        themeMode: 'dark',
+        layoutDensity: 'compact',
+      });
+
+      expect(settings.fontScalePercent).toBe(125);
+      expect(settings.themeMode).toBe('dark');
+      expect(settings.layoutDensity).toBe('compact');
+
+      const events = settings.pullDomainEvents();
+      expect(events.length).toBe(1);
+      expect(events[0].eventName).toBe('LocalDeviceSettingsUpdated');
+      expect(events[0].aggregateId).toBe('device-123');
+    });
+
+    it('throws InvariantViolationException UI-01 when fontScalePercent is out of range 85..150', () => {
+      const settings = LocalDeviceSettings.createDefault('device-123');
+
+      expect(() => settings.updatePreferences({ fontScalePercent: 80 })).toThrow(
+        InvariantViolationException
+      );
+      expect(() => settings.updatePreferences({ fontScalePercent: 160 })).toThrow(
+        InvariantViolationException
+      );
+
+      // Boundary values must be accepted
+      expect(() => settings.updatePreferences({ fontScalePercent: 85 })).not.toThrow();
+      expect(() => settings.updatePreferences({ fontScalePercent: 150 })).not.toThrow();
+    });
+
+    it('throws InvariantViolationException UI-01 on invalid themeMode or layoutDensity', () => {
+      const settings = LocalDeviceSettings.createDefault('device-123');
+
+      expect(() =>
+        settings.updatePreferences({ themeMode: 'neon' as unknown as 'light' })
+      ).toThrow(InvariantViolationException);
+
+      expect(() =>
+        settings.updatePreferences({ layoutDensity: 'huge' as unknown as 'compact' })
+      ).toThrow(InvariantViolationException);
+    });
+  });
+
+  describe('SyncedSettings (Invariants P-01 & L-04)', () => {
+    it('creates default synced settings with valid metadata and defaults', () => {
+      const settings = SyncedSettings.createDefault('synced_settings', 'rev-001', 'hash-initial');
+
+      expect(settings.id).toBe('synced_settings');
+      expect(settings.dailyTargetMinutes).toBe(60);
+      expect(settings.dailyQuestionGoal).toBe(20);
+      expect(settings.autoBackupFrequency).toBe('daily');
+      expect(settings.trashRetentionDays).toBe(30);
+      expect(settings.syncMetadata.syncRevision).toBe('rev-001');
+      expect(settings.syncMetadata.syncBaseRevision).toBeNull();
+    });
+
+    it('updates settings, advances syncMetadata, and records domain event', () => {
+      const settings = SyncedSettings.createDefault('synced_settings', 'rev-001', 'hash-1');
+
+      settings.updateSettings(
+        {
+          dailyQuestionGoal: 50,
+          dailyTargetMinutes: 90,
+          trashRetentionDays: 60,
+        },
+        'rev-002',
+        'hash-2'
+      );
+
+      expect(settings.dailyQuestionGoal).toBe(50);
+      expect(settings.dailyTargetMinutes).toBe(90);
+      expect(settings.trashRetentionDays).toBe(60);
+      expect(settings.syncMetadata.syncRevision).toBe('rev-002');
+      expect(settings.syncMetadata.syncBaseRevision).toBe('rev-001');
+      expect(settings.syncMetadata.syncContentHash).toBe('hash-2');
+
+      const events = settings.pullDomainEvents();
+      expect(events.length).toBe(1);
+      expect(events[0].eventName).toBe('SyncedSettingsUpdated');
+    });
+
+    it('throws InvariantViolationException P-01 when dailyQuestionGoal is out of range 1..500', () => {
+      const settings = SyncedSettings.createDefault('synced_settings', 'rev-001', 'hash-1');
+
+      expect(() =>
+        settings.updateSettings({ dailyQuestionGoal: 0 }, 'rev-002', 'hash-2')
+      ).toThrow(InvariantViolationException);
+
+      expect(() =>
+        settings.updateSettings({ dailyQuestionGoal: 501 }, 'rev-002', 'hash-2')
+      ).toThrow(InvariantViolationException);
+
+      // Boundaries accepted
+      expect(() =>
+        settings.updateSettings({ dailyQuestionGoal: 1 }, 'rev-002', 'hash-2')
+      ).not.toThrow();
+    });
+
+    it('throws InvariantViolationException L-04 when trashRetentionDays is out of range 1..365', () => {
+      const settings = SyncedSettings.createDefault('synced_settings', 'rev-001', 'hash-1');
+
+      expect(() =>
+        settings.updateSettings({ trashRetentionDays: 0 }, 'rev-002', 'hash-2')
+      ).toThrow(InvariantViolationException);
+
+      expect(() =>
+        settings.updateSettings({ trashRetentionDays: 366 }, 'rev-002', 'hash-2')
+      ).toThrow(InvariantViolationException);
+    });
+  });
+
+  describe('CredentialVaultRef & SecurityPolicy (Invariant SEC-01 & SEC-02)', () => {
+    it('creates valid CredentialVaultRef with keychain:// URI format', () => {
+      const geminiRef = CredentialVaultRef.forGemini();
+      expect(geminiRef.provider).toBe('gemini');
+      expect(geminiRef.vaultUri).toBe('keychain://studyapp/gemini-api-key');
+
+      const driveRef = CredentialVaultRef.forGoogleDrive();
+      expect(driveRef.provider).toBe('google_drive_oauth');
+      expect(driveRef.vaultUri).toBe('keychain://studyapp/google-drive-oauth');
+    });
+
+    it('throws InvariantViolationException SEC-01 if vaultUri does not use keychain:// URI', () => {
+      // Direct raw API key is strictly forbidden
+      expect(() =>
+        CredentialVaultRef.create('gemini', 'AIzaSyA1234567890abcdef1234567890abcdef')
+      ).toThrow(InvariantViolationException);
+
+      // HTTP or other URI schemes rejected
+      expect(() =>
+        CredentialVaultRef.create('gemini', 'https://vault.example.com/secret')
+      ).toThrow(InvariantViolationException);
+    });
+
+    it('SecurityPolicy validates PIN length (4..12 digits) and numeric composition', () => {
+      expect(() => SecurityPolicy.validatePin('1234')).not.toThrow();
+      expect(() => SecurityPolicy.validatePin('123456789012')).not.toThrow();
+
+      // Too short (< 4)
+      expect(() => SecurityPolicy.validatePin('123')).toThrow(InvariantViolationException);
+      // Too long (> 12)
+      expect(() => SecurityPolicy.validatePin('1234567890123')).toThrow(
+        InvariantViolationException
+      );
+      // Non-numeric
+      expect(() => SecurityPolicy.validatePin('123a')).toThrow(InvariantViolationException);
+      expect(() => SecurityPolicy.validatePin('abcd')).toThrow(InvariantViolationException);
+    });
+  });
+});
