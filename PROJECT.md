@@ -87,7 +87,7 @@
 | M-TEST | E2E Testing Track | Test harness, runner, Tier 1-4 test suites (Features 1-5) derived from user requirements | none (runs in parallel) | DONE |
 | M1 | Wave 0: Shared Kernel & Rust SQLite Core | Plans 01 & 02: TS DDD base, UnitOfWork, HLC, Rust SQLite manager, 17 tables migration, BC-08 (Features 6-15) | none | DONE |
 | M2 | Wave 1: Knowledge & Questions | Plan 03: BC-01 Knowledge DAG, Questions, Snapshots, SQLite repos (Features 16-20) | M1 | DONE |
-| M3 | Wave 2: Core Study Engine | Plans 04 & 05: BC-02 Simulations/Attempts, BC-03 Analytics/WeakPoints, Reactive Projections (Features 21-29) | M1, M2 | PLANNED |
+| M3 | Wave 2: Core Study Engine | Plans 04 & 05: BC-02 Simulations/Attempts, BC-03 Analytics/WeakPoints, Reactive Projections (Features 21-29) | M1, M2 | DONE |
 | M4 | Wave 3: Supporting Services & Sync | Plans 06, 07, 08, 09: BC-04 RAG, BC-05 AI Orchestration, BC-06 Lifecycle, BC-07 Multi-device Sync (Features 30-43) | M1, M2, M3 | PLANNED |
 | M5 | Wave 4: UI/UX & Composition Root | Plans 10, 11, 12: Design System, App Shell, Keyboard Runner, Analytics Table, Zustand Stores, CompositionRoot (Features 44-51) | M1, M2, M3, M4 | PLANNED |
 | M6 | Final Milestone: 100% E2E Pass & Hardening | Phase 1: 100% Tier 1-4 E2E Test Pass; Phase 2: Tier 5 Adversarial Coverage Hardening (Features 52-53) | M-TEST, M5 | PLANNED |

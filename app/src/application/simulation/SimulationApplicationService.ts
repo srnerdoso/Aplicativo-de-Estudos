@@ -1,0 +1,232 @@
+import { InvariantViolationException } from '../../domain/shared/DomainException';
+import { HybridLogicalClock } from '../../domain/shared/HybridLogicalClock';
+import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
+import { SyncMetadata } from '../../domain/shared/SyncMetadata';
+import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
+import {
+  CorrectionTiming,
+  Simulation,
+  SimulationMode,
+} from '../../domain/simulation/Simulation';
+import {
+  SelectionCriteria,
+  SelectionCriteriaProps,
+} from '../../domain/simulation/SelectionCriteria';
+import {
+  ISimulationRepository,
+  SimulationFilter,
+} from '../../domain/simulation/ISimulationRepository';
+import { QuestionSelectionService } from '../../domain/simulation/QuestionSelectionService';
+
+export interface CreateManualSimulationInput {
+  readonly id?: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly questionIds: ReadonlyArray<string>;
+  readonly timeLimitSeconds?: number | null;
+  readonly correctionTiming?: CorrectionTiming;
+}
+
+export interface CreateCriteriaSimulationInput {
+  readonly id?: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly criteria: SelectionCriteriaProps;
+  readonly timeLimitSeconds?: number | null;
+  readonly correctionTiming?: CorrectionTiming;
+  readonly mode?: 'criteria' | 'recovery';
+}
+
+export interface SimulationDto {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly mode: SimulationMode;
+  readonly questionIds: ReadonlyArray<string>;
+  readonly timeLimitSeconds: number | null;
+  readonly correctionTiming: CorrectionTiming;
+  readonly lifecycleStatus: string;
+  readonly createdAt: string;
+}
+
+export class SimulationApplicationService {
+  private readonly hlc = new HybridLogicalClock('device-sim');
+
+  constructor(
+    private readonly simulationRepo: ISimulationRepository,
+    private readonly questionRepo: IQuestionRepository,
+    private readonly uow: IUnitOfWork
+  ) {}
+
+  private mapSimulationToDto(sim: Simulation): SimulationDto {
+    return {
+      id: sim.id,
+      title: sim.title,
+      description: sim.description,
+      mode: sim.mode,
+      questionIds: sim.fixedQuestionIds,
+      timeLimitSeconds: sim.timeLimitSeconds,
+      correctionTiming: sim.correctionTiming,
+      lifecycleStatus: sim.lifecycle.status,
+      createdAt: sim.createdAt,
+    };
+  }
+
+  public async createManualSimulation(
+    input: CreateManualSimulationInput
+  ): Promise<SimulationDto> {
+    return this.uow.execute(async (txId) => {
+      // Invariant S-02: Manual simulation requires at least 1 question
+      if (!input.questionIds || input.questionIds.length === 0) {
+        throw new InvariantViolationException(
+          'S-02',
+          'Manual simulation requires at least 1 question.'
+        );
+      }
+
+      // Verify that all question IDs exist and are published/eligible (Q-11, A-03)
+      for (const qId of input.questionIds) {
+        const q = await this.questionRepo.findById(qId);
+        if (!q) {
+          throw new InvariantViolationException(
+            'A-03',
+            `Question ${qId} not found for manual simulation.`
+          );
+        }
+        if (!q.isEligibleForSimulation()) {
+          throw new InvariantViolationException(
+            'A-03',
+            `Question ${qId} is not eligible for simulation (must be published and not trashed).`
+          );
+        }
+      }
+
+      const id = input.id?.trim() || `sim-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const syncMetadata = SyncMetadata.createInitial(
+        this.hlc.now().toString(),
+        `sim-hash-${id}`
+      );
+
+      const simulation = Simulation.createManual({
+        id,
+        title: input.title,
+        description: input.description,
+        questionIds: input.questionIds,
+        timeLimitSeconds: input.timeLimitSeconds,
+        correctionTiming: input.correctionTiming,
+        syncMetadata,
+      });
+
+      await this.simulationRepo.save(simulation, txId);
+      this.uow.collectEventsFrom(simulation);
+
+      return this.mapSimulationToDto(simulation);
+    });
+  }
+
+  public async createCriteriaSimulation(
+    input: CreateCriteriaSimulationInput
+  ): Promise<SimulationDto> {
+    return this.uow.execute(async (txId) => {
+      const criteria = SelectionCriteria.create(input.criteria);
+
+      // Verify candidate pool
+      const candidates = await this.questionRepo.findByFilter({
+        onlyEligibleForSimulation: true,
+      });
+      // Validates Invariant S-05: throws if no candidates match criteria
+      const selected = QuestionSelectionService.selectEligibleQuestions(candidates, criteria);
+      const questionIds = selected.map((q) => q.id);
+
+      const id = input.id?.trim() || `sim-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const syncMetadata = SyncMetadata.createInitial(
+        this.hlc.now().toString(),
+        `sim-hash-${id}`
+      );
+
+      const simulation = Simulation.createCriteria({
+        id,
+        title: input.title,
+        description: input.description,
+        criteria,
+        questionIds,
+        timeLimitSeconds: input.timeLimitSeconds,
+        correctionTiming: input.correctionTiming,
+        mode: input.mode,
+        syncMetadata,
+      });
+
+      await this.simulationRepo.save(simulation, txId);
+      this.uow.collectEventsFrom(simulation);
+
+      return this.mapSimulationToDto(simulation);
+    });
+  }
+
+  public async createSimulation(input: {
+    id?: string;
+    title: string;
+    description?: string;
+    mode: SimulationMode;
+    questionIds?: ReadonlyArray<string>;
+    criteria?: SelectionCriteriaProps | { nodeRefIds: string[]; difficulties?: string[]; count?: number };
+    timeLimitSeconds?: number | null;
+  }): Promise<SimulationDto> {
+    if (input.mode === 'manual' || input.mode === 'recovery') {
+      return this.createManualSimulation({
+        id: input.id,
+        title: input.title,
+        description: input.description,
+        questionIds: input.questionIds || [],
+        timeLimitSeconds: input.timeLimitSeconds,
+      });
+    }
+
+    // Criteria mode
+    let requestedCount = 10;
+    if (input.criteria && 'requestedCount' in input.criteria) {
+      requestedCount = input.criteria.requestedCount;
+    } else if (input.criteria && 'count' in input.criteria && typeof input.criteria.count === 'number') {
+      requestedCount = input.criteria.count;
+    }
+
+    const criteriaProps: SelectionCriteriaProps = {
+      nodeRefs: input.criteria && 'nodeRefs' in input.criteria ? input.criteria.nodeRefs : [],
+      requestedCount,
+    };
+
+    return this.createCriteriaSimulation({
+      id: input.id,
+      title: input.title,
+      description: input.description,
+      criteria: criteriaProps,
+      timeLimitSeconds: input.timeLimitSeconds,
+      mode: 'criteria',
+    });
+  }
+
+  public async getSimulation(id: string): Promise<SimulationDto | null> {
+    const sim = await this.simulationRepo.findById(id);
+    return sim ? this.mapSimulationToDto(sim) : null;
+  }
+
+  public async listSimulations(filter?: SimulationFilter): Promise<SimulationDto[]> {
+    const list = await this.simulationRepo.findByFilter(filter);
+    return list.map((s) => this.mapSimulationToDto(s));
+  }
+
+  public async deleteSimulation(id: string, trashBatchId?: string): Promise<void> {
+    return this.uow.execute(async (txId) => {
+      const sim = await this.simulationRepo.findById(id, txId);
+      if (!sim) {
+        throw new Error(`Simulation ${id} not found.`);
+      }
+
+      const batch = trashBatchId || `trash-${Date.now()}`;
+      sim.moveToTrash(new Date().toISOString(), batch);
+
+      await this.simulationRepo.save(sim, txId);
+      this.uow.collectEventsFrom(sim);
+    });
+  }
+}
