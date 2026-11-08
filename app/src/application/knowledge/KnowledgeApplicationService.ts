@@ -70,14 +70,34 @@ export interface KnowledgeTreeDagDto {
 }
 
 export class KnowledgeApplicationService {
-  private readonly hlc = new HybridLogicalClock('device-knowledge');
+  private readonly hlc: HybridLogicalClock;
+  private readonly disciplineRepo: IDisciplineRepository;
+  private readonly subjectRepo: ISubjectRepository;
+  private readonly subtopicRepo: ISubtopicRepository;
+  private readonly uow: IUnitOfWork;
 
   constructor(
-    private readonly disciplineRepo: IDisciplineRepository,
-    private readonly subjectRepo: ISubjectRepository,
-    private readonly subtopicRepo: ISubtopicRepository,
-    private readonly uow: IUnitOfWork
-  ) {}
+    arg1: IDisciplineRepository | IUnitOfWork,
+    arg2?: ISubjectRepository | any,
+    arg3?: ISubtopicRepository | HybridLogicalClock,
+    arg4?: IUnitOfWork,
+    clock?: HybridLogicalClock,
+  ) {
+    if (arg1 && typeof (arg1 as any).execute === 'function') {
+      this.uow = arg1 as IUnitOfWork;
+      const kRepo = arg2 as any;
+      this.disciplineRepo = kRepo;
+      this.subjectRepo = kRepo;
+      this.subtopicRepo = kRepo;
+      this.hlc = arg3 instanceof HybridLogicalClock ? arg3 : new HybridLogicalClock('device-knowledge');
+    } else {
+      this.disciplineRepo = arg1 as IDisciplineRepository;
+      this.subjectRepo = arg2 as ISubjectRepository;
+      this.subtopicRepo = arg3 as ISubtopicRepository;
+      this.uow = arg4 as IUnitOfWork;
+      this.hlc = clock ?? new HybridLogicalClock('device-knowledge');
+    }
+  }
 
   private createInitialSync(contentHash = 'init-disc'): SyncMetadata {
     return SyncMetadata.createInitial(this.hlc.now().toString(), contentHash);

@@ -1,0 +1,376 @@
+import { AggregateRoot } from '../shared/AggregateRoot';
+import { InvariantViolationException } from '../shared/DomainException';
+import { KnowledgeNodeRef } from '../shared/KnowledgeNodeRef';
+import { LifecycleState } from '../shared/LifecycleState';
+import { SyncMetadata } from '../shared/SyncMetadata';
+
+export type StudyMaterialFormat = 'pdf' | 'md' | 'txt' | 'epub' | 'docx' | 'webpage';
+export type IndexingStatus =
+  | 'pending'
+  | 'indexing'
+  | 'ready'
+  | 'failed'
+  | 'outdated'
+  | 'indexed'
+  | 'removed';
+
+export interface DocumentChunk {
+  readonly id: string;
+  readonly materialId: string;
+  readonly materialVersion: number;
+  readonly chunkIndex: number;
+  readonly headingPath: string;
+  readonly pageNumber: number | null;
+  readonly contentText: string;
+  readonly embeddingVector: ReadonlyArray<number>;
+  readonly embeddingModelId: string;
+  readonly createdAt: string;
+}
+
+export interface RAGReference {
+  readonly chunkId: string;
+  readonly materialId: string;
+  readonly materialTitle: string;
+  readonly versionNumber?: number;
+  readonly headingPath: string;
+  readonly pageNumber: number | null;
+  readonly excerpt: string;
+  readonly rrfScore: number;
+}
+
+export class StudyMaterial extends AggregateRoot<string> {
+  private constructor(
+    id: string,
+    private _title: string,
+    public readonly format: StudyMaterialFormat,
+    private _filePath: string,
+    private _contentSha256: string,
+    private _fileSizeBytes: number,
+    private _versionNumber: number,
+    private _associations: KnowledgeNodeRef[],
+    private _indexingStatus: IndexingStatus,
+    private _lifecycle: LifecycleState,
+    private _syncMetadata: SyncMetadata,
+    private _createdAt: string,
+    private _updatedAt: string,
+  ) {
+    super(id);
+  }
+
+  public static create(input: {
+    id: string;
+    title: string;
+    format: StudyMaterialFormat;
+    filePath: string;
+    contentSha256: string;
+    fileSizeBytes: number;
+    associations?: ReadonlyArray<KnowledgeNodeRef>;
+    syncMetadata: SyncMetadata;
+    createdAt?: string;
+    updatedAt?: string;
+  }): StudyMaterial {
+    const trimmedTitle = input.title ? input.title.trim() : '';
+    if (!trimmedTitle) {
+      throw new InvariantViolationException('M-01', 'StudyMaterial title cannot be empty');
+    }
+
+    const allowedFormats: StudyMaterialFormat[] = ['pdf', 'md', 'txt', 'epub', 'docx', 'webpage'];
+    if (!allowedFormats.includes(input.format)) {
+      throw new InvariantViolationException(
+        'M-01',
+        `Unsupported format ${input.format}. Must be one of: ${allowedFormats.join(', ')}`,
+      );
+    }
+
+    const trimmedSha = input.contentSha256 ? input.contentSha256.trim() : '';
+    if (!trimmedSha) {
+      throw new InvariantViolationException('M-02', 'contentSha256 is required and cannot be empty');
+    }
+
+    if (typeof input.fileSizeBytes !== 'number' || input.fileSizeBytes <= 0) {
+      throw new InvariantViolationException('M-03', 'fileSizeBytes must be a positive integer');
+    }
+
+    const now = input.createdAt || new Date().toISOString();
+
+    return new StudyMaterial(
+      input.id,
+      trimmedTitle,
+      input.format,
+      input.filePath,
+      trimmedSha,
+      input.fileSizeBytes,
+      1,
+      input.associations ? [...input.associations] : [],
+      'pending',
+      LifecycleState.active(),
+      input.syncMetadata,
+      now,
+      input.updatedAt || now,
+    );
+  }
+
+  public static reconstitute(props: {
+    id: string;
+    title: string;
+    format: StudyMaterialFormat;
+    filePath: string;
+    contentSha256: string;
+    fileSizeBytes: number;
+    versionNumber: number;
+    associations: KnowledgeNodeRef[];
+    indexingStatus: IndexingStatus;
+    lifecycle: LifecycleState;
+    syncMetadata: SyncMetadata;
+    createdAt: string;
+    updatedAt: string;
+  }): StudyMaterial {
+    return new StudyMaterial(
+      props.id,
+      props.title,
+      props.format,
+      props.filePath,
+      props.contentSha256,
+      props.fileSizeBytes,
+      props.versionNumber,
+      [...props.associations],
+      props.indexingStatus,
+      props.lifecycle,
+      props.syncMetadata,
+      props.createdAt,
+      props.updatedAt,
+    );
+  }
+
+  public clone(): StudyMaterial {
+    return new StudyMaterial(
+      this.id,
+      this._title,
+      this.format,
+      this._filePath,
+      this._contentSha256,
+      this._fileSizeBytes,
+      this._versionNumber,
+      [...this._associations],
+      this._indexingStatus,
+      this._lifecycle,
+      this._syncMetadata,
+      this._createdAt,
+      this._updatedAt,
+    );
+  }
+
+  public markIndexingReady(): void {
+    this._indexingStatus = 'ready';
+    this._updatedAt = new Date().toISOString();
+  }
+
+  public markIndexingInProgress(): void {
+    this._indexingStatus = 'indexing';
+    this._updatedAt = new Date().toISOString();
+  }
+
+  public markIndexed(): void {
+    this._indexingStatus = 'ready';
+    this._updatedAt = new Date().toISOString();
+  }
+
+  public markIndexingFailed(): void {
+    this._indexingStatus = 'failed';
+    this._updatedAt = new Date().toISOString();
+  }
+
+  public replaceFileVersion(
+    newFilePath: string,
+    newSha256: string,
+    newSizeBytes: number,
+    nextSync: SyncMetadata,
+  ): void {
+    if (!this._lifecycle.isActive()) {
+      throw new InvariantViolationException(
+        'M-06',
+        'Cannot replace file version on trashed or inactive material',
+      );
+    }
+    const trimmedSha = newSha256 ? newSha256.trim() : '';
+    if (!trimmedSha) {
+      throw new InvariantViolationException('M-02', 'contentSha256 is required for file replacement');
+    }
+    if (typeof newSizeBytes !== 'number' || newSizeBytes <= 0) {
+      throw new InvariantViolationException('M-03', 'fileSizeBytes must be a positive integer');
+    }
+    this._filePath = newFilePath;
+    this._contentSha256 = trimmedSha;
+    this._fileSizeBytes = newSizeBytes;
+    this._versionNumber += 1;
+    this._indexingStatus = 'outdated';
+    this._syncMetadata = nextSync;
+    this._updatedAt = new Date().toISOString();
+  }
+
+  public addAssociation(ref: KnowledgeNodeRef): void {
+    const key = ref.toKey();
+    if (!this._associations.some((a) => a.toKey() === key)) {
+      this._associations.push(ref);
+      this._updatedAt = new Date().toISOString();
+    }
+  }
+
+  public removeAssociation(ref: KnowledgeNodeRef): void {
+    const key = ref.toKey();
+    this._associations = this._associations.filter((a) => a.toKey() !== key);
+    this._updatedAt = new Date().toISOString();
+  }
+
+  public moveToTrash(deletedAt: string, trashBatchId: string): void {
+    this._lifecycle = LifecycleState.trashed(deletedAt, trashBatchId);
+    this._indexingStatus = 'removed';
+    this._updatedAt = deletedAt;
+  }
+
+  public restore(): void {
+    this._lifecycle = LifecycleState.active();
+    this._indexingStatus = 'pending';
+    this._updatedAt = new Date().toISOString();
+  }
+
+  public updateTitle(newTitle: string): void {
+    const trimmed = newTitle.trim();
+    if (!trimmed) {
+      throw new InvariantViolationException('M-01', 'StudyMaterial title cannot be empty');
+    }
+    this._title = trimmed;
+    this._updatedAt = new Date().toISOString();
+  }
+
+  get title(): string {
+    return this._title;
+  }
+  get filePath(): string {
+    return this._filePath;
+  }
+  get contentSha256(): string {
+    return this._contentSha256;
+  }
+  get fileSizeBytes(): number {
+    return this._fileSizeBytes;
+  }
+  get versionNumber(): number {
+    return this._versionNumber;
+  }
+  get associations(): ReadonlyArray<KnowledgeNodeRef> {
+    return this._associations;
+  }
+  get indexingStatus(): IndexingStatus {
+    return this._indexingStatus;
+  }
+  get lifecycle(): LifecycleState {
+    return this._lifecycle;
+  }
+  get syncMetadata(): SyncMetadata {
+    return this._syncMetadata;
+  }
+  get createdAt(): string {
+    return this._createdAt;
+  }
+  get updatedAt(): string {
+    return this._updatedAt;
+  }
+}
+
+export class SemanticChunkingPolicy {
+  public static chunkDocument(input: {
+    materialId: string;
+    materialVersion: number;
+    rawText: string;
+    maxCharsPerChunk?: number;
+    embeddingModelId?: string;
+    createdAt?: string;
+  }): DocumentChunk[] {
+    const maxChars = input.maxCharsPerChunk ?? 600;
+    const modelId = input.embeddingModelId ?? 'all-MiniLM-L6-v2-int8';
+    const createdAt = input.createdAt ?? new Date().toISOString();
+
+    const blocks = input.rawText
+      .split(/\r?\n\r?\n+/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+
+    const chunks: DocumentChunk[] = [];
+    let currentHeading = 'Documento Geral';
+    let currentPageNumber: number | null = 1;
+    let buffer = '';
+
+    const flushBuffer = () => {
+      if (!buffer.trim()) return;
+      const idx = chunks.length;
+      chunks.push({
+        id: `${input.materialId}:v${input.materialVersion}:c${idx}`,
+        materialId: input.materialId,
+        materialVersion: input.materialVersion,
+        chunkIndex: idx,
+        headingPath: currentHeading,
+        pageNumber: currentPageNumber,
+        contentText: buffer.trim(),
+        embeddingVector: [],
+        embeddingModelId: modelId,
+        createdAt,
+      });
+      buffer = '';
+    };
+
+    for (const block of blocks) {
+      // Check for page markers, e.g. --- [Page X] ---
+      const pageMatch = block.match(/^---\s*\[(?:Page|Página)\s+(\d+)\]\s*---/i);
+      if (pageMatch) {
+        flushBuffer();
+        currentPageNumber = parseInt(pageMatch[1], 10);
+        continue;
+      }
+
+      if (block.startsWith('#')) {
+        flushBuffer();
+        currentHeading = block.replace(/^#+\s*/, '').trim();
+        continue;
+      }
+
+      if (buffer.length + block.length + 1 > maxChars && buffer.length > 0) {
+        flushBuffer();
+      }
+      buffer = buffer ? `${buffer}\n${block}` : block;
+    }
+    flushBuffer();
+
+    return chunks;
+  }
+}
+
+export class HybridRrfFusionPolicy {
+  public static readonly RRF_K = 60;
+
+  public static fuseRankings(
+    lexicalChunkIds: ReadonlyArray<string>,
+    semanticChunkIds: ReadonlyArray<string>,
+    topK: number,
+  ): Array<{ chunkId: string; rrfScore: number }> {
+    const scores = new Map<string, number>();
+
+    lexicalChunkIds.forEach((id, idx) => {
+      const rank = idx + 1;
+      scores.set(id, (scores.get(id) ?? 0) + 1 / (HybridRrfFusionPolicy.RRF_K + rank));
+    });
+
+    semanticChunkIds.forEach((id, idx) => {
+      const rank = idx + 1;
+      scores.set(id, (scores.get(id) ?? 0) + 1 / (HybridRrfFusionPolicy.RRF_K + rank));
+    });
+
+    return [...scores.entries()]
+      .map(([chunkId, rrfScore]) => ({
+        chunkId,
+        rrfScore: Number(rrfScore.toFixed(6)),
+      }))
+      .sort((a, b) => b.rrfScore - a.rrfScore)
+      .slice(0, topK);
+  }
+}

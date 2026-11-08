@@ -65,6 +65,16 @@ export class KnowledgeNodeRef extends ValueObject<KnowledgeNodeRefProps> {
     return `${this.kind}:${this.id}`;
   }
 
+  public static create(kind: KnowledgeNodeKind, id: string): KnowledgeNodeRef {
+    if (kind === 'discipline') {
+      return KnowledgeNodeRef.forDiscipline(id);
+    }
+    if (kind === 'subject') {
+      return KnowledgeNodeRef.forSubject(id, id);
+    }
+    return KnowledgeNodeRef.forSubtopic(id, id, id);
+  }
+
   public static forDiscipline(disciplineId: string): KnowledgeNodeRef {
     return new KnowledgeNodeRef({
       disciplineId,

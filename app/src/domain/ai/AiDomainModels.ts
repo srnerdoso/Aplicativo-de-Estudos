@@ -1,0 +1,284 @@
+import { AggregateRoot } from '../shared/AggregateRoot';
+import { InvariantViolationException } from '../shared/DomainException';
+import { LifecycleState } from '../shared/LifecycleState';
+import { SyncMetadata } from '../shared/SyncMetadata';
+
+export type SpecialistAgentRole =
+  | 'question_generator'
+  | 'open_answer_grader'
+  | 'tutor'
+  | 'performance_analyst'
+  | 'rag_researcher';
+
+export class ToolExecutionGuard {
+  public static readonly ALLOWED_TOOLS = [
+    'read_pdf',
+    'search_documents',
+    'get_question',
+    'search_questions',
+    'get_performance',
+  ] as const;
+
+  public static assertAllowedTools(tools: ReadonlyArray<string>): void {
+    for (const tool of tools) {
+      if (!(ToolExecutionGuard.ALLOWED_TOOLS as readonly string[]).includes(tool)) {
+        throw new InvariantViolationException(
+          'AI-06',
+          `Unauthorized tool '${tool}'. Tools must be restricted to the closed catalog: ${ToolExecutionGuard.ALLOWED_TOOLS.join(', ')}`,
+        );
+      }
+    }
+  }
+}
+
+export interface SafePromptContext {
+  readonly spoilerProtectionActive: boolean;
+  readonly includedExplanation: string | null;
+  readonly systemInstruction: string;
+  readonly promptStatement: string;
+}
+
+export class AntiSpoilerPolicy {
+  public static buildSafePromptContext(input: {
+    hasActiveAttempt: boolean;
+    activeAttemptQuestionIds: ReadonlyArray<string>;
+    requestedQuestionId?: string | null;
+    statement: string;
+    officialAnswerExplanation?: string | null;
+  }): SafePromptContext {
+    const isQuestionInActiveAttempt =
+      input.hasActiveAttempt &&
+      Boolean(input.requestedQuestionId) &&
+      input.activeAttemptQuestionIds.includes(input.requestedQuestionId!);
+
+    if (isQuestionInActiveAttempt) {
+      return {
+        spoilerProtectionActive: true,
+        includedExplanation: null,
+        systemInstruction:
+          'PROIBIDO revelar o gabarito ou alternativa correta. O aluno está respondendo a esta questão em uma tentativa ativa de simulado. Forneça apenas esclarecimentos conceituais e guie o raciocínio sem resolver a questão.',
+        promptStatement: input.statement,
+      };
+    }
+
+    return {
+      spoilerProtectionActive: false,
+      includedExplanation: input.officialAnswerExplanation ?? null,
+      systemInstruction:
+        'Você é um assistente pedagógico. Esclareça dúvidas conceituais, explique o gabarito detalhadamente e cite a doutrina/jurisprudência aplicável.',
+      promptStatement: input.statement,
+    };
+  }
+}
+
+export type StagedOperationKind =
+  | 'create_draft_question'
+  | 'reorganize_knowledge_tree'
+  | 'study_plan_recommendation';
+
+export type StagedOperationStatus = 'pending_review' | 'approved' | 'rejected';
+
+export interface StagedOperation {
+  readonly operationId: string;
+  readonly kind: StagedOperationKind;
+  readonly summary: string;
+  readonly payloadJson: string;
+  readonly status: StagedOperationStatus;
+  readonly createdAt: string;
+  readonly resolvedAt?: string | null;
+}
+
+export interface SkillManifest {
+  readonly version: string;
+  readonly targetAgent: SpecialistAgentRole;
+  readonly systemPromptTemplate: string;
+  readonly allowedTools: ReadonlyArray<string>;
+}
+
+export class Skill extends AggregateRoot<string> {
+  private constructor(
+    id: string,
+    public readonly slug: string,
+    private _name: string,
+    private _description: string,
+    private _manifest: SkillManifest,
+    public readonly isBuiltin: boolean,
+    private _syncMetadata: SyncMetadata,
+    private _lifecycle: LifecycleState,
+  ) {
+    super(id);
+  }
+
+  public static create(input: {
+    id: string;
+    slug: string;
+    name: string;
+    description: string;
+    manifest: SkillManifest;
+    isBuiltin: boolean;
+    syncMetadata: SyncMetadata;
+  }): Skill {
+    const trimmedSlug = input.slug.trim();
+    if (!trimmedSlug) {
+      throw new InvariantViolationException('AI-07', 'Skill slug cannot be empty');
+    }
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      throw new InvariantViolationException('AI-07', 'Skill name cannot be empty');
+    }
+
+    ToolExecutionGuard.assertAllowedTools(input.manifest.allowedTools);
+
+    return new Skill(
+      input.id,
+      trimmedSlug,
+      trimmedName,
+      input.description.trim(),
+      {
+        ...input.manifest,
+        allowedTools: [...input.manifest.allowedTools],
+      },
+      input.isBuiltin,
+      input.syncMetadata,
+      LifecycleState.active(),
+    );
+  }
+
+  public clone(): Skill {
+    return new Skill(
+      this.id,
+      this.slug,
+      this._name,
+      this._description,
+      {
+        ...this._manifest,
+        allowedTools: [...this._manifest.allowedTools],
+      },
+      this.isBuiltin,
+      this._syncMetadata,
+      this._lifecycle,
+    );
+  }
+
+  get name(): string {
+    return this._name;
+  }
+  get description(): string {
+    return this._description;
+  }
+  get manifest(): SkillManifest {
+    return this._manifest;
+  }
+  get syncMetadata(): SyncMetadata {
+    return this._syncMetadata;
+  }
+  get lifecycle(): LifecycleState {
+    return this._lifecycle;
+  }
+}
+
+export interface ChatMessage {
+  readonly id: string;
+  readonly role: 'user' | 'assistant' | 'system';
+  readonly content: string;
+  readonly timestamp: string;
+  readonly toolsUsed?: ReadonlyArray<string>;
+}
+
+export class Conversation extends AggregateRoot<string> {
+  private constructor(
+    id: string,
+    private _title: string,
+    private _messages: ChatMessage[],
+    private _stagedOperations: StagedOperation[],
+    private _syncMetadata: SyncMetadata,
+    private _lifecycle: LifecycleState,
+  ) {
+    super(id);
+  }
+
+  public static create(id: string, title: string, syncMetadata: SyncMetadata): Conversation {
+    const trimmed = title.trim();
+    if (!trimmed) {
+      throw new InvariantViolationException('AI-01', 'Conversation title cannot be empty');
+    }
+    return new Conversation(
+      id,
+      trimmed,
+      [],
+      [],
+      syncMetadata,
+      LifecycleState.active(),
+    );
+  }
+
+  public clone(): Conversation {
+    return new Conversation(
+      this.id,
+      this._title,
+      this._messages.map((m) => ({ ...m, toolsUsed: m.toolsUsed ? [...m.toolsUsed] : undefined })),
+      this._stagedOperations.map((s) => ({ ...s })),
+      this._syncMetadata,
+      this._lifecycle,
+    );
+  }
+
+  public addMessage(message: ChatMessage): void {
+    this._messages.push(message);
+  }
+
+  public stageOperation(input: {
+    operationId: string;
+    kind: StagedOperationKind;
+    summary: string;
+    payloadJson: string;
+    createdAt?: string;
+  }): void {
+    const op: StagedOperation = {
+      operationId: input.operationId,
+      kind: input.kind,
+      summary: input.summary,
+      payloadJson: input.payloadJson,
+      status: 'pending_review',
+      createdAt: input.createdAt || new Date().toISOString(),
+      resolvedAt: null,
+    };
+    this._stagedOperations.push(op);
+  }
+
+  public resolveStagedOperation(
+    operationId: string,
+    decision: 'approved' | 'rejected',
+    resolvedAt?: string,
+  ): void {
+    const idx = this._stagedOperations.findIndex((op) => op.operationId === operationId);
+    if (idx === -1) {
+      throw new InvariantViolationException(
+        'AI-05',
+        `StagedOperation ${operationId} not found in conversation`,
+      );
+    }
+    const current = this._stagedOperations[idx];
+    this._stagedOperations[idx] = {
+      ...current,
+      status: decision,
+      resolvedAt: resolvedAt || new Date().toISOString(),
+    };
+  }
+
+  get title(): string {
+    return this._title;
+  }
+  get messages(): ReadonlyArray<ChatMessage> {
+    return this._messages;
+  }
+  get stagedOperations(): ReadonlyArray<StagedOperation> {
+    return this._stagedOperations;
+  }
+  get syncMetadata(): SyncMetadata {
+    return this._syncMetadata;
+  }
+  get lifecycle(): LifecycleState {
+    return this._lifecycle;
+  }
+}

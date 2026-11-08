@@ -5,4 +5,5 @@ export * from './KnowledgeHierarchyPolicy';
 export * from './IDisciplineRepository';
 export * from './ISubjectRepository';
 export * from './ISubtopicRepository';
+export * from './IKnowledgeRepository';
 export * from './events/KnowledgeEvents';
