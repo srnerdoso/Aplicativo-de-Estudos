@@ -113,7 +113,7 @@ export class LifecycleApplicationService {
     const existing = await this.questionRepo.findByFilter();
     const existingPairs = existing.map((q) => ({
       id: q.id,
-      statement: q.content.statement,
+      statement: q.statement || (q.content as any)?.statement || '',
     }));
 
     return candidateStatements.map((stmt) =>

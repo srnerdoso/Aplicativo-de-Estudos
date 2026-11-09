@@ -1,0 +1,323 @@
+import { createStore } from 'zustand/vanilla';
+import { RAGReference, StudyMaterialFormat } from '../../domain/rag/StudyMaterialModels';
+import { ChatMessage, StagedOperation } from '../../domain/ai/AiDomainModels';
+import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
+import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
+import { PullReconcileResult } from '../../application/sync/SyncUseCases';
+import { LocalDeviceSettings, AccessibilityPreferences } from '../../domain/settings/LocalDeviceSettings';
+import { StudyAppCompositionRoot } from '../../infrastructure/composition/CompositionRoot';
+
+export interface SupportingFlowsState {
+  // --- BC-04: RAG Local & Citações ---
+  ragCitations: RAGReference[];
+  isSearchingRag: boolean;
+  isIndexingMaterial: boolean;
+  ragError: string | null;
+  indexStudyMaterial: (input: {
+    id: string;
+    title: string;
+    extractedText: string;
+    format?: StudyMaterialFormat;
+    filePath?: string;
+  }) => Promise<void>;
+  searchMaterials: (query: string, topK?: number) => Promise<void>;
+  clearCitations: () => void;
+
+  // --- BC-05: IA Tutor, Anti-Spoiler & Staging ---
+  activeConversationId: string | null;
+  chatMessages: ChatMessage[];
+  stagedOperations: StagedOperation[];
+  isAiProcessing: boolean;
+  spoilerProtectionActive: boolean;
+  aiError: string | null;
+  startAiConversation: (id?: string, title?: string) => Promise<string>;
+  sendAiMessage: (message: string, contextQuestionId?: string) => Promise<void>;
+  generateQuestionDraft: (summary: string, questionDataJson: string) => Promise<StagedOperation>;
+  resolveStagedOperation: (operationId: string, decision: 'approved' | 'rejected') => Promise<void>;
+
+  // --- BC-06: Ciclo de Vida, Lixeira & Deduplicação ---
+  activeTrashBatchId: string | null;
+  duplicateCandidates: DuplicateCheckResult[];
+  isProcessingLifecycle: boolean;
+  lifecycleError: string | null;
+  moveDisciplineToTrashCascade: (disciplineId: string, trashBatchId?: string) => Promise<string>;
+  restoreBatchFromTrash: (trashBatchId: string) => Promise<void>;
+  checkImportDuplicates: (statements: ReadonlyArray<string>) => Promise<DuplicateCheckResult[]>;
+
+  // --- BC-07: Sincronização & Resolução de Conflitos ---
+  syncStatus: 'idle' | 'syncing' | 'conflict_detected' | 'error';
+  pendingConflicts: SyncConflict[];
+  selectedConflict: SyncConflict | null;
+  isSyncing: boolean;
+  syncError: string | null;
+  pullAndReconcile: (deviceId: string, localItems?: Map<string, SyncItemDescriptor>) => Promise<PullReconcileResult>;
+  selectConflict: (conflict: SyncConflict | null) => void;
+  resolveSyncConflict: (conflictId: string, resolvedPayloadJson: string) => Promise<void>;
+
+  // --- BC-08: Preferências de Acessibilidade & Tema ---
+  deviceSettings: LocalDeviceSettings;
+  updateAccessibilityPreferences: (prefs: Partial<AccessibilityPreferences>) => void;
+}
+
+export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
+  return createStore<SupportingFlowsState>((set, get) => ({
+    // BC-04 State
+    ragCitations: [],
+    isSearchingRag: false,
+    isIndexingMaterial: false,
+    ragError: null,
+
+    indexStudyMaterial: async (input) => {
+      set({ isIndexingMaterial: true, ragError: null });
+      try {
+        await root.ragApp.registerAndIndexMaterial({
+          id: input.id,
+          title: input.title,
+          format: input.format || 'md',
+          filePath: input.filePath || `materials/${input.id}.md`,
+          contentSha256: `sha256-${input.id}-${input.extractedText.length}`,
+          fileSizeBytes: input.extractedText.length,
+          associations: [],
+          extractedText: input.extractedText,
+        });
+      } catch (err: unknown) {
+        set({ ragError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isIndexingMaterial: false });
+      }
+    },
+
+    searchMaterials: async (query, topK = 5) => {
+      set({ isSearchingRag: true, ragError: null });
+      try {
+        const citations = await root.ragApp.searchHybridRag(query, topK);
+        set({ ragCitations: citations });
+      } catch (err: unknown) {
+        set({ ragError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isSearchingRag: false });
+      }
+    },
+
+    clearCitations: () => set({ ragCitations: [] }),
+
+    // BC-05 State
+    activeConversationId: null,
+    chatMessages: [],
+    stagedOperations: [],
+    isAiProcessing: false,
+    spoilerProtectionActive: false,
+    aiError: null,
+
+    startAiConversation: async (id, title = 'Assistência Pedagógica') => {
+      const convId = id || `conv-${Date.now()}`;
+      set({ isAiProcessing: true, aiError: null });
+      try {
+        const conv = await root.aiApp.startConversation(convId, title);
+        set({
+          activeConversationId: conv.id,
+          chatMessages: [...conv.messages],
+          stagedOperations: [...conv.stagedOperations],
+        });
+        return conv.id;
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isAiProcessing: false });
+      }
+    },
+
+    sendAiMessage: async (message, contextQuestionId) => {
+      let convId = get().activeConversationId;
+      if (!convId) {
+        convId = await get().startAiConversation();
+      }
+
+      set({ isAiProcessing: true, aiError: null });
+      try {
+        // Enforce AntiSpoilerPolicy via attempt context
+        const activeAttempt = await root.attemptApp.getActiveAttempt();
+        let attemptContext: any = undefined;
+
+        if (activeAttempt) {
+          const snapshot = activeAttempt.snapshots.find((s) => s.questionId === contextQuestionId);
+          attemptContext = {
+            hasActiveAttempt: true,
+            activeAttemptQuestionIds: activeAttempt.snapshots.map((s) => s.questionId),
+            requestedQuestionId: contextQuestionId ?? null,
+            statement: snapshot?.statement || 'Simulado em andamento',
+            officialAnswerExplanation: snapshot?.explanation ?? null,
+          };
+        }
+
+        const result = await root.aiApp.sendMessage({
+          conversationId: convId,
+          userMessage: message,
+          attemptContext,
+        });
+
+        const conv = await root.repositories.conversation.findById(convId);
+        set({
+          chatMessages: conv ? [...conv.messages] : [],
+          spoilerProtectionActive: result.spoilerProtectionActive,
+        });
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isAiProcessing: false });
+      }
+    },
+
+    generateQuestionDraft: async (summary, questionDataJson) => {
+      let convId = get().activeConversationId;
+      if (!convId) {
+        convId = await get().startAiConversation();
+      }
+
+      set({ isAiProcessing: true, aiError: null });
+      try {
+        const opId = `op-staged-${Date.now()}`;
+        const staged = await root.aiApp.generateQuestionDraft({
+          conversationId: convId,
+          operationId: opId,
+          summary,
+          questionDataJson,
+        });
+
+        const conv = await root.repositories.conversation.findById(convId);
+        set({ stagedOperations: conv ? [...conv.stagedOperations] : [staged] });
+        return staged;
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isAiProcessing: false });
+      }
+    },
+
+    resolveStagedOperation: async (operationId, decision) => {
+      const convId = get().activeConversationId;
+      if (!convId) throw new Error('No active conversation to resolve staged operation');
+
+      set({ isAiProcessing: true, aiError: null });
+      try {
+        await root.aiApp.resolveStagedOperation(convId, operationId, decision);
+        const conv = await root.repositories.conversation.findById(convId);
+        set({ stagedOperations: conv ? [...conv.stagedOperations] : [] });
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isAiProcessing: false });
+      }
+    },
+
+    // BC-06 State
+    activeTrashBatchId: null,
+    duplicateCandidates: [],
+    isProcessingLifecycle: false,
+    lifecycleError: null,
+
+    moveDisciplineToTrashCascade: async (disciplineId, trashBatchId) => {
+      const batch = trashBatchId || `batch-${Date.now()}`;
+      set({ isProcessingLifecycle: true, lifecycleError: null });
+      try {
+        await root.lifecycleApp.moveDisciplineCascadeToTrash(disciplineId, batch);
+        set({ activeTrashBatchId: batch });
+        return batch;
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isProcessingLifecycle: false });
+      }
+    },
+
+    restoreBatchFromTrash: async (trashBatchId) => {
+      set({ isProcessingLifecycle: true, lifecycleError: null });
+      try {
+        await root.lifecycleApp.restoreBatchFromTrash(trashBatchId);
+        if (get().activeTrashBatchId === trashBatchId) {
+          set({ activeTrashBatchId: null });
+        }
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isProcessingLifecycle: false });
+      }
+    },
+
+    checkImportDuplicates: async (statements) => {
+      set({ isProcessingLifecycle: true, lifecycleError: null });
+      try {
+        const results = await root.lifecycleApp.previewImportCandidates(statements);
+        set({ duplicateCandidates: results });
+        return results;
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isProcessingLifecycle: false });
+      }
+    },
+
+    // BC-07 State
+    syncStatus: 'idle',
+    pendingConflicts: [],
+    selectedConflict: null,
+    isSyncing: false,
+    syncError: null,
+
+    pullAndReconcile: async (deviceId, localItems = new Map()) => {
+      set({ isSyncing: true, syncStatus: 'syncing', syncError: null });
+      try {
+        const result = await root.syncApp.pullAndReconcile(deviceId, localItems);
+        const conflicts = await root.repositories.sync.listPendingConflicts();
+        set({
+          pendingConflicts: conflicts,
+          syncStatus: conflicts.length > 0 ? 'conflict_detected' : 'idle',
+        });
+        return result;
+      } catch (err: unknown) {
+        set({ syncStatus: 'error', syncError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isSyncing: false });
+      }
+    },
+
+    selectConflict: (conflict) => set({ selectedConflict: conflict }),
+
+    resolveSyncConflict: async (conflictId, resolvedPayloadJson) => {
+      set({ isSyncing: true, syncError: null });
+      try {
+        await root.syncApp.resolveConflict(conflictId, resolvedPayloadJson);
+        const remaining = await root.repositories.sync.listPendingConflicts();
+        set({
+          pendingConflicts: remaining,
+          selectedConflict: null,
+          syncStatus: remaining.length > 0 ? 'conflict_detected' : 'idle',
+        });
+      } catch (err: unknown) {
+        set({ syncError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isSyncing: false });
+      }
+    },
+
+    // BC-08 State
+    deviceSettings: LocalDeviceSettings.createDefault('device-local'),
+
+    updateAccessibilityPreferences: (prefs) => {
+      const current = get().deviceSettings;
+      current.updatePreferences(prefs);
+      set({ deviceSettings: current });
+    },
+  }));
+}

@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Design System Tokens — 3-Layer Architecture (StudyApp)
+   Layer 1: Primitives (Base palette, scales, typography)
+   Layer 2: Semantics (Themes: Light, Dark, High-Contrast WCAG AAA >= 7:1)
+   Layer 3: Components & Contexts (Density, Font scaling, Tabular clock)
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  /* Layer 2: Semantic Colors - Light Theme */
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --border-subtle: #cbd5e1;
+  --border-strong: #94a3b8;
+  --accent-primary: #2563eb;
+  --accent-primary-fg: #ffffff;
+  --status-success: #059669;
+  --status-success-fg: #ffffff;
+  --status-warning: #d97706;
+  --status-warning-fg: #ffffff;
+  --status-danger: #dc2626;
+  --status-danger-fg: #ffffff;
+  --status-info: #0284c7;
+  --status-info-fg: #ffffff;
+}
+
+[data-theme="dark"] {
+  /* Layer 2: Semantic Colors - Dark Theme */
+  --bg-canvas: #090d16;
+  --bg-surface: #111827;
+  --bg-elevated: #1e293b;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border-subtle: #334155;
+  --border-strong: #475569;
+  --accent-primary: #60a5fa;
+  --accent-primary-fg: #090d16;
+  --status-success: #34d399;
+  --status-success-fg: #090d16;
+  --status-warning: #fbbf24;
+  --status-warning-fg: #090d16;
+  --status-danger: #f87171;
+  --status-danger-fg: #090d16;
+  --status-info: #38bdf8;
+  --status-info-fg: #090d16;
+}
+
+[data-theme="high_contrast"] {
+  /* Layer 2: Semantic Colors - High Contrast (WCAG AAA >= 7:1) */
+  --bg-canvas: #000000;
+  --bg-surface: #0a0a0a;
+  --bg-elevated: #171717;
+  --text-primary: #ffffff;
+  --text-secondary: #f1f5f9;
+  --text-muted: #e2e8f0;
+  --border-subtle: #ffffff;
+  --border-strong: #ffffff;
+  --accent-primary: #93c5fd;
+  --accent-primary-fg: #000000;
+  --status-success: #6ee7b7;
+  --status-success-fg: #000000;
+  --status-warning: #fde047;
+  --status-warning-fg: #000000;
+  --status-danger: #fca5a5;
+  --status-danger-fg: #000000;
+  --status-info: #7dd3fc;
+  --status-info-fg: #000000;
+}
+
+/* Layer 1: Global Font Families & Dynamic Scale */
+:root {
+  --app-font-ui: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --app-font-reading: "Inter", system-ui, sans-serif;
+  --app-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --app-font-scale: 1;
+
+  /* Default density: comfortable */
+  --app-density-pad: 0.75rem;
+  --app-density-gap: 1rem;
+}
+
+/* Density Variants */
+[data-density="compact"] {
+  --app-density-pad: 0.5rem;
+  --app-density-gap: 0.625rem;
+}
+
+[data-density="comfortable"] {
+  --app-density-pad: 0.75rem;
+  --app-density-gap: 1rem;
+}
+
+[data-density="spacious"] {
+  --app-density-pad: 1.125rem;
+  --app-density-gap: 1.5rem;
+}
+
+/* Tabular Clock Utility */
+.tabular-clock {
+  font-family: var(--app-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
+}

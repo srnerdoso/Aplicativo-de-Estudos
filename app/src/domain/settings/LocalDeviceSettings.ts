@@ -6,6 +6,13 @@ export type ThemeMode = 'light' | 'dark' | 'high_contrast';
 export type LayoutDensity = 'compact' | 'comfortable' | 'spacious';
 export type ReadingFontFamily = 'inter' | 'lexend';
 
+export interface AccessibilityPreferences {
+  themeMode: ThemeMode;
+  fontScalePercent: number;
+  layoutDensity: LayoutDensity;
+  readingFontFamily: ReadingFontFamily;
+}
+
 export interface LocalDeviceSettingsProps {
   fontScalePercent: number;
   themeMode: ThemeMode;
