@@ -1,9 +1,9 @@
 /**
  * StudyApp E2E Test Infrastructure - Test Harness
- * Coordinates lifecycle, test isolation, mock providers, and contract engine state.
+ * Coordinates lifecycle, test isolation, mock providers, and engine adapter state.
  */
 
-import { ContractEngine } from './ContractEngine.ts';
+import { CompositionRootEngineAdapter } from './CompositionRootEngineAdapter.ts';
 import { FakeAiProvider } from './FakeAiProvider.ts';
 import { FakeCloudSyncProvider } from './FakeCloudSyncProvider.ts';
 import type { HarnessContext, IFakeAiProvider, IFakeCloudSyncProvider, IStudyAppEngine } from './types.ts';
@@ -16,13 +16,13 @@ export class TestHarness implements HarnessContext {
   constructor() {
     this.aiProvider = new FakeAiProvider();
     this.syncProvider = new FakeCloudSyncProvider();
-    this.engine = new ContractEngine(this.aiProvider, this.syncProvider);
+    this.engine = new CompositionRootEngineAdapter(this.aiProvider, this.syncProvider);
   }
 
   reset(): void {
     this.aiProvider.reset();
     this.syncProvider.reset();
-    this.engine = new ContractEngine(this.aiProvider, this.syncProvider);
+    this.engine = new CompositionRootEngineAdapter(this.aiProvider, this.syncProvider);
   }
 
   static create(): TestHarness {

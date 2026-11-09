@@ -8,14 +8,11 @@ import {
 import {
   SyncEngineService,
   SyncItemDescriptor,
-  Tombstone,
 } from '../domain/sync/SyncDomainModels';
 import {
   HlcTimestamp,
   HybridLogicalClock,
 } from '../domain/shared/HybridLogicalClock';
-import { SyncMetadata } from '../domain/shared/SyncMetadata';
-import { LifecycleState } from '../domain/shared/LifecycleState';
 import { InMemoryKnowledgeRepository } from '../infrastructure/repositories/InMemoryKnowledgeRepository';
 import { InMemoryQuestionRepository } from '../infrastructure/repositories/InMemoryQuestionRepository';
 import { KnowledgeApplicationService } from '../application/knowledge/KnowledgeUseCases';
@@ -30,7 +27,6 @@ import { InProcessEventBus } from '../infrastructure/events/InProcessEventBus';
 
 describe('CHALLENGER M4-2: Empirical Adversarial Stress Suite for BC-06 & BC-07', () => {
   const clock = new HybridLogicalClock('challenger-m4-dev');
-  const now = () => clock.now().toString();
 
   // =========================================================================
   // SUITE 1: BC-06 Cascade Soft-Deletion & Restoration (L-01..L-05)
@@ -665,8 +661,6 @@ describe('CHALLENGER M4-2: Empirical Adversarial Stress Suite for BC-06 & BC-07'
     });
 
     it('Y-01: Counter overflow (> 65535) is strictly rejected with Y-01', () => {
-      const hlc = new HybridLogicalClock('dev-overflow');
-
       // Fast-forward counter by calling now with same wall time
       // Rather than 65536 calls, construct HlcTimestamp directly to verify constructor bound
       expect(

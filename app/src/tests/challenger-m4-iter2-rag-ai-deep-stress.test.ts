@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InvariantViolationException } from '../domain/shared/DomainException';
 import { HybridLogicalClock } from '../domain/shared/HybridLogicalClock';
-import { KnowledgeNodeRef } from '../domain/shared/KnowledgeNodeRef';
 import {
   SemanticChunkingPolicy,
 } from '../domain/rag/StudyMaterialModels';
@@ -123,10 +121,10 @@ describe('CHALLENGER M4 ITERATION 2: Empirical Stress Harness for BC-04 & BC-05'
       expect(await indexRepo.listChunksForMaterial('mat-lifecycle-stress')).toHaveLength(0);
 
       // Restore material from trash
-      await uow.execute(async (txId) => {
-        const mat = await matRepo.findById('mat-lifecycle-stress', txId);
+      await uow.execute(async () => {
+        const mat = await matRepo.findById('mat-lifecycle-stress');
         mat!.restore();
-        await matRepo.save(mat!, txId);
+        await matRepo.save(mat!);
       });
 
       // Now replaceFileVersion must SUCCEED

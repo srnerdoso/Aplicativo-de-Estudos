@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HybridLogicalClock } from '../domain/shared/HybridLogicalClock';
-import { KnowledgeNodeRef } from '../domain/shared/KnowledgeNodeRef';
 import { SyncMetadata } from '../domain/shared/SyncMetadata';
-import {
-  HybridRrfFusionPolicy,
-  SemanticChunkingPolicy,
-  StudyMaterial,
-} from '../domain/rag/StudyMaterialModels';
+import { StudyMaterial } from '../domain/rag/StudyMaterialModels';
 import {
   InMemoryDerivedRagIndexRepository,
   InMemoryStudyMaterialRepository,
@@ -16,34 +11,19 @@ import { RagApplicationService } from '../application/rag/RagUseCases';
 import {
   AntiSpoilerPolicy,
   Conversation,
-  Skill,
   ToolExecutionGuard,
 } from '../domain/ai/AiDomainModels';
-import {
-  FakeAiProvider,
-  InMemoryConversationRepository,
-  InMemorySkillRepository,
-} from '../infrastructure/repositories/ai/InMemoryAiRepositories';
-import { AiApplicationService } from '../application/ai/AiUseCases';
+import { InMemoryConversationRepository } from '../infrastructure/repositories/ai/InMemoryAiRepositories';
 import {
   BackupRestorePolicy,
   BackupSnapshot,
   QuestionDuplicateDetector,
-  TrashRetentionPolicy,
 } from '../domain/lifecycle/LifecycleDomainModels';
 import { InMemoryKnowledgeRepository } from '../infrastructure/repositories/InMemoryKnowledgeRepository';
 import { InMemoryQuestionRepository } from '../infrastructure/repositories/InMemoryQuestionRepository';
 import { KnowledgeApplicationService } from '../application/knowledge/KnowledgeUseCases';
 import { LifecycleApplicationService } from '../application/lifecycle/LifecycleUseCases';
-import {
-  SyncEngineService,
-  SyncItemDescriptor,
-} from '../domain/sync/SyncDomainModels';
-import {
-  FakeCloudSyncProvider,
-  InMemorySyncRepository,
-} from '../infrastructure/repositories/sync/InMemorySyncRepository';
-import { SyncApplicationService } from '../application/sync/SyncUseCases';
+import { SyncEngineService } from '../domain/sync/SyncDomainModels';
 import { InMemoryUnitOfWork } from '../infrastructure/db/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../infrastructure/events/InProcessEventBus';
 
@@ -69,11 +49,11 @@ describe('Milestone M4 Adversarial Stress & Guardrails Verification Suite', () =
 
     // Run transaction that mutates and then fails
     await expect(
-      uow.execute(async (txId) => {
-        const mat = await repo.findById('mat-uow-1', txId);
+      uow.execute(async () => {
+        const mat = await repo.findById('mat-uow-1');
         expect(mat).not.toBeNull();
         mat!.updateTitle('Mutated In Transaction Title');
-        await repo.save(mat!, txId);
+        await repo.save(mat!);
 
         throw new Error('Simulated failure during material transaction');
       }),
@@ -97,15 +77,15 @@ describe('Milestone M4 Adversarial Stress & Guardrails Verification Suite', () =
     await repo.save(conv);
 
     await expect(
-      uow.execute(async (txId) => {
-        const c = await repo.findById('conv-uow-1', txId);
+      uow.execute(async () => {
+        const c = await repo.findById('conv-uow-1');
         c!.addMessage({
           id: 'm1',
           role: 'user',
           content: 'Uncommitted message',
           timestamp: new Date().toISOString(),
         });
-        await repo.save(c!, txId);
+        await repo.save(c!);
         throw new Error('Transaction abort');
       }),
     ).rejects.toThrow('Transaction abort');

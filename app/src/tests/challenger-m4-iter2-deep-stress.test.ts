@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   SyncEngineService,
-  SyncItemDescriptor,
-  Tombstone,
 } from '../domain/sync/SyncDomainModels';
 import {
   HlcTimestamp,
@@ -19,7 +17,6 @@ import {
 import { SyncApplicationService } from '../application/sync/SyncUseCases';
 import { InMemoryUnitOfWork } from '../infrastructure/db/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../infrastructure/events/InProcessEventBus';
-import { InvariantViolationException } from '../domain/shared/DomainException';
 
 describe('CHALLENGER M4 ITERATION 2: Empirical Stress Harness for BC-06 & BC-07', () => {
   const clock = new HybridLogicalClock('challenger-stress-device');

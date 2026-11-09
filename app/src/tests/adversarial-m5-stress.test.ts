@@ -443,9 +443,13 @@ describe('CHALLENGER 1: Adversarial Stress Test Suite (Milestone M5)', () => {
     const createMockWeakPoint = (overrides: Partial<WeakPointRecord> = {}): WeakPointRecord => ({
       id: 'wp-mock-01',
       nodeRef: { toKey: () => 'DIR-CONST-01' } as any,
+      nodeRefId: 'node-mock-01',
       severityScore: 0.75,
       severityLevel: 'critical',
       recoveryStatus: 'active',
+      consecutiveCorrect: 0,
+      weightedRecoveryPoints: 0,
+      accumulatedPoints: 0,
       factorsBreakdown: {
         accuracyFactor: 0.85,
         errorVolumeFactor: 0.65,
@@ -455,7 +459,6 @@ describe('CHALLENGER 1: Adversarial Stress Test Suite (Milestone M5)', () => {
       },
       sampleSize: 20,
       errorRate: 0.65,
-      firstIdentifiedAt: '2026-11-01T10:00:00Z',
       lastEvaluatedAt: '2026-11-09T12:00:00Z',
       ...overrides,
     });
@@ -668,12 +671,7 @@ describe('CHALLENGER 1: Adversarial Stress Test Suite (Milestone M5)', () => {
 
     it('ADV-STR-02: createSupportingFlowsStore initializes with null/empty defaults across all supporting slices', () => {
       const compRoot = createTestingCompositionRoot();
-      const store = createSupportingFlowsStore({
-        ragApp: compRoot.ragApp,
-        aiApp: compRoot.aiApp,
-        lifecycleApp: compRoot.lifecycleApp,
-        syncApp: compRoot.syncApp,
-      });
+      const store = createSupportingFlowsStore(compRoot);
 
       const state = store.getState();
       expect(state.ragCitations).toEqual([]);

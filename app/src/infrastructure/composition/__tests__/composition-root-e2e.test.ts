@@ -3,12 +3,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   createTestingCompositionRoot,
-  createStudyAppCompositionRoot,
   DefaultStubAiProvider,
 } from '../CompositionRoot';
 import { createSupportingFlowsStore } from '../../../presentation/stores/createSupportingFlowsStore';
 import { SyncEngineService } from '../../../domain/sync/SyncDomainModels';
-import { TrueFalseContent } from '../../../domain/question/QuestionContent';
 
 function getDomainTsFiles(dir: string): string[] {
   const entries = fs.readdirSync(dir, { withFileTypes: true });

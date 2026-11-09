@@ -25,7 +25,6 @@ import { QuestionApplicationService } from '../../../../application/question/Que
 import { SimulationApplicationService } from '../../../../application/simulation/SimulationApplicationService';
 import { AttemptApplicationService } from '../../../../application/simulation/AttemptApplicationService';
 import { AnalyticsApplicationService } from '../../../../application/analytics/AnalyticsApplicationService';
-import { TrueFalseContent } from '../../../../domain/question/QuestionContent';
 
 describe('Plan 11: Core Study Flows UI & Presenters (BC-01, BC-02, BC-03)', () => {
   describe('1. SimulationKeyboardController', () => {
@@ -154,9 +153,13 @@ describe('Plan 11: Core Study Flows UI & Presenters (BC-01, BC-02, BC-03)', () =
       nodeRef: {
         toKey: () => 'Direito Constitucional',
       } as any,
+      nodeRefId: 'node-dir-const',
       severityScore: 0.78,
       severityLevel: 'critical',
       recoveryStatus: 'active',
+      consecutiveCorrect: 0,
+      weightedRecoveryPoints: 0,
+      accumulatedPoints: 0,
       factorsBreakdown: {
         accuracyFactor: 0.85,
         errorVolumeFactor: 0.75,
@@ -166,7 +169,7 @@ describe('Plan 11: Core Study Flows UI & Presenters (BC-01, BC-02, BC-03)', () =
       },
       sampleSize: 12,
       errorRate: 0.67,
-      calculatedAt: '2026-11-09T18:00:00Z',
+      lastEvaluatedAt: '2026-11-09T18:00:00Z',
     };
 
     it('transforms domain records into accessible table rows with dominant factor analysis', () => {

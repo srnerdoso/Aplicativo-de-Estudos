@@ -336,7 +336,7 @@ describe('CHALLENGER M4-1: Adversarial Stress & Edge Cases Suite (BC-04 & BC-05)
       ];
 
       for (const field of prohibitedFields) {
-        expect((chunk as Record<string, unknown>)[field]).toBeUndefined();
+        expect(((chunk as unknown) as Record<string, unknown>)[field]).toBeUndefined();
       }
     });
 
@@ -735,15 +735,15 @@ describe('CHALLENGER M4-1: Adversarial Stress & Edge Cases Suite (BC-04 & BC-05)
       await convRepo.save(conv);
 
       await expect(
-        uow.execute(async (txId) => {
-          const c = await convRepo.findById('conv-rb-1', txId);
+        uow.execute(async () => {
+          const c = await convRepo.findById('conv-rb-1');
           c!.stageOperation({
             operationId: 'op-aborted',
             kind: 'create_draft_question',
             summary: 'Should be rolled back',
             payloadJson: '{}',
           });
-          await convRepo.save(c!, txId);
+          await convRepo.save(c!);
           throw new Error('Transaction failure triggered');
         }),
       ).rejects.toThrow('Transaction failure');

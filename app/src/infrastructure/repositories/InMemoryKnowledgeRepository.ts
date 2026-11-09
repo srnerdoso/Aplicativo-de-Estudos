@@ -58,7 +58,6 @@ export class InMemoryKnowledgeRepository
       orderIndex: st.orderIndex,
       description: st.description,
       prerequisiteIds: [...st.prerequisiteIds],
-      depth: st.depth,
       lifecycle: st.lifecycle,
       syncMetadata: st.syncMetadata,
       createdAt: st.createdAt,

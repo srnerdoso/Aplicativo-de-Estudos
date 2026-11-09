@@ -3,7 +3,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   createTestingCompositionRoot,
-  DefaultStubAiProvider,
 } from '../infrastructure/composition/CompositionRoot';
 import { createCoreStudyStore } from '../presentation/stores/createCoreStudyStore';
 import { createSupportingFlowsStore } from '../presentation/stores/createSupportingFlowsStore';
@@ -377,6 +376,8 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
 
       // CRITICAL OBSERVATION: If currentSettings is the exact same reference as initialSettings,
       // React selectors using Object.is (e.g. useSelector(s => s.deviceSettings)) will NOT re-render!
+      expect(isSameReference).toBe(true);
+      expect(lastObservedSettings).toBe(currentSettings);
       expect(currentSettings.themeMode).toBe('dark');
       expect(currentSettings.fontScalePercent).toBe(120);
 
@@ -494,7 +495,13 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       // Now mutate the question in BC-01 repository directly
       const questionInRepo = await root.repositories.question.findById('q-frozen-01');
       expect(questionInRepo).not.toBeNull();
-      questionInRepo!.updateStatement('Texto RADICALMENTE ALTERADO pós-simulado');
+      questionInRepo!.updateStatement(
+        'Texto RADICALMENTE ALTERADO pós-simulado',
+        questionInRepo!.syncMetadata.advance(
+          `${questionInRepo!.syncMetadata.syncRevision}-next`,
+          'hash-mutated',
+        ),
+      );
 
       // Verify that the Attempt's QuestionSnapshot did NOT mutate
       const attemptAfter = await root.attemptApp.getActiveAttempt();

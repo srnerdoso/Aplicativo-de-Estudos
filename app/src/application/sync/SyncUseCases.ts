@@ -21,7 +21,7 @@ export class SyncApplicationService {
     private readonly uow: IUnitOfWork,
     private readonly syncRepo: ISyncRepository,
     private readonly cloudSyncProvider: ICloudSyncProviderPort,
-    private readonly clock: HybridLogicalClock,
+    public readonly clock: HybridLogicalClock,
   ) {}
 
   public async pullAndReconcile(

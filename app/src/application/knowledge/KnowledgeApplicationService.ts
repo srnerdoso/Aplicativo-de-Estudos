@@ -493,6 +493,14 @@ export class KnowledgeApplicationService {
     };
   }
 
+  public async listDisciplines(params?: {
+    includeTrashed?: boolean;
+  }): Promise<DisciplineDto[]> {
+    const includeTrashed = Boolean(params?.includeTrashed);
+    const disciplines = await this.disciplineRepo.listAll(includeTrashed);
+    return disciplines.map((d) => this.mapDisciplineToDto(d));
+  }
+
   private mapDisciplineToDto(d: Discipline): DisciplineDto {
     return {
       id: d.id,
