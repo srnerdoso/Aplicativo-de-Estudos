@@ -106,7 +106,7 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
     }
     const currentSim = simulations.find((s) => s.id === activeAttempt.simulationId);
     const title = currentSim?.title || `Simulado #${activeAttempt.simulationId}`;
-    const totalDurationSeconds = 3600;
+    const totalDurationSeconds = (currentSim as any)?.timeLimitSeconds ?? 3600;
     const remaining = Math.max(0, totalDurationSeconds - activeAttempt.elapsedSeconds);
 
     return {
@@ -126,9 +126,16 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
     : 0;
 
   const handleSimulationKeyAction = useCallback((action: SimulationKeyAction) => {
-    if (!activeAttempt || activeAttempt.status !== 'in_progress') return;
+    if (!activeAttempt) return;
+    if (action.kind === 'toggle_pause') {
+      coreStore.getState().togglePause();
+      return;
+    }
+    if (activeAttempt.status !== 'in_progress') return;
+
+    const freshQuestionIndex = coreStore.getState().currentQuestionIndex;
     if (action.kind === 'select_option_index') {
-      const snap = activeAttempt.snapshots[currentQuestionIndex];
+      const snap = activeAttempt.snapshots[freshQuestionIndex];
       if (snap) {
         if (snap.questionType === 'true_false') {
           const val = action.optionIndex === 0;
@@ -144,19 +151,17 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
       coreStore.getState().nextQuestion();
     } else if (action.kind === 'previous_question') {
       coreStore.getState().previousQuestion();
-    } else if (action.kind === 'toggle_pause') {
-      coreStore.getState().togglePause();
     } else if (action.kind === 'toggle_flag_review') {
       coreStore.getState().toggleFlagReview();
     }
   }, [activeAttempt, coreStore]);
 
   useEffect(() => {
-    if (activeSection !== 'simulations' || !activeAttempt || activeAttempt.status !== 'in_progress') {
+    if (activeSection !== 'simulations' || !activeAttempt || (activeAttempt.status !== 'in_progress' && activeAttempt.status !== 'paused')) {
       return;
     }
     const unbind = attachSimulationKeyboardListener({
-      getOptionCount: () => currentOptionCount,
+      getOptionCount: () => (activeAttempt.status === 'in_progress' ? currentOptionCount : 0),
       onAction: handleSimulationKeyAction,
     });
     return unbind;
@@ -288,12 +293,57 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
               <div className="p-6 rounded-xl border bg-surface space-y-4" style={{ borderColor: 'var(--border-subtle)' }}>
                 <div className="flex justify-between items-center">
                   <span className="text-sm font-semibold opacity-75">
-                    Questão {coreStore.getState().currentQuestionIndex + 1} de {activeAttempt.snapshots.length}
+                    Questão {currentQuestionIndex + 1} de {activeAttempt.snapshots.length}
                   </span>
                   <span className="text-xs px-2 py-1 rounded font-bold uppercase" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}>
                     {activeAttempt.status}
                   </span>
                 </div>
+
+                {/* Question Palette Navigation Bar */}
+                <nav aria-label="Navegação rápida de questões" className="flex flex-wrap gap-1.5 py-2">
+                  {activeAttempt.snapshots.map((snap, idx) => {
+                    const isCurrent = idx === currentQuestionIndex;
+                    const resp = activeAttempt.responses instanceof Map
+                      ? activeAttempt.responses.get(snap.questionId)
+                      : (activeAttempt.responses as any)?.[snap.questionId];
+                    const isAnswered = resp && resp.submittedAnswer !== null && resp.submittedAnswer !== undefined;
+                    const isFlagged = resp?.flaggedForReview === true;
+
+                    return (
+                      <button
+                        key={snap.questionId}
+                        type="button"
+                        onClick={() => coreStore.getState().goToQuestion(idx)}
+                        aria-current={isCurrent ? 'true' : undefined}
+                        aria-label={`Questão ${idx + 1}${isAnswered ? ' (respondida)' : ''}${isFlagged ? ' (marcada para revisão)' : ''}`}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer border ${
+                          isCurrent
+                            ? 'ring-2 ring-offset-1 font-extrabold'
+                            : isAnswered
+                            ? 'opacity-90'
+                            : 'opacity-60 hover:opacity-100'
+                        }`}
+                        style={{
+                          backgroundColor: isCurrent
+                            ? 'var(--accent-primary)'
+                            : isAnswered
+                            ? 'var(--bg-elevated)'
+                            : 'transparent',
+                          color: isCurrent
+                            ? 'var(--accent-primary-fg)'
+                            : 'inherit',
+                          borderColor: isCurrent
+                            ? 'var(--accent-primary)'
+                            : 'var(--border-subtle)',
+                        }}
+                      >
+                        {idx + 1}
+                        {isFlagged && <span className="ml-0.5 text-amber-500 font-bold" aria-hidden="true">*</span>}
+                      </button>
+                    );
+                  })}
+                </nav>
 
                 {currentSnapshot && (
                   <div className="space-y-4">
@@ -340,19 +390,29 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                   <div className="flex gap-2">
                     <button
                       type="button"
+                      disabled={currentQuestionIndex <= 0}
                       onClick={() => coreStore.getState().previousQuestion()}
-                      className="px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer"
+                      className="px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     >
                       ← Anterior (ArrowLeft)
                     </button>
                     <button
                       type="button"
+                      disabled={currentQuestionIndex >= activeAttempt.snapshots.length - 1}
                       onClick={() => coreStore.getState().nextQuestion()}
-                      className="px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer"
+                      className="px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     >
                       Próxima → (ArrowRight)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => coreStore.getState().toggleFlagReview()}
+                      className="px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      Marcar Revisão (M)
                     </button>
                   </div>
                   <div className="flex gap-2">

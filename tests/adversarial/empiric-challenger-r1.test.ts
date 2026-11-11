@@ -98,6 +98,7 @@ async function runEmpiricalChallenger() {
       () =>
         engine.createSimulation({
           ...SIMULATION_FIXTURES.manualLicitacoes,
+          questionIds: [q1.id],
           id: 'sim-invalid-title',
           title: '   ', // Blank title must reject with S-01
         }),
@@ -107,6 +108,7 @@ async function runEmpiricalChallenger() {
     // Ensure valid simulation succeeds
     const simList = await engine.createSimulation({
       ...SIMULATION_FIXTURES.manualLicitacoes,
+      questionIds: [q1.id],
       id: 'sim-valid-replacement',
       title: 'Simulado Válido de Licitações',
     });

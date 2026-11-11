@@ -33,7 +33,22 @@ export const ActiveAttemptBanner: React.FC<ActiveAttemptBannerProps> = ({
 }) => {
   const isPaused = status === 'paused';
   const statusLabel = isPaused ? 'Pausado' : 'Em andamento';
-  const timeFormatted = formatRemainingClock(remainingSeconds);
+
+  const [displaySeconds, setDisplaySeconds] = React.useState<number>(remainingSeconds);
+
+  React.useEffect(() => {
+    setDisplaySeconds(remainingSeconds);
+  }, [remainingSeconds]);
+
+  React.useEffect(() => {
+    if (status !== 'in_progress') return;
+    const intervalId = setInterval(() => {
+      setDisplaySeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearInterval(intervalId);
+  }, [status]);
+
+  const timeFormatted = formatRemainingClock(displaySeconds);
 
   return (
     <aside

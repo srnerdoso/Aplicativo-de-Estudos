@@ -273,6 +273,24 @@ export class AttemptApplicationService {
     });
   }
 
+  public async flagQuestionForReview(
+    attemptId: string,
+    questionId: string
+  ): Promise<AttemptDto> {
+    return this.uow.execute(async (txId) => {
+      const attempt = await this.attemptRepo.findById(attemptId, txId);
+      if (!attempt) {
+        throw new Error(`Attempt ${attemptId} not found.`);
+      }
+      const existing = attempt.responses.find((r) => r.questionId === questionId);
+      const currentFlag = existing ? existing.flaggedForReview : false;
+      attempt.flagQuestion(questionId, !currentFlag);
+      await this.attemptRepo.save(attempt, txId);
+      this.uow.collectEventsFrom(attempt);
+      return this.mapAttemptToDto(attempt);
+    });
+  }
+
   public async finishAttempt(
     attemptId: string,
     elapsedSeconds?: number

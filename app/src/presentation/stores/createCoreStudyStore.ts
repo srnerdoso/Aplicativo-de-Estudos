@@ -54,6 +54,7 @@ export interface CoreStudyState {
   toggleFlagReview: () => Promise<void>;
   nextQuestion: () => void;
   previousQuestion: () => void;
+  goToQuestion: (index: number) => void;
   finishAttempt: (elapsedSeconds?: number) => Promise<void>;
   startAndFinishQuickAttempt: (
     attemptId: string,
@@ -208,6 +209,14 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       const { currentQuestionIndex } = get();
       if (currentQuestionIndex > 0) {
         set({ currentQuestionIndex: currentQuestionIndex - 1 });
+      }
+    },
+
+    goToQuestion: (index: number) => {
+      const { activeAttempt } = get();
+      if (!activeAttempt) return;
+      if (index >= 0 && index < activeAttempt.snapshots.length) {
+        set({ currentQuestionIndex: index });
       }
     },
 
