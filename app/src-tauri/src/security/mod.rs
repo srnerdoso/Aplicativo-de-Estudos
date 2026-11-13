@@ -57,6 +57,9 @@ pub trait SecretVault: Send + Sync {
     fn get_secret(&self, key: &str) -> Result<Option<String>, String>;
     fn set_secret(&self, key: &str, secret: &str) -> Result<(), String>;
     fn delete_secret(&self, key: &str) -> Result<(), String>;
+    fn has_secret(&self, key: &str) -> Result<bool, String> {
+        Ok(self.get_secret(key)?.is_some())
+    }
 }
 
 #[derive(Default)]
@@ -87,6 +90,37 @@ impl SecretVault for InMemorySecretVault {
         map.remove(key);
         Ok(())
     }
+}
+
+#[tauri::command]
+pub fn vault_save_secret(
+    state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
+    key: String,
+    secret: String,
+) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Err("Vault key cannot be empty".to_string());
+    }
+    if secret.trim().len() < 8 {
+        return Err("Secret must contain at least 8 characters".to_string());
+    }
+    state.set_secret(key.trim(), secret.trim())
+}
+
+#[tauri::command]
+pub fn vault_has_secret(
+    state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
+    key: String,
+) -> Result<bool, String> {
+    state.has_secret(key.trim())
+}
+
+#[tauri::command]
+pub fn vault_delete_secret(
+    state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
+    key: String,
+) -> Result<(), String> {
+    state.delete_secret(key.trim())
 }
 
 #[cfg(test)]
@@ -160,9 +194,11 @@ pub mod tests {
 
         // Initially empty
         assert_eq!(vault.get_secret("gemini_key").unwrap(), None);
+        assert!(!vault.has_secret("gemini_key").unwrap());
 
         // Set secret
         vault.set_secret("gemini_key", "secret-value-1").unwrap();
+        assert!(vault.has_secret("gemini_key").unwrap());
         assert_eq!(
             vault.get_secret("gemini_key").unwrap(),
             Some("secret-value-1".to_string())
@@ -170,6 +206,7 @@ pub mod tests {
 
         // Update secret
         vault.set_secret("gemini_key", "secret-value-2").unwrap();
+        assert!(vault.has_secret("gemini_key").unwrap());
         assert_eq!(
             vault.get_secret("gemini_key").unwrap(),
             Some("secret-value-2".to_string())
@@ -177,6 +214,7 @@ pub mod tests {
 
         // Delete secret
         vault.delete_secret("gemini_key").unwrap();
+        assert!(!vault.has_secret("gemini_key").unwrap());
         assert_eq!(vault.get_secret("gemini_key").unwrap(), None);
     }
 }

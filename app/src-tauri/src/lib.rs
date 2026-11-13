@@ -19,9 +19,13 @@ pub fn run() {
             .unwrap_or_else(|| SqliteDbManager::new_in_memory().expect("failed to init db")),
     );
 
+    let secret_vault: Arc<dyn security::SecretVault> =
+        Arc::new(security::InMemorySecretVault::new());
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(db_manager)
+        .manage(secret_vault)
         .invoke_handler(tauri::generate_handler![
             greet,
             db::plugin_sqlite_begin,
@@ -34,6 +38,9 @@ pub fn run() {
             db::db_rollback_tx,
             db::db_execute,
             db::db_query,
+            security::vault_save_secret,
+            security::vault_has_secret,
+            security::vault_delete_secret,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

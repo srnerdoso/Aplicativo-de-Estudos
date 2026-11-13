@@ -666,4 +666,36 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       expect(varsLight['--app-font-reading']).toContain('Inter');
     });
   });
+
+  describe('5. BYOK Credential Vault & Store Isolation (RN-07 / SEC-01)', () => {
+    it('ADV-M5-16: createSupportingFlowsStore manages BYOK API key lifecycle without leaking secrets to store state', async () => {
+      const root = createTestingCompositionRoot({ deviceId: 'adv-m5-byok' });
+      const supportingStore = createSupportingFlowsStore(root);
+
+      expect(supportingStore.getState().hasConfiguredAiKey).toBe(false);
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-2.5-flash');
+      expect(supportingStore.getState().credentialError).toBeNull();
+
+      // Rejects invalid/short API key and surfaces domain validation error
+      await expect(supportingStore.getState().saveAiApiKey('short')).rejects.toThrow();
+      expect(supportingStore.getState().hasConfiguredAiKey).toBe(false);
+      expect(supportingStore.getState().credentialError).toBeTruthy();
+
+      // Saves valid API key in vault without exposing raw secret in serialized Zustand state
+      const rawSecret = 'AIzaSyD-ValidTestKey1234567890';
+      await supportingStore.getState().saveAiApiKey(rawSecret);
+      expect(supportingStore.getState().hasConfiguredAiKey).toBe(true);
+      expect(supportingStore.getState().credentialError).toBeNull();
+      expect(JSON.stringify(supportingStore.getState())).not.toContain(rawSecret);
+
+      // Switches global AI model
+      supportingStore.getState().setGlobalAiModel('gemini-2.5-pro');
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-2.5-pro');
+
+      // Removes API key from vault cleanly
+      await supportingStore.getState().removeAiApiKey();
+      expect(supportingStore.getState().hasConfiguredAiKey).toBe(false);
+      expect(supportingStore.getState().credentialError).toBeNull();
+    });
+  });
 });

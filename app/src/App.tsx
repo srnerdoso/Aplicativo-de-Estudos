@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, FormEvent } from 'react';
 import { useStore } from 'zustand';
 
 // Design System & Shell
@@ -63,6 +63,9 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const spoilerProtectionActive = useStore(supportingStore, (s: SupportingFlowsState) => s.spoilerProtectionActive);
   const syncStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.syncStatus);
   const pendingConflicts = useStore(supportingStore, (s: SupportingFlowsState) => s.pendingConflicts);
+  const hasConfiguredAiKey = useStore(supportingStore, (s: SupportingFlowsState) => s.hasConfiguredAiKey);
+  const globalAiModel = useStore(supportingStore, (s: SupportingFlowsState) => s.globalAiModel);
+  const credentialError = useStore(supportingStore, (s: SupportingFlowsState) => s.credentialError);
 
   // 4. Initial Data Hydration
   useEffect(() => {
@@ -173,6 +176,36 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const [chatInput, setChatInput] = useState('');
   const [materialTitle, setMaterialTitle] = useState('');
   const [materialContent, setMaterialContent] = useState('');
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeyFeedback, setApiKeyFeedback] = useState<string | null>(null);
+
+  const handleSaveApiKey = async (e: FormEvent) => {
+    e.preventDefault();
+    setApiKeyFeedback(null);
+    try {
+      await supportingStore.getState().saveAiApiKey(apiKeyInput);
+      setApiKeyInput('');
+      setShowApiKey(false);
+      setApiKeyFeedback(
+        'Chave de API validada e armazenada no cofre seguro (sem persistência em texto claro).'
+      );
+    } catch {
+      // Erro detalhado propagado via supportingStore.credentialError
+    }
+  };
+
+  const handleRemoveApiKey = async () => {
+    setApiKeyFeedback(null);
+    try {
+      await supportingStore.getState().removeAiApiKey();
+      setApiKeyInput('');
+      setShowApiKey(false);
+      setApiKeyFeedback('Chave de API removida do cofre local.');
+    } catch {
+      // Erro detalhado propagado via supportingStore.credentialError
+    }
+  };
 
   // 9. Section Renderers
   const renderContent = () => {
@@ -793,6 +826,107 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                 {pendingConflicts.length > 0 && (
                   <p className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
                     {pendingConflicts.length} conflito(s) causal(is) aguardando resolução.
+                  </p>
+                )}
+              </div>
+
+              <div className="md:col-span-2 p-5 rounded-xl border space-y-4" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-base">
+                      Credenciais de IA &amp; Cofre Nativo (BYOK — RF-54..RF-57 / RN-07)
+                    </h3>
+                    <p className="text-xs opacity-75 mt-0.5">
+                      Provedor ativo: Google Gemini. A chave é validada pelo domínio e mantida apenas no cofre seguro.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <SemanticStatusBadge
+                      kind={hasConfiguredAiKey ? 'correct' : 'moderate_weak_point'}
+                    />
+                    <span className="text-xs font-medium">
+                      {hasConfiguredAiKey ? 'Chave API configurada no cofre local' : 'Nenhuma chave configurada'}
+                    </span>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSaveApiKey} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label htmlFor="global-ai-model-select" className="block text-xs font-semibold uppercase opacity-75">
+                      Modelo Global de IA (RF-57)
+                    </label>
+                    <select
+                      id="global-ai-model-select"
+                      value={globalAiModel}
+                      onChange={(e) => supportingStore.getState().setGlobalAiModel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <option value="gemini-2.5-flash">gemini-2.5-flash (Padrão Rápido)</option>
+                      <option value="gemini-2.5-pro">gemini-2.5-pro (Raciocínio Profundo)</option>
+                      <option value="gemini-2.0-flash">gemini-2.0-flash (Legado)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="gemini-api-key-input" className="block text-xs font-semibold uppercase opacity-75">
+                      Chave de API Gemini (BYOK)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="gemini-api-key-input"
+                        type={showApiKey ? 'text' : 'password'}
+                        value={apiKeyInput}
+                        onChange={(e) => setApiKeyInput(e.target.value)}
+                        placeholder={hasConfiguredAiKey ? '•••••••••••••••• (chave já configurada)' : 'AIza...'}
+                        autoComplete="off"
+                        className="flex-1 px-3 py-2 rounded-md border text-sm bg-transparent"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey((prev) => !prev)}
+                        className="px-3 py-2 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-500/10"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        {showApiKey ? 'Ocultar' : 'Mostrar'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-2 flex flex-wrap items-center gap-3">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
+                    >
+                      Salvar Chave no Cofre Local
+                    </button>
+                    {hasConfiguredAiKey && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveApiKey}
+                        className="px-4 py-2 rounded-md border text-sm font-semibold cursor-pointer hover:bg-red-500/10"
+                        style={{ borderColor: 'var(--status-danger)', color: 'var(--status-danger)' }}
+                      >
+                        Remover Chave
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                <p className="text-xs opacity-75">
+                  Aviso de Segurança (RN-07 / SEC-01): Chaves de API nunca são gravadas no banco SQLite, em logs de telemetria ou na sincronização em nuvem.
+                </p>
+
+                {credentialError && (
+                  <p role="alert" className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
+                    {credentialError}
+                  </p>
+                )}
+                {apiKeyFeedback && !credentialError && (
+                  <p role="status" className="text-xs font-semibold" style={{ color: 'var(--status-success)' }}>
+                    {apiKeyFeedback}
                   </p>
                 )}
               </div>

@@ -175,5 +175,32 @@ describe('BC-08 Domain Models: Settings & Security', () => {
       expect(() => SecurityPolicy.validatePin('123a')).toThrow(InvariantViolationException);
       expect(() => SecurityPolicy.validatePin('abcd')).toThrow(InvariantViolationException);
     });
+
+    it('SecurityPolicy validates BYOK API key format (SEC-01)', () => {
+      expect(() =>
+        SecurityPolicy.validateApiKeyFormat('gemini', 'AIzaSyD-ValidTestKey1234567890')
+      ).not.toThrow();
+
+      // Too short (< 8 non-whitespace chars) or empty
+      expect(() => SecurityPolicy.validateApiKeyFormat('gemini', '')).toThrow(
+        InvariantViolationException
+      );
+      expect(() => SecurityPolicy.validateApiKeyFormat('gemini', 'short')).toThrow(
+        InvariantViolationException
+      );
+      expect(() => SecurityPolicy.validateApiKeyFormat('gemini', '        ')).toThrow(
+        InvariantViolationException
+      );
+
+      // Contains internal whitespace
+      expect(() =>
+        SecurityPolicy.validateApiKeyFormat('gemini', 'AIzaSyD invalid key')
+      ).toThrow(InvariantViolationException);
+
+      // Empty provider
+      expect(() =>
+        SecurityPolicy.validateApiKeyFormat('', 'AIzaSyD-ValidTestKey1234567890')
+      ).toThrow(InvariantViolationException);
+    });
   });
 });

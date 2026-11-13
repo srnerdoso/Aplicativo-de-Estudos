@@ -24,6 +24,8 @@ import { InMemorySkillRepository, InMemoryConversationRepository } from '../repo
 import { InMemorySyncRepository, FakeCloudSyncProvider } from '../repositories/sync/InMemorySyncRepository';
 import { IAiProviderPort } from '../../domain/ai/IAiRepositories';
 import { ICloudSyncProviderPort } from '../../domain/sync/ISyncRepositories';
+import { ISecureCredentialVaultPort } from '../../domain/security';
+import { InMemoryCredentialVault } from '../security/InMemoryCredentialVault';
 import { ISqliteConnection } from '../repositories/ISqliteConnection';
 import { SqliteDisciplineRepository } from '../repositories/SqliteDisciplineRepository';
 import { SqliteSubjectRepository } from '../repositories/SqliteSubjectRepository';
@@ -56,6 +58,7 @@ export interface StudyAppCompositionRoot {
   readonly clock: HybridLogicalClock;
   readonly eventBus: InProcessEventBus;
   readonly uow: IUnitOfWork;
+  readonly credentialVault: ISecureCredentialVaultPort;
 
   // Application Services (BC-01 to BC-08)
   readonly knowledgeApp: KnowledgeApplicationService;
@@ -209,11 +212,13 @@ export function createStudyAppCompositionRoot(
 
   const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock);
   const syncApp = new SyncApplicationService(uow, syncRepo, effectiveCloudSync, clock);
+  const credentialVault = new InMemoryCredentialVault();
 
   return {
     clock,
     eventBus,
     uow,
+    credentialVault,
     knowledgeApp,
     questionApp,
     simulationApp,

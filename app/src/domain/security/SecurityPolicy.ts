@@ -31,4 +31,26 @@ export class SecurityPolicy {
       throw new InvariantViolationException('SEC-01', "vaultUri must start with 'keychain://'");
     }
   }
+
+  public static validateApiKeyFormat(provider: string, rawApiKey: string): void {
+    if (!provider || typeof provider !== 'string' || provider.trim().length === 0) {
+      throw new InvariantViolationException('SEC-01', 'Credential provider cannot be empty');
+    }
+    if (typeof rawApiKey !== 'string') {
+      throw new InvariantViolationException('SEC-01', 'API key must be a string');
+    }
+    const trimmed = rawApiKey.trim();
+    if (trimmed.length < 8) {
+      throw new InvariantViolationException(
+        'SEC-01',
+        'API key must contain at least 8 non-whitespace characters'
+      );
+    }
+    if (/\s/.test(trimmed)) {
+      throw new InvariantViolationException(
+        'SEC-01',
+        'API key cannot contain whitespace characters'
+      );
+    }
+  }
 }

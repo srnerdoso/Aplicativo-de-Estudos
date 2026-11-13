@@ -5,6 +5,8 @@ import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainMode
 import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
 import { PullReconcileResult } from '../../application/sync/SyncUseCases';
 import { LocalDeviceSettings, AccessibilityPreferences } from '../../domain/settings/LocalDeviceSettings';
+import { CredentialVaultRef } from '../../domain/security/CredentialVaultRef';
+import { InMemoryCredentialVault } from '../../infrastructure/security/InMemoryCredentialVault';
 import { StudyAppCompositionRoot } from '../../infrastructure/composition/CompositionRoot';
 
 export interface SupportingFlowsState {
@@ -54,12 +56,21 @@ export interface SupportingFlowsState {
   selectConflict: (conflict: SyncConflict | null) => void;
   resolveSyncConflict: (conflictId: string, resolvedPayloadJson: string) => Promise<void>;
 
-  // --- BC-08: Preferências de Acessibilidade & Tema ---
+  // --- BC-08: Preferências de Acessibilidade, Tema & Credenciais de IA (BYOK) ---
   deviceSettings: LocalDeviceSettings;
   updateAccessibilityPreferences: (prefs: Partial<AccessibilityPreferences>) => void;
+  activeAiProvider: string;
+  globalAiModel: string;
+  hasConfiguredAiKey: boolean;
+  credentialError: string | null;
+  saveAiApiKey: (rawApiKey: string, provider?: string) => Promise<void>;
+  removeAiApiKey: (provider?: string) => Promise<void>;
+  setGlobalAiModel: (modelId: string) => void;
 }
 
 export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
+  const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
+
   return createStore<SupportingFlowsState>((set, get) => ({
     // BC-04 State
     ragCitations: [],
@@ -313,11 +324,61 @@ export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
 
     // BC-08 State
     deviceSettings: LocalDeviceSettings.createDefault('device-local'),
+    activeAiProvider: 'gemini',
+    globalAiModel: 'gemini-2.5-flash',
+    hasConfiguredAiKey: false,
+    credentialError: null,
 
     updateAccessibilityPreferences: (prefs) => {
       const current = get().deviceSettings;
       current.updatePreferences(prefs);
       set({ deviceSettings: current });
+    },
+
+    saveAiApiKey: async (rawApiKey, provider = 'gemini') => {
+      set({ credentialError: null });
+      try {
+        const vaultRef =
+          provider === 'gemini'
+            ? CredentialVaultRef.forGemini()
+            : CredentialVaultRef.create(provider, `keychain://studyapp/${provider}-api-key`);
+        await credentialVault.saveCredential(vaultRef, rawApiKey);
+        const hasKey = await credentialVault.hasConfiguredCredential(vaultRef);
+        set({
+          hasConfiguredAiKey: hasKey,
+          activeAiProvider: provider,
+          credentialError: null,
+        });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ credentialError: message });
+        throw err;
+      }
+    },
+
+    removeAiApiKey: async (provider = 'gemini') => {
+      set({ credentialError: null });
+      try {
+        const vaultRef =
+          provider === 'gemini'
+            ? CredentialVaultRef.forGemini()
+            : CredentialVaultRef.create(provider, `keychain://studyapp/${provider}-api-key`);
+        await credentialVault.deleteCredential(vaultRef);
+        const hasKey = await credentialVault.hasConfiguredCredential(vaultRef);
+        set({
+          hasConfiguredAiKey: hasKey,
+          credentialError: null,
+        });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ credentialError: message });
+        throw err;
+      }
+    },
+
+    setGlobalAiModel: (modelId) => {
+      if (!modelId || modelId.trim().length === 0) return;
+      set({ globalAiModel: modelId.trim() });
     },
   }));
 }
