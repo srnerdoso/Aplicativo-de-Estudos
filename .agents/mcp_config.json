@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "docker-github": {
+      "command": "docker",
+      "args": ["mcp", "gateway", "run", "--profile", "antigravity"]
+    }
+  }
+}
