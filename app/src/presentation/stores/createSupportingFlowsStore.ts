@@ -8,6 +8,10 @@ import { LocalDeviceSettings, AccessibilityPreferences } from '../../domain/sett
 import { CredentialVaultRef } from '../../domain/security/CredentialVaultRef';
 import { InMemoryCredentialVault } from '../../infrastructure/security/InMemoryCredentialVault';
 import { StudyAppCompositionRoot } from '../../infrastructure/composition/CompositionRoot';
+import { AiModelDescriptor, DEFAULT_STATIC_AI_MODELS } from '../../domain/ai/AiModelDescriptor';
+import { StaticAiModelCatalog } from '../../infrastructure/ai/StaticAiModelCatalog';
+
+export type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'stale' | 'error';
 
 export interface SupportingFlowsState {
   // --- BC-04: RAG Local & Citações ---
@@ -63,6 +67,11 @@ export interface SupportingFlowsState {
   globalAiModel: string;
   hasConfiguredAiKey: boolean;
   credentialError: string | null;
+  availableAiModels: ReadonlyArray<AiModelDescriptor>;
+  modelCatalogStatus: ModelCatalogStatus;
+  modelCatalogFetchedAt: number | null;
+  modelCatalogWarning: string | null;
+  refreshAiModelCatalog: (forceRefresh?: boolean) => Promise<void>;
   saveAiApiKey: (rawApiKey: string, provider?: string) => Promise<void>;
   removeAiApiKey: (provider?: string) => Promise<void>;
   setGlobalAiModel: (modelId: string) => void;
@@ -70,6 +79,7 @@ export interface SupportingFlowsState {
 
 export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
+  const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
 
   return createStore<SupportingFlowsState>((set, get) => ({
     // BC-04 State
@@ -328,6 +338,37 @@ export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
     globalAiModel: 'gemini-2.5-flash',
     hasConfiguredAiKey: false,
     credentialError: null,
+    availableAiModels: [...DEFAULT_STATIC_AI_MODELS],
+    modelCatalogStatus: 'idle',
+    modelCatalogFetchedAt: null,
+    modelCatalogWarning: null,
+
+    refreshAiModelCatalog: async (forceRefresh = false) => {
+      if (get().modelCatalogStatus === 'loading') return;
+      set({ modelCatalogStatus: 'loading', modelCatalogWarning: null });
+      try {
+        const result = await modelCatalog.getCatalog(forceRefresh);
+        const models = result.models.length > 0 ? [...result.models] : [...DEFAULT_STATIC_AI_MODELS];
+        let warning = result.warning ?? null;
+        const currentGlobalModel = get().globalAiModel;
+        if (result.models.length > 0 && !result.models.some((m) => m.id === currentGlobalModel)) {
+          const suggested = result.models.find((m) => m.id === 'gemini-2.5-flash')?.id ?? result.models[0].id;
+          const advisory = `O modelo selecionado ("${currentGlobalModel}") não está disponível para esta chave. Mantendo seleção atual; sugestão: "${suggested}".`;
+          warning = warning ? `${warning} | ${advisory}` : advisory;
+        }
+        set({
+          availableAiModels: models,
+          modelCatalogFetchedAt: result.fetchedAtEpochSecs,
+          modelCatalogStatus: result.stale ? 'stale' : 'ready',
+          modelCatalogWarning: warning,
+        });
+      } catch (err: unknown) {
+        set({
+          modelCatalogStatus: 'error',
+          modelCatalogWarning: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
 
     updateAccessibilityPreferences: (prefs) => {
       const current = get().deviceSettings;
@@ -349,6 +390,10 @@ export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
           activeAiProvider: provider,
           credentialError: null,
         });
+        await get().refreshAiModelCatalog(true);
+        if (get().modelCatalogStatus === 'error') {
+          set({ credentialError: get().modelCatalogWarning });
+        }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         set({ credentialError: message });
@@ -364,10 +409,15 @@ export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
             ? CredentialVaultRef.forGemini()
             : CredentialVaultRef.create(provider, `keychain://studyapp/${provider}-api-key`);
         await credentialVault.deleteCredential(vaultRef);
+        await modelCatalog.clearCatalogCache();
         const hasKey = await credentialVault.hasConfiguredCredential(vaultRef);
         set({
           hasConfiguredAiKey: hasKey,
           credentialError: null,
+          availableAiModels: [...DEFAULT_STATIC_AI_MODELS],
+          modelCatalogStatus: 'idle',
+          modelCatalogFetchedAt: null,
+          modelCatalogWarning: null,
         });
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
@@ -378,7 +428,12 @@ export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
 
     setGlobalAiModel: (modelId) => {
       if (!modelId || modelId.trim().length === 0) return;
-      set({ globalAiModel: modelId.trim() });
+      const trimmed = modelId.trim();
+      const isAvailable = get().availableAiModels.some((m) => m.id === trimmed);
+      set({
+        globalAiModel: trimmed,
+        ...(get().modelCatalogStatus === 'ready' && isAvailable ? { modelCatalogWarning: null } : {}),
+      });
     },
   }));
 }

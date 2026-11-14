@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, FormEvent } from 'react';
 import { useStore } from 'zustand';
+import { listen } from '@tauri-apps/api/event';
 
 // Design System & Shell
 import './presentation/design-system/tokens.css';
@@ -66,6 +67,10 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const hasConfiguredAiKey = useStore(supportingStore, (s: SupportingFlowsState) => s.hasConfiguredAiKey);
   const globalAiModel = useStore(supportingStore, (s: SupportingFlowsState) => s.globalAiModel);
   const credentialError = useStore(supportingStore, (s: SupportingFlowsState) => s.credentialError);
+  const availableAiModels = useStore(supportingStore, (s: SupportingFlowsState) => s.availableAiModels);
+  const modelCatalogStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.modelCatalogStatus);
+  const modelCatalogFetchedAt = useStore(supportingStore, (s: SupportingFlowsState) => s.modelCatalogFetchedAt);
+  const modelCatalogWarning = useStore(supportingStore, (s: SupportingFlowsState) => s.modelCatalogWarning);
 
   // 4. Initial Data Hydration
   useEffect(() => {
@@ -101,6 +106,32 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
   }, []);
+
+  // 6b. Tauri Periodic Catalog Event Listener (RF-54..RF-57)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
+    let active = true;
+    let unlistenFn: (() => void) | undefined;
+
+    listen('ai-model-catalog-updated', () => {
+      supportingStore.getState().refreshAiModelCatalog(false).catch(() => {});
+    })
+      .then((unlisten) => {
+        if (!active) {
+          unlisten();
+        } else {
+          unlistenFn = unlisten;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlistenFn) {
+        unlistenFn();
+      }
+    };
+  }, [supportingStore]);
 
   // 7. ActiveAttemptBanner Persistent Data (RF-127)
   const activeAttemptBannerData = useMemo(() => {
@@ -185,11 +216,13 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
     setApiKeyFeedback(null);
     try {
       await supportingStore.getState().saveAiApiKey(apiKeyInput);
-      setApiKeyInput('');
-      setShowApiKey(false);
-      setApiKeyFeedback(
-        'Chave de API validada e armazenada no cofre seguro (sem persistência em texto claro).'
-      );
+      if (!supportingStore.getState().credentialError) {
+        setApiKeyInput('');
+        setShowApiKey(false);
+        setApiKeyFeedback(
+          'Chave de API validada e armazenada no cofre seguro (sem persistência em texto claro).'
+        );
+      }
     } catch {
       // Erro detalhado propagado via supportingStore.credentialError
     }
@@ -855,17 +888,55 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                     <label htmlFor="global-ai-model-select" className="block text-xs font-semibold uppercase opacity-75">
                       Modelo Global de IA (RF-57)
                     </label>
-                    <select
-                      id="global-ai-model-select"
-                      value={globalAiModel}
-                      onChange={(e) => supportingStore.getState().setGlobalAiModel(e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <option value="gemini-2.5-flash">gemini-2.5-flash (Padrão Rápido)</option>
-                      <option value="gemini-2.5-pro">gemini-2.5-pro (Raciocínio Profundo)</option>
-                      <option value="gemini-2.0-flash">gemini-2.0-flash (Legado)</option>
-                    </select>
+                    <div className="flex gap-2">
+                      <select
+                        id="global-ai-model-select"
+                        value={globalAiModel}
+                        disabled={!hasConfiguredAiKey || modelCatalogStatus === 'loading'}
+                        onChange={(e) => supportingStore.getState().setGlobalAiModel(e.target.value)}
+                        className="flex-1 px-3 py-2 rounded-md border text-sm bg-transparent"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        {availableAiModels.map((model) => (
+                          <option key={model.id} value={model.id}>
+                            {model.displayName !== model.id ? `${model.displayName} (${model.id})` : model.id}
+                          </option>
+                        ))}
+                        {!availableAiModels.some((model) => model.id === globalAiModel) && (
+                          <option key={globalAiModel} value={globalAiModel}>
+                            {globalAiModel} (indisponível para esta chave)
+                          </option>
+                        )}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!hasConfiguredAiKey || modelCatalogStatus === 'loading'}
+                        onClick={() => supportingStore.getState().refreshAiModelCatalog(true)}
+                        className="px-3 py-2 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        {modelCatalogStatus === 'loading' ? 'Atualizando...' : 'Atualizar lista'}
+                      </button>
+                    </div>
+
+                    {!hasConfiguredAiKey && (
+                      <p className="text-xs opacity-75">Configure a chave para listar os modelos disponíveis.</p>
+                    )}
+                    {hasConfiguredAiKey && modelCatalogFetchedAt !== null && (
+                      <p className="text-xs opacity-75">
+                        Atualizado em {new Date(modelCatalogFetchedAt * 1000).toLocaleString('pt-BR')}
+                      </p>
+                    )}
+                    {modelCatalogStatus === 'stale' && (
+                      <p className="text-xs font-medium" style={{ color: 'var(--status-warning)' }}>
+                        Lista possivelmente desatualizada (modo cache/offline).
+                      </p>
+                    )}
+                    {modelCatalogWarning && (modelCatalogStatus !== 'error' || modelCatalogWarning !== credentialError) && (
+                      <p role="status" className="text-xs font-medium" style={{ color: 'var(--status-warning)' }}>
+                        {modelCatalogWarning}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">

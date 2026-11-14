@@ -26,6 +26,10 @@ import { IAiProviderPort } from '../../domain/ai/IAiRepositories';
 import { ICloudSyncProviderPort } from '../../domain/sync/ISyncRepositories';
 import { ISecureCredentialVaultPort } from '../../domain/security';
 import { InMemoryCredentialVault } from '../security/InMemoryCredentialVault';
+import { TauriCredentialVault } from '../security/TauriCredentialVault';
+import { IAiModelCatalogPort } from '../../domain/ai/IAiModelCatalogPort';
+import { StaticAiModelCatalog } from '../ai/StaticAiModelCatalog';
+import { TauriAiModelCatalogAdapter } from '../ai/TauriAiModelCatalogAdapter';
 import { ISqliteConnection } from '../repositories/ISqliteConnection';
 import { SqliteDisciplineRepository } from '../repositories/SqliteDisciplineRepository';
 import { SqliteSubjectRepository } from '../repositories/SqliteSubjectRepository';
@@ -59,6 +63,7 @@ export interface StudyAppCompositionRoot {
   readonly eventBus: InProcessEventBus;
   readonly uow: IUnitOfWork;
   readonly credentialVault: ISecureCredentialVaultPort;
+  readonly modelCatalog: IAiModelCatalogPort;
 
   // Application Services (BC-01 to BC-08)
   readonly knowledgeApp: KnowledgeApplicationService;
@@ -95,10 +100,18 @@ export interface StudyAppCompositionRoot {
   };
 }
 
+function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
 export function createStudyAppCompositionRoot(
   deviceId = 'dev-default',
   aiProvider?: IAiProviderPort,
   cloudSyncProvider?: ICloudSyncProviderPort,
+  overrides?: {
+    credentialVault?: ISecureCredentialVaultPort;
+    modelCatalog?: IAiModelCatalogPort;
+  },
 ): StudyAppCompositionRoot {
   const clock = new HybridLogicalClock(deviceId);
   const eventBus = new InProcessEventBus();
@@ -212,13 +225,20 @@ export function createStudyAppCompositionRoot(
 
   const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock);
   const syncApp = new SyncApplicationService(uow, syncRepo, effectiveCloudSync, clock);
-  const credentialVault = new InMemoryCredentialVault();
+  const desktopRuntime = isTauriRuntime();
+  const credentialVault =
+    overrides?.credentialVault ??
+    (desktopRuntime ? new TauriCredentialVault() : new InMemoryCredentialVault());
+  const modelCatalog =
+    overrides?.modelCatalog ??
+    (desktopRuntime ? new TauriAiModelCatalogAdapter() : new StaticAiModelCatalog());
 
   return {
     clock,
     eventBus,
     uow,
     credentialVault,
+    modelCatalog,
     knowledgeApp,
     questionApp,
     simulationApp,
@@ -248,11 +268,17 @@ export function createTestingCompositionRoot(options?: {
   deviceId?: string;
   aiProvider?: IAiProviderPort;
   cloudSyncProvider?: ICloudSyncProviderPort;
+  credentialVault?: ISecureCredentialVaultPort;
+  modelCatalog?: IAiModelCatalogPort;
 }): StudyAppCompositionRoot {
   return createStudyAppCompositionRoot(
     options?.deviceId ?? 'test-device',
     options?.aiProvider,
     options?.cloudSyncProvider,
+    {
+      credentialVault: options?.credentialVault,
+      modelCatalog: options?.modelCatalog,
+    },
   );
 }
 
@@ -262,9 +288,19 @@ export function createProductionCompositionRoot(
     deviceId?: string;
     aiProvider?: IAiProviderPort;
     cloudSyncProvider?: ICloudSyncProviderPort;
+    credentialVault?: ISecureCredentialVaultPort;
+    modelCatalog?: IAiModelCatalogPort;
   },
 ): StudyAppCompositionRoot {
-  const root = createStudyAppCompositionRoot(options?.deviceId, options?.aiProvider, options?.cloudSyncProvider);
+  const root = createStudyAppCompositionRoot(
+    options?.deviceId,
+    options?.aiProvider,
+    options?.cloudSyncProvider,
+    {
+      credentialVault: options?.credentialVault,
+      modelCatalog: options?.modelCatalog,
+    },
+  );
 
   const discRepo = new SqliteDisciplineRepository(sqliteConn);
   const subjRepo = new SqliteSubjectRepository(sqliteConn);

@@ -8,6 +8,7 @@ import { createCoreStudyStore } from '../presentation/stores/createCoreStudyStor
 import { createSupportingFlowsStore } from '../presentation/stores/createSupportingFlowsStore';
 import { SyncEngineService } from '../domain/sync/SyncDomainModels';
 import { ToolExecutionGuard, AntiSpoilerPolicy } from '../domain/ai/AiDomainModels';
+import { DEFAULT_STATIC_AI_MODELS, IAiModelCatalogPort } from '../domain/ai';
 import { InvariantViolationException } from '../domain/shared/DomainException';
 import {
   resolveSimulationKeyAction,
@@ -696,6 +697,163 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       await supportingStore.getState().removeAiApiKey();
       expect(supportingStore.getState().hasConfiguredAiKey).toBe(false);
       expect(supportingStore.getState().credentialError).toBeNull();
+    });
+
+    it('ADV-M5-17: BYOK AI Model Catalog lifecycle, auto-refresh, stale handling, and fallback advisory warnings', async () => {
+      const fakeCatalog: IAiModelCatalogPort = {
+        getCatalog: vi.fn(),
+        clearCatalogCache: vi.fn().mockResolvedValue(undefined),
+      };
+
+      const root = createTestingCompositionRoot({ deviceId: 'adv-m5-catalog', modelCatalog: fakeCatalog });
+      const supportingStore = createSupportingFlowsStore(root);
+
+      expect(supportingStore.getState().availableAiModels).toEqual(DEFAULT_STATIC_AI_MODELS);
+      expect(supportingStore.getState().modelCatalogStatus).toBe('idle');
+      expect(supportingStore.getState().modelCatalogFetchedAt).toBeNull();
+      expect(supportingStore.getState().modelCatalogWarning).toBeNull();
+
+      // 1. saveAiApiKey triggers getCatalog(true) and updates state to ready
+      vi.mocked(fakeCatalog.getCatalog).mockResolvedValueOnce({
+        provider: 'gemini',
+        models: [
+          {
+            id: 'gemini-2.5-flash',
+            displayName: 'Gemini 2.5 Flash',
+            description: 'Fast model',
+            inputTokenLimit: 1048576,
+            outputTokenLimit: 65536,
+          },
+          {
+            id: 'gemini-2.5-pro',
+            displayName: 'Gemini 2.5 Pro',
+            description: 'Deep reasoning model',
+            inputTokenLimit: 1048576,
+            outputTokenLimit: 65536,
+          },
+        ],
+        fetchedAtEpochSecs: 1731500000,
+        stale: false,
+        warning: null,
+      });
+
+      await supportingStore.getState().saveAiApiKey('AIzaSyD-ValidTestKey1234567890');
+      expect(fakeCatalog.getCatalog).toHaveBeenCalledWith(true);
+      expect(supportingStore.getState().hasConfiguredAiKey).toBe(true);
+      expect(supportingStore.getState().modelCatalogStatus).toBe('ready');
+      expect(supportingStore.getState().modelCatalogFetchedAt).toBe(1731500000);
+      expect(supportingStore.getState().availableAiModels).toHaveLength(2);
+      expect(supportingStore.getState().credentialError).toBeNull();
+
+      // 2. Stale response sets modelCatalogStatus to 'stale' and preserves warning
+      vi.mocked(fakeCatalog.getCatalog).mockResolvedValueOnce({
+        provider: 'gemini',
+        models: [
+          {
+            id: 'gemini-2.5-flash',
+            displayName: 'Gemini 2.5 Flash',
+            description: 'Fast model',
+            inputTokenLimit: 1048576,
+            outputTokenLimit: 65536,
+          },
+        ],
+        fetchedAtEpochSecs: 1731500000,
+        stale: true,
+        warning: 'Rede instável: catálogo em cache',
+      });
+
+      await supportingStore.getState().refreshAiModelCatalog();
+      expect(supportingStore.getState().modelCatalogStatus).toBe('stale');
+      expect(supportingStore.getState().modelCatalogWarning).toContain('Rede instável: catálogo em cache');
+
+      // 3. Setting unavailable globalAiModel does NOT overwrite modelId, surfaces advisory warning with suggested fallback
+      supportingStore.getState().setGlobalAiModel('gemini-custom-missing');
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-custom-missing');
+
+      vi.mocked(fakeCatalog.getCatalog).mockResolvedValueOnce({
+        provider: 'gemini',
+        models: [
+          {
+            id: 'gemini-2.5-flash',
+            displayName: 'Gemini 2.5 Flash',
+            description: 'Fast model',
+            inputTokenLimit: 1048576,
+            outputTokenLimit: 65536,
+          },
+        ],
+        fetchedAtEpochSecs: 1731500100,
+        stale: false,
+        warning: null,
+      });
+
+      await supportingStore.getState().refreshAiModelCatalog();
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-custom-missing');
+      expect(supportingStore.getState().modelCatalogWarning).toContain('gemini-custom-missing');
+      expect(supportingStore.getState().modelCatalogWarning).toContain('gemini-2.5-flash');
+
+      // 4. Catalog failure during saveAiApiKey surfaces in credentialError and modelCatalogStatus === 'error'
+      vi.mocked(fakeCatalog.getCatalog).mockRejectedValueOnce(new Error('Chave sem cota para modelos'));
+      await supportingStore.getState().saveAiApiKey('AIzaSyD-ValidKeyWithNoCatalog12345');
+      expect(supportingStore.getState().hasConfiguredAiKey).toBe(true);
+      expect(supportingStore.getState().modelCatalogStatus).toBe('error');
+      expect(supportingStore.getState().credentialError).toContain('Chave sem cota para modelos');
+      expect(supportingStore.getState().modelCatalogWarning).toContain('Chave sem cota para modelos');
+
+      // 5. removeAiApiKey invokes clearCatalogCache and resets state
+      await supportingStore.getState().removeAiApiKey();
+      expect(fakeCatalog.clearCatalogCache).toHaveBeenCalledTimes(1);
+      expect(supportingStore.getState().hasConfiguredAiKey).toBe(false);
+      expect(supportingStore.getState().modelCatalogStatus).toBe('idle');
+      expect(supportingStore.getState().modelCatalogFetchedAt).toBeNull();
+      expect(supportingStore.getState().modelCatalogWarning).toBeNull();
+      expect(supportingStore.getState().availableAiModels).toEqual(DEFAULT_STATIC_AI_MODELS);
+    });
+
+    it('ADV-M5-18: refreshAiModelCatalog re-entrancy / in-flight guard suppresses duplicate concurrent requests', async () => {
+      let resolveDeferred!: (value: any) => void;
+      const deferredPromise = new Promise((resolve) => {
+        resolveDeferred = resolve;
+      });
+
+      const fakeCatalog: IAiModelCatalogPort = {
+        getCatalog: vi.fn().mockImplementation(() => deferredPromise),
+        clearCatalogCache: vi.fn().mockResolvedValue(undefined),
+      };
+
+      const root = createTestingCompositionRoot({ deviceId: 'adv-m5-reentrancy', modelCatalog: fakeCatalog });
+      const supportingStore = createSupportingFlowsStore(root);
+
+      // Trigger multiple concurrent refresh calls while first is in-flight
+      const call1 = supportingStore.getState().refreshAiModelCatalog(true);
+      expect(supportingStore.getState().modelCatalogStatus).toBe('loading');
+
+      const call2 = supportingStore.getState().refreshAiModelCatalog(true);
+      const call3 = supportingStore.getState().refreshAiModelCatalog(false);
+
+      expect(fakeCatalog.getCatalog).toHaveBeenCalledTimes(1);
+
+      // Now resolve deferred
+      resolveDeferred({
+        provider: 'gemini',
+        models: [
+          {
+            id: 'gemini-2.5-flash',
+            displayName: 'Gemini 2.5 Flash',
+            description: 'Fast model',
+            inputTokenLimit: 1048576,
+            outputTokenLimit: 65536,
+          },
+        ],
+        fetchedAtEpochSecs: 1731500200,
+        stale: false,
+        warning: null,
+      });
+
+      await Promise.all([call1, call2, call3]);
+
+      expect(fakeCatalog.getCatalog).toHaveBeenCalledTimes(1);
+      expect(supportingStore.getState().modelCatalogStatus).toBe('ready');
+      expect(supportingStore.getState().availableAiModels).toHaveLength(1);
     });
   });
 });
