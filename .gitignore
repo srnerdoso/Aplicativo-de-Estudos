@@ -1,6 +1,15 @@
 ### Obsidian ###
 /docs/StudyApp/.obsidian
 
+### Environment & Secrets ###
+.env
+.env.*
+!.env.example*
+*.db
+*.db-wal
+*.db-shm
+.data/
+
 ### Agent Runtime & Teamwork ###
 .agents/teamwork/
 
