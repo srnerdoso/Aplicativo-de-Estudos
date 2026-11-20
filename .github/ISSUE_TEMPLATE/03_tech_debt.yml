@@ -1,0 +1,65 @@
+name: "[TECH DEBT] Dívida Técnica & Refatoração"
+description: Propor melhorias estruturais, desacoplamento, performance ou limpeza técnica.
+title: "[TECH DEBT]: "
+labels: ["type: tech-debt", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Utilize para registrar débitos técnicos, refatorações necessárias, melhorias de performance ou testes faltantes.
+
+  - type: textarea
+    id: current-state
+    attributes:
+      label: Diagnóstico Atual
+      description: Qual é o gargalo, acoplamento indevido ou deficiência técnica existente no momento?
+      placeholder: O caso de uso X está chamando métodos de repositório fora da fronteira do UnitOfWork.
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact-risk
+    attributes:
+      label: Impacto e Riscos do Débito
+      description: O que esse débito técnico causa (lentidão, bugs em potencial, dificuldade de manutenção)?
+      placeholder: Dificulta a evolução do módulo e pode causar estados inconsistentes em caso de falha no meio da gravação.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-refactoring
+    attributes:
+      label: Plano de Refatoração
+      description: Como pretendemos resolver esse débito mantendo a integridade do sistema?
+      placeholder: Encapsular a lógica de escrita sob uma transação atômica do UnitOfWork e desacoplar o adapter.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Critérios de Aceitação
+      value: |
+        - [ ] Nenhuma regressão de comportamento (testes existentes continuam passando)
+        - [ ] Novos testes cobrindo a refatoração
+        - [ ] Guardrails de arquitetura respeitados
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Módulo
+      options:
+        - "BC-01 (Conhecimento e Questões)"
+        - "BC-02 (Simulados e Tentativas)"
+        - "BC-03 (Desempenho e Pontos Fracos)"
+        - "BC-04 (Materiais de Estudo e RAG)"
+        - "BC-05 (IA e Assistência Pedagógica)"
+        - "BC-06 (Ciclo de Vida e Backup)"
+        - "BC-07 (Sincronização Nuvem)"
+        - "Frontend / React / Zustand"
+        - "Backend / Tauri / Rust"
+        - "Banco de Dados / SQLite / WAL"
+    validations:
+      required: true
