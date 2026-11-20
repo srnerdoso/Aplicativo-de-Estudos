@@ -41,7 +41,10 @@ compile_error!("Feature `dev-env` (dotenvy) is strictly forbidden in release/pro
 pub fn run() {
     #[cfg(all(debug_assertions, feature = "dev-env"))]
     {
-        let _ = dotenvy::dotenv();
+        match dotenvy::dotenv() {
+            Ok(path) => eprintln!("[dev-env] Loaded .env from: {}", path.display()),
+            Err(err) => eprintln!("[dev-env] Could not load .env: {}", err),
+        }
     }
 
     let secret_vault: Arc<dyn security::SecretVault> =
