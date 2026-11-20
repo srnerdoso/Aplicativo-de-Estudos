@@ -34,8 +34,16 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+#[cfg(all(not(debug_assertions), feature = "dev-env"))]
+compile_error!("Feature `dev-env` (dotenvy) is strictly forbidden in release/production builds.");
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(debug_assertions, feature = "dev-env"))]
+    {
+        let _ = dotenvy::dotenv();
+    }
+
     let secret_vault: Arc<dyn security::SecretVault> =
         Arc::new(security::InMemorySecretVault::new());
 
