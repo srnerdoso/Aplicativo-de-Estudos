@@ -11,7 +11,7 @@ import { SemanticStatusBadge } from './presentation/design-system/SemanticStatus
 // Composition Root & Stores
 import {
   StudyAppCompositionRoot,
-  createStudyAppCompositionRoot,
+  createRuntimeCompositionRoot,
 } from './infrastructure/composition/CompositionRoot';
 import { createCoreStudyStore, CoreStudyState } from './presentation/stores/createCoreStudyStore';
 import {
@@ -34,7 +34,7 @@ export interface AppProps {
 export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps = {}) {
   // 1. Root & Stores Dependency Injection
   const root = useMemo(
-    () => compositionRoot || createStudyAppCompositionRoot('app-runtime-device'),
+    () => compositionRoot || createRuntimeCompositionRoot('app-runtime-device'),
     [compositionRoot]
   );
   const coreStore = useMemo(() => createCoreStudyStore(root), [root]);
