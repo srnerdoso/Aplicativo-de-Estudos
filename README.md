@@ -187,6 +187,8 @@ Aplicativo de Estudos/
 │       ├── studyapp-domain-builder/        # Workflow TDD para Agregados, Use Cases e Repositórios
 │       └── studyapp-docs-auditor/          # Auditoria automatizada de integridade documental
 │           └── scripts/verify-docs.ps1     # Script executável de verificação de links e tabelas
+├── .github/                                # Configurações e templates do GitHub
+│   └── ISSUE_TEMPLATE/                     # Templates estruturados de issues (bug, feature, tech debt)
 ├── .superpowers/                           # Planos executivos e relatórios de progresso SDD
 ├── app/                                    # Código-fonte da aplicação (Tauri 2 + React + Rust)
 │   ├── src/                                # Frontend e Camadas de Aplicação/Domínio (TypeScript)
