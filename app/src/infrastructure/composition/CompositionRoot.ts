@@ -12,6 +12,8 @@ import { HybridLogicalClock } from '../../domain/shared/HybridLogicalClock';
 import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
 import { InProcessEventBus } from '../events/InProcessEventBus';
 import { InMemoryUnitOfWork } from '../db/InMemoryUnitOfWork';
+import { SqliteUnitOfWork } from '../db/SqliteUnitOfWork';
+import { TauriSqliteConnection } from '../db/TauriSqliteConnection';
 
 import { InMemoryKnowledgeRepository } from '../repositories/InMemoryKnowledgeRepository';
 import { InMemoryQuestionRepository } from '../repositories/InMemoryQuestionRepository';
@@ -100,8 +102,11 @@ export interface StudyAppCompositionRoot {
   };
 }
 
-function isTauriRuntime(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+export function isTauriRuntime(): boolean {
+  return (
+    (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) ||
+    (typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis)
+  );
 }
 
 export function createStudyAppCompositionRoot(
@@ -290,6 +295,7 @@ export function createProductionCompositionRoot(
     cloudSyncProvider?: ICloudSyncProviderPort;
     credentialVault?: ISecureCredentialVaultPort;
     modelCatalog?: IAiModelCatalogPort;
+    uow?: IUnitOfWork;
   },
 ): StudyAppCompositionRoot {
   const root = createStudyAppCompositionRoot(
@@ -302,6 +308,8 @@ export function createProductionCompositionRoot(
     },
   );
 
+  const uow = options?.uow ?? new SqliteUnitOfWork(root.eventBus);
+
   const discRepo = new SqliteDisciplineRepository(sqliteConn);
   const subjRepo = new SqliteSubjectRepository(sqliteConn);
   const subtopicRepo = new SqliteSubtopicRepository(sqliteConn);
@@ -310,14 +318,23 @@ export function createProductionCompositionRoot(
   const attemptRepo = new SqliteAttemptRepository(sqliteConn);
   const wpRepo = new SqliteDerivedWeakPointRepository(sqliteConn);
 
-  const knowledgeApp = new KnowledgeApplicationService(discRepo, subjRepo, subtopicRepo, root.uow, root.clock);
-  const questionApp = new QuestionApplicationService(questionRepo, root.uow);
-  const simulationApp = new SimulationApplicationService(simRepo, questionRepo, root.uow);
-  const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, root.uow);
+  const knowledgeApp = new KnowledgeApplicationService(discRepo, subjRepo, subtopicRepo, uow, root.clock);
+  const rawQuestionApp = new QuestionApplicationService(questionRepo, uow);
+  const questionApp = Object.assign(rawQuestionApp, {
+    createPublishedQuestion: async (input: any) => {
+      return rawQuestionApp.createQuestion({
+        ...input,
+        isDraft: false,
+      });
+    },
+  });
+  const simulationApp = new SimulationApplicationService(simRepo, questionRepo, uow);
+  const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, uow);
   const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, root.repositories.recoveryTracker, root.eventBus);
 
   return {
     ...root,
+    uow,
     knowledgeApp,
     questionApp,
     simulationApp: Object.assign(simulationApp, {
@@ -337,4 +354,11 @@ export function createProductionCompositionRoot(
     attemptApp,
     analyticsApp,
   };
+}
+
+export function createRuntimeCompositionRoot(deviceId = 'dev-default'): StudyAppCompositionRoot {
+  if (isTauriRuntime()) {
+    return createProductionCompositionRoot(new TauriSqliteConnection(), { deviceId });
+  }
+  return createStudyAppCompositionRoot(deviceId);
 }
