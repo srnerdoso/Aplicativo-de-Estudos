@@ -10,6 +10,10 @@ import { InMemoryCredentialVault } from '../../infrastructure/security/InMemoryC
 import { StudyAppCompositionRoot } from '../../infrastructure/composition/CompositionRoot';
 import { AiModelDescriptor, DEFAULT_STATIC_AI_MODELS } from '../../domain/ai/AiModelDescriptor';
 import { StaticAiModelCatalog } from '../../infrastructure/ai/StaticAiModelCatalog';
+import {
+  BrowserLocalDeviceSettingsStorage,
+  LocalDeviceSettingsStoragePort,
+} from '../../infrastructure/settings/LocalDeviceSettingsStorage';
 
 export type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'stale' | 'error';
 
@@ -77,9 +81,13 @@ export interface SupportingFlowsState {
   setGlobalAiModel: (modelId: string) => void;
 }
 
-export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
+export function createSupportingFlowsStore(
+  root: StudyAppCompositionRoot,
+  settingsStorage: LocalDeviceSettingsStoragePort = new BrowserLocalDeviceSettingsStorage()
+) {
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
+  const initialDeviceSettings = settingsStorage.load('device-local');
 
   return createStore<SupportingFlowsState>((set, get) => ({
     // BC-04 State
@@ -333,7 +341,7 @@ export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
     },
 
     // BC-08 State
-    deviceSettings: LocalDeviceSettings.createDefault('device-local'),
+    deviceSettings: initialDeviceSettings,
     activeAiProvider: 'gemini',
     globalAiModel: 'gemini-2.5-flash',
     hasConfiguredAiKey: false,
@@ -373,6 +381,7 @@ export function createSupportingFlowsStore(root: StudyAppCompositionRoot) {
     updateAccessibilityPreferences: (prefs) => {
       const current = get().deviceSettings;
       current.updatePreferences(prefs);
+      settingsStorage.save(current);
       set({ deviceSettings: current });
     },
 

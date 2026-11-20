@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   ThemeEngine,
   AccessibilityPreferences,
@@ -97,6 +99,11 @@ describe('Plan 10: UI/UX Pro Max Design System & Multi-Platform Shell', () => {
           readingFontFamily: 'lexend',
         });
       }).not.toThrow();
+    });
+
+    it('consumes --app-font-scale on html root font-size in tokens.css (Issue #6)', () => {
+      const tokensCss = readFileSync(resolve(__dirname, '../tokens.css'), 'utf-8');
+      expect(tokensCss).toMatch(/html\s*\{[^}]*font-size:\s*calc\(100%\s*\*\s*var\(--app-font-scale,\s*1\)\)/);
     });
   });
 
