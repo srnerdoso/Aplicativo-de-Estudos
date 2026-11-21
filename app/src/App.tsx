@@ -11,6 +11,7 @@ import { RagIndexingToast } from './presentation/components/RagIndexingToast';
 import { MarkdownMessage } from './presentation/components/MarkdownMessage';
 import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
 import { SimulationsPanel } from './presentation/components/SimulationsPanel';
+import { StagedOperationsPanel } from './presentation/components/StagedOperationsPanel';
 
 // Composition Root & Stores
 import {
@@ -1135,6 +1136,24 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 </div>
               )}
 
+              {stagedOperations.length > 0 && (
+                <StagedOperationsPanel
+                  operations={stagedOperations}
+                  isProcessing={isAiProcessing}
+                  onApprove={async (opId) => {
+                    await supportingStore.getState().resolveStagedOperation(opId, 'approved');
+                    await Promise.all([
+                      coreStore.getState().loadSimulations(),
+                      coreStore.getState().loadQuestions(),
+                      coreStore.getState().loadDisciplines(),
+                    ]);
+                  }}
+                  onReject={async (opId) => {
+                    await supportingStore.getState().resolveStagedOperation(opId, 'rejected');
+                  }}
+                />
+              )}
+
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -1166,38 +1185,6 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   {isAiProcessing ? 'Pensando...' : 'Enviar'}
                 </button>
               </div>
-
-              {stagedOperations.length > 0 && (
-                <div className="p-4 rounded-xl border space-y-3 mt-4" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <h3 className="font-semibold text-sm">Operações em Staging ({stagedOperations.length})</h3>
-                  {stagedOperations.map((op) => (
-                    <div key={op.operationId} className="flex justify-between items-center p-3 rounded border" style={{ borderColor: 'var(--border-subtle)' }}>
-                      <div>
-                        <span className="font-semibold text-sm mr-2">{op.summary}</span>
-                        <SemanticStatusBadge kind="staged_draft" />
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => supportingStore.getState().resolveStagedOperation(op.operationId, 'approved')}
-                          className="px-3 py-1 rounded text-xs font-semibold cursor-pointer"
-                          style={{ backgroundColor: 'var(--status-success)', color: 'var(--status-success-fg)' }}
-                        >
-                          Aprovar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => supportingStore.getState().resolveStagedOperation(op.operationId, 'rejected')}
-                          className="px-3 py-1 rounded text-xs font-semibold cursor-pointer"
-                          style={{ backgroundColor: 'var(--status-danger)', color: 'var(--status-danger-fg)' }}
-                        >
-                          Rejeitar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
             )}
           </section>

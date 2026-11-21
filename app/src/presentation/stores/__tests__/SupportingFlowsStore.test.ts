@@ -89,4 +89,88 @@ describe('SupportingFlowsStore — Tutor Chat History (Issue #23)', () => {
     expect(store.getState().chatMessages).toHaveLength(2);
     expect(store.getState().chatMessages[0].content).toContain('princípio da legalidade');
   });
+
+  it('syncs stagedOperations after sendAiMessage with tool calling and resolves approved/rejected', async () => {
+    const bus = new InProcessEventBus();
+    const skillRepo = new InMemorySkillRepository();
+    const convRepo = new InMemoryConversationRepository();
+    const uow = new InMemoryUnitOfWork(bus, [skillRepo, convRepo]);
+    const clock = new HybridLogicalClock('dev-store-26');
+    let callCount = 0;
+    const toolCallingProvider = {
+      generateResponse: vi.fn(async () => 'fallback'),
+      generateWithTools: vi.fn(async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          return {
+            text: '',
+            toolCalls: [
+              {
+                callId: 'tc-1',
+                name: 'create_draft_question',
+                args: {
+                  summary: 'Questão gerada via tool calling',
+                  statement: 'O que caracteriza a supremacia do interesse público?',
+                  kind: 'open_ended',
+                  difficulty: 'medium',
+                },
+              },
+              {
+                callId: 'tc-2',
+                name: 'create_draft_simulation',
+                args: {
+                  summary: 'Simulado gerado via tool calling',
+                  title: 'Simulado de Direito Administrativo',
+                  mode: 'criteria',
+                  questionCount: 5,
+                  timeLimitMinutes: 20,
+                },
+              },
+            ],
+          };
+        }
+        return {
+          text: 'Criei duas propostas em staging para sua aprovação.',
+          toolCalls: [],
+        };
+      }),
+    };
+
+    const aiApp = new AiApplicationService(uow, skillRepo, convRepo, toolCallingProvider, clock);
+    const root = {
+      aiApp,
+      attemptApp: {
+        getActiveAttempt: vi.fn(async () => null),
+      },
+      ragApp: {
+        searchHybridRag: vi.fn(async () => []),
+      },
+      repositories: {
+        skill: skillRepo,
+        conversation: convRepo,
+      },
+    } as unknown as StudyAppCompositionRoot;
+
+    const store = createSupportingFlowsStore(root);
+    await store.getState().sendAiMessage('Crie uma questão e um simulado de Direito Administrativo.');
+
+    expect(store.getState().stagedOperations).toHaveLength(2);
+    expect(store.getState().stagedOperations.every((op) => op.status === 'pending_review')).toBe(true);
+
+    const [firstOp, secondOp] = store.getState().stagedOperations;
+
+    const approved = await store.getState().resolveStagedOperation(firstOp.operationId, 'approved');
+    expect(approved?.operationId).toBe(firstOp.operationId);
+    expect(approved?.status).toBe('approved');
+    expect(
+      store.getState().stagedOperations.find((op) => op.operationId === firstOp.operationId)?.status,
+    ).toBe('approved');
+
+    const rejected = await store.getState().resolveStagedOperation(secondOp.operationId, 'rejected');
+    expect(rejected?.operationId).toBe(secondOp.operationId);
+    expect(rejected?.status).toBe('rejected');
+    expect(
+      store.getState().stagedOperations.find((op) => op.operationId === secondOp.operationId)?.status,
+    ).toBe('rejected');
+  });
 });

@@ -142,7 +142,10 @@ export interface SupportingFlowsState {
   startAiConversation: (id?: string, title?: string) => Promise<string>;
   sendAiMessage: (message: string, contextQuestionId?: string) => Promise<void>;
   generateQuestionDraft: (summary: string, questionDataJson: string) => Promise<StagedOperation>;
-  resolveStagedOperation: (operationId: string, decision: 'approved' | 'rejected') => Promise<void>;
+  resolveStagedOperation: (
+    operationId: string,
+    decision: 'approved' | 'rejected',
+  ) => Promise<StagedOperation | null>;
   loadSkills: () => Promise<void>;
   toggleSkillEnabled: (skillId: string, enabled: boolean) => Promise<void>;
   registerSkill: (input: {
@@ -606,6 +609,7 @@ export function createSupportingFlowsStore(
         set({
           conversations: nextConversations,
           chatMessages: conv ? [...conv.messages] : [],
+          stagedOperations: conv ? [...conv.stagedOperations] : get().stagedOperations,
           spoilerProtectionActive: result.spoilerProtectionActive,
         });
       } catch (err: unknown) {
@@ -649,9 +653,11 @@ export function createSupportingFlowsStore(
 
       set({ isAiProcessing: true, aiError: null });
       try {
-        await root.aiApp.resolveStagedOperation(convId, operationId, decision);
+        const resolved = await root.aiApp.resolveStagedOperation(convId, operationId, decision);
         const conv = await root.repositories.conversation.findById(convId);
-        set({ stagedOperations: conv ? [...conv.stagedOperations] : [] });
+        const nextStaged = conv ? [...conv.stagedOperations] : [];
+        set({ stagedOperations: nextStaged });
+        return resolved ?? nextStaged.find((op) => op.operationId === operationId) ?? null;
       } catch (err: unknown) {
         set({ aiError: err instanceof Error ? err.message : String(err) });
         throw err;
