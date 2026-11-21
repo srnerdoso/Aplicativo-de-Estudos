@@ -4,6 +4,7 @@ import {
   IStudyMaterialRepository,
 } from '../../domain/rag/IRagRepositories';
 import {
+  DocumentChunk,
   HybridRrfFusionPolicy,
   RAGReference,
   SemanticChunkingPolicy,
@@ -219,6 +220,11 @@ export class RagApplicationService {
 
     // RN-10 / M-06: purge derived index chunks immediately
     await this.indexRepo.deleteChunksForMaterial(materialId);
+  }
+
+  public async listMaterialChunks(materialId: string): Promise<DocumentChunk[]> {
+    const chunks = await this.indexRepo.listChunksForMaterial(materialId);
+    return [...chunks].sort((a, b) => a.chunkIndex - b.chunkIndex);
   }
 
   public async searchExactText(
