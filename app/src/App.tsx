@@ -1391,6 +1391,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   <div className="flex flex-wrap items-center gap-2">
                     {!syncConnection.connected ? (
                       <button
+                        key="sync-connect-btn"
                         type="submit"
                         disabled={!selectedSyncDescriptor?.available || isSyncing}
                         className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1400,8 +1401,12 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                       </button>
                     ) : (
                       <button
+                        key="sync-disconnect-btn"
                         type="button"
-                        onClick={handleDisconnectSyncProvider}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          handleDisconnectSyncProvider();
+                        }}
                         disabled={isSyncing}
                         className="px-4 py-2 rounded-md text-sm font-semibold border cursor-pointer disabled:opacity-50"
                         style={{ borderColor: 'var(--border-subtle)' }}
