@@ -78,6 +78,9 @@ describe('SyncProviderRegistry & SupportingFlowsStore multi-provider sync (#9)',
     expect(() => store.getState().connectSyncProvider('webdav', 'https://cloud.example.com/dav')).toThrow(
       /em breve|não disponível/i
     );
+    expect(() => store.getState().connectSyncProvider('google_drive', 'Conta Google')).toThrow(
+      /em breve|não disponível/i
+    );
     expect(store.getState().syncConnection.connected).toBe(false);
   });
 

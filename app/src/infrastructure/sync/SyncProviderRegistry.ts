@@ -34,12 +34,12 @@ export const SYNC_PROVIDERS: ReadonlyArray<SyncProviderDescriptor> = [
   },
   {
     id: 'google_drive',
-    label: 'Google Drive (OAuth 2.0 PKCE)',
+    label: 'Google Drive (OAuth 2.0 PKCE — Em breve)',
     description:
       'Sincronização direta via appDataFolder do Google Drive com tokens protegidos no cofre nativo do sistema.',
-    available: true,
+    available: false,
     targetPlaceholder: 'Ex.: Conta Google (appDataFolder)',
-    availabilityNote: 'Credenciais OAuth residem exclusivamente no cofre seguro do sistema operacional.',
+    availabilityNote: 'Integração OAuth 2.0 PKCE em desenvolvimento — disponível em breve.',
   },
   {
     id: 'webdav',
