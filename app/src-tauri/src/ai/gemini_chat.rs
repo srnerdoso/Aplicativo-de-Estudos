@@ -43,6 +43,8 @@ pub struct ToolCallPayload {
     pub name: String,
     #[serde(default)]
     pub args: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opaque_metadata: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -179,12 +181,24 @@ pub fn build_generate_payload(request: &GenerateContentRequest) -> Value {
                 "parts": turn
                     .calls
                     .iter()
-                    .map(|c| json!({
-                        "functionCall": {
-                            "name": c.name,
-                            "args": c.args
+                    .map(|c| {
+                        let mut part = json!({
+                            "functionCall": {
+                                "name": c.name,
+                                "args": c.args
+                            }
+                        });
+                        if let Some(sig) = c
+                            .opaque_metadata
+                            .as_ref()
+                            .and_then(|meta| meta.get("thoughtSignature"))
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                        {
+                            part["thoughtSignature"] = json!(sig);
                         }
-                    }))
+                        part
+                    })
                     .collect::<Vec<_>>()
             }));
         }
@@ -272,6 +286,10 @@ struct RawFunctionCall {
 #[serde(rename_all = "camelCase")]
 struct RawPart {
     text: Option<String>,
+    #[serde(default)]
+    thought: Option<bool>,
+    #[serde(default, alias = "thought_signature")]
+    thought_signature: Option<String>,
     function_call: Option<RawFunctionCall>,
 }
 
@@ -315,13 +333,20 @@ pub fn parse_generate_response_parts(
     if let Some(content) = candidate.content {
         for part in content.parts {
             if let Some(t) = part.text {
-                text_parts.push(t);
+                if !part.thought.unwrap_or(false) {
+                    text_parts.push(t);
+                }
             }
             if let Some(fc) = part.function_call {
+                let opaque_metadata = part
+                    .thought_signature
+                    .filter(|s| !s.is_empty())
+                    .map(|sig| json!({ "thoughtSignature": sig }));
                 tool_calls.push(ToolCallPayload {
                     call_id: None,
                     name: fc.name,
                     args: fc.args,
+                    opaque_metadata,
                 });
             }
         }
@@ -664,6 +689,7 @@ mod tests {
                     call_id: Some("call-1".to_string()),
                     name: "search_questions".to_string(),
                     args: json!({ "query": "atos administrativos" }),
+                    opaque_metadata: None,
                 }],
                 results: vec![ToolResultPayload {
                     call_id: Some("call-1".to_string()),
@@ -816,5 +842,58 @@ mod tests {
             assert_eq!(resp.tool_calls[0].name, "search_rag");
             assert_eq!(resp.tool_calls[0].args, json!({ "topic": "controle difuso" }));
         });
+    }
+
+    #[test]
+    fn roundtrips_thought_signature_and_skips_thought_text_parts() {
+        let model_json = r#"{
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        { "thought": true, "text": "Internal model reasoning that must not leak." },
+                        {
+                            "functionCall": {
+                                "name": "search_documents",
+                                "args": { "query": "controle difuso" }
+                            },
+                            "thoughtSignature": "A3Qt_sig=="
+                        }
+                    ]
+                },
+                "finishReason": "STOP"
+            }]
+        }"#;
+
+        let (text, calls) =
+            parse_generate_response_parts(model_json).expect("parses thoughtSignature + functionCall");
+        assert!(text.is_empty());
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "search_documents");
+        assert_eq!(
+            calls[0].opaque_metadata,
+            Some(json!({ "thoughtSignature": "A3Qt_sig==" }))
+        );
+
+        let req = GenerateContentRequest {
+            model_id: "gemini-2.5-flash".to_string(),
+            system_instruction: "Tutor".to_string(),
+            user_prompt: "Busque nos documentos".to_string(),
+            history: vec![],
+            rag_context: vec![],
+            tool_declarations: vec![],
+            tool_turns: vec![ToolTurnInput {
+                calls,
+                results: vec![ToolResultPayload {
+                    call_id: None,
+                    name: "search_documents".to_string(),
+                    result: json!({ "matches": 1 }),
+                }],
+            }],
+        };
+
+        let payload = build_generate_payload(&req);
+        let model_part = &payload["contents"][1]["parts"][0];
+        assert_eq!(model_part["functionCall"]["name"], "search_documents");
+        assert_eq!(model_part["thoughtSignature"], "A3Qt_sig==");
     }
 }

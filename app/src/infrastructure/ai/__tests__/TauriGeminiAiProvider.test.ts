@@ -130,4 +130,59 @@ describe('TauriGeminiAiProvider', () => {
       },
     });
   });
+
+  it('preserves opaqueMetadata on toolCalls and forwards it intact in subsequent toolTurns', async () => {
+    const invokeFn = vi
+      .fn<TauriInvokeFn>()
+      .mockResolvedValueOnce({
+        text: '',
+        modelId: 'gemini-4-hydrogen',
+        toolCalls: [
+          {
+            name: 'search_documents',
+            args: { query: 'controle difuso' },
+            opaqueMetadata: { thoughtSignature: 'A3Qt_opaque_sig==' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Concluído após leitura RAG.',
+        modelId: 'gemini-4-hydrogen',
+        toolCalls: [],
+      });
+
+    const provider = new TauriGeminiAiProvider(invokeFn);
+    const firstRes = await provider.generateWithTools('Pesquise no PDF');
+
+    expect(firstRes.toolCalls[0].opaqueMetadata).toEqual({
+      thoughtSignature: 'A3Qt_opaque_sig==',
+    });
+
+    const secondRes = await provider.generateWithTools('Pesquise no PDF', {
+      toolTurns: [
+        {
+          calls: firstRes.toolCalls,
+          results: [{ name: 'search_documents', result: { count: 1 } }],
+        },
+      ],
+    });
+
+    expect(secondRes.text).toBe('Concluído após leitura RAG.');
+    expect(invokeFn).toHaveBeenLastCalledWith('ai_generate_content', {
+      request: expect.objectContaining({
+        toolTurns: [
+          {
+            calls: [
+              {
+                name: 'search_documents',
+                args: { query: 'controle difuso' },
+                opaqueMetadata: { thoughtSignature: 'A3Qt_opaque_sig==' },
+              },
+            ],
+            results: [{ name: 'search_documents', result: { count: 1 } }],
+          },
+        ],
+      }),
+    });
+  });
 });

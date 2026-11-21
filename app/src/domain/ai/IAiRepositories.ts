@@ -25,6 +25,7 @@ export interface AiToolCall {
   readonly callId?: string;
   readonly name: string;
   readonly args: Record<string, unknown>;
+  readonly opaqueMetadata?: Record<string, unknown>;
 }
 
 export interface AiToolResult {
