@@ -130,6 +130,57 @@ describe('StagedOperationsPanel', () => {
     expect(html).toContain('Rejeitar');
   });
 
+  it('aligns preview with canonical AI tool schema fields (single_choice, very_hard, correctOptionId, criteria.count, timeLimitSeconds) and button aria-labels', () => {
+    const operations: StagedOperation[] = [
+      {
+        operationId: 'op-canon-q',
+        kind: 'create_draft_question',
+        summary: 'Questão canônica single_choice',
+        payloadJson: JSON.stringify({
+          statement: 'Qual comando invalida o controle difuso?',
+          kind: 'single_choice',
+          difficulty: 'very_hard',
+          options: [
+            { id: 'A', text: 'Opção A' },
+            { id: 'B', text: 'Opção B' },
+          ],
+          correctOptionId: 'B',
+        }),
+        status: 'pending_review',
+        createdAt: '2026-11-21T19:20:00Z',
+      },
+      {
+        operationId: 'op-canon-s',
+        kind: 'create_draft_simulation',
+        summary: 'Simulado canônico por critérios',
+        payloadJson: JSON.stringify({
+          title: 'Simulado Canônico',
+          mode: 'criteria',
+          criteria: { nodeRefIds: ['disc-1'], count: 12 },
+          timeLimitSeconds: 1800,
+        }),
+        status: 'pending_review',
+        createdAt: '2026-11-21T19:21:00Z',
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      React.createElement(StagedOperationsPanel, {
+        operations,
+        onApprove: vi.fn(),
+        onReject: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('Escolha única');
+    expect(html).toContain('Muito difícil');
+    expect(html).toContain('Gabarito:');
+    expect(html).toContain('12');
+    expect(html).toContain('30 min');
+    expect(html).toContain('aria-label="Aprovar Questão canônica single_choice"');
+    expect(html).toContain('aria-label="Rejeitar Simulado canônico por critérios"');
+  });
+
   it('returns empty markup when operations array is empty', () => {
     const html = renderToStaticMarkup(
       React.createElement(StagedOperationsPanel, {

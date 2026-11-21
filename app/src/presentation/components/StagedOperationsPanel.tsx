@@ -12,10 +12,14 @@ interface ParsedDraftQuestionPayload {
   statement?: string;
   kind?: string;
   difficulty?: string;
-  alternatives?: Array<{ label?: string; text?: string; isCorrect?: boolean } | string>;
-  options?: Array<{ label?: string; text?: string; isCorrect?: boolean } | string>;
+  alternatives?: Array<{ id?: string; label?: string; text?: string; isCorrect?: boolean } | string>;
+  options?: Array<{ id?: string; label?: string; text?: string; isCorrect?: boolean } | string>;
   correctAnswer?: string | boolean;
   answerKey?: string;
+  correctOptionId?: string;
+  correctOptionIds?: string[];
+  trueFalseValue?: boolean;
+  referenceAnswer?: string;
 }
 
 interface ParsedDraftSimulationPayload {
@@ -23,7 +27,9 @@ interface ParsedDraftSimulationPayload {
   mode?: string;
   questionCount?: number;
   questionIds?: string[];
+  criteria?: { count?: number };
   timeLimitMinutes?: number | null;
+  timeLimitSeconds?: number | null;
 }
 
 function safeParsePayload(payloadJson: string): Record<string, unknown> | null {
@@ -81,6 +87,8 @@ function formatStatusBadge(status: StagedOperationStatus): {
 
 function formatQuestionKind(kind?: string): string {
   switch (kind) {
+    case 'single_choice':
+      return 'Escolha única';
     case 'multiple_choice':
       return 'Múltipla escolha';
     case 'true_false':
@@ -101,6 +109,8 @@ function formatDifficulty(difficulty?: string): string {
       return 'Média';
     case 'hard':
       return 'Difícil';
+    case 'very_hard':
+      return 'Muito difícil';
     default:
       return difficulty || 'Não informada';
   }
@@ -121,6 +131,16 @@ function renderQuestionPreview(payload: ParsedDraftQuestionPayload) {
   const alternatives = payload.alternatives ?? payload.options ?? [];
   const answerSummary =
     payload.answerKey ??
+    payload.correctOptionId ??
+    (Array.isArray(payload.correctOptionIds) && payload.correctOptionIds.length > 0
+      ? payload.correctOptionIds.join(', ')
+      : undefined) ??
+    payload.referenceAnswer ??
+    (typeof payload.trueFalseValue === 'boolean'
+      ? payload.trueFalseValue
+        ? 'Certo'
+        : 'Errado'
+      : undefined) ??
     (typeof payload.correctAnswer === 'boolean'
       ? payload.correctAnswer
         ? 'Certo'
@@ -160,9 +180,20 @@ function renderSimulationPreview(payload: ParsedDraftSimulationPayload) {
   const count =
     typeof payload.questionCount === 'number'
       ? payload.questionCount
-      : Array.isArray(payload.questionIds)
-        ? payload.questionIds.length
-        : null;
+      : typeof payload.criteria?.count === 'number'
+        ? payload.criteria.count
+        : Array.isArray(payload.questionIds)
+          ? payload.questionIds.length
+          : null;
+
+  const formattedTimeLimit =
+    typeof payload.timeLimitMinutes === 'number' && payload.timeLimitMinutes > 0
+      ? `${payload.timeLimitMinutes} min`
+      : typeof payload.timeLimitSeconds === 'number' && payload.timeLimitSeconds > 0
+        ? payload.timeLimitSeconds >= 60
+          ? `${Math.round(payload.timeLimitSeconds / 60)} min`
+          : `${payload.timeLimitSeconds} s`
+        : 'Sem limite';
 
   return (
     <div className="space-y-1.5 text-xs">
@@ -181,10 +212,7 @@ function renderSimulationPreview(payload: ParsedDraftSimulationPayload) {
           </span>
         )}
         <span>
-          <strong>Tempo limite:</strong>{' '}
-          {typeof payload.timeLimitMinutes === 'number' && payload.timeLimitMinutes > 0
-            ? `${payload.timeLimitMinutes} min`
-            : 'Sem limite'}
+          <strong>Tempo limite:</strong> {formattedTimeLimit}
         </span>
       </div>
     </div>
@@ -270,6 +298,7 @@ export const StagedOperationsPanel: React.FC<StagedOperationsPanelProps> = ({
                     <button
                       type="button"
                       disabled={isProcessing}
+                      aria-label={`Aprovar ${op.summary}`}
                       onClick={() => onApprove(op.operationId)}
                       className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                       style={{
@@ -282,6 +311,7 @@ export const StagedOperationsPanel: React.FC<StagedOperationsPanelProps> = ({
                     <button
                       type="button"
                       disabled={isProcessing}
+                      aria-label={`Rejeitar ${op.summary}`}
                       onClick={() => onReject(op.operationId)}
                       className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                       style={{
