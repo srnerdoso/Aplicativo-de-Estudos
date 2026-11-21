@@ -183,6 +183,48 @@ describe('SqliteDerivedRagIndexRepository', () => {
     expect(sqls[3]).toContain('INSERT INTO derived_rag_chunks_fts');
   });
 
+  it('delegates replaceChunksForMaterial to batchReplaceFn in a single call when provided', async () => {
+    const batchReplaceFn = vi.fn().mockResolvedValue(2);
+    const batchRepo = new SqliteDerivedRagIndexRepository(conn, batchReplaceFn);
+    const emptyVecChunk: DocumentChunk = {
+      ...sampleChunk,
+      id: 'mat-1:v1:c1',
+      chunkIndex: 1,
+      embeddingVector: [],
+    };
+
+    await batchRepo.replaceChunksForMaterial('mat-1', [sampleChunk, emptyVecChunk]);
+
+    expect(batchReplaceFn).toHaveBeenCalledTimes(1);
+    expect(batchReplaceFn).toHaveBeenCalledWith('mat-1', [
+      {
+        id: sampleChunk.id,
+        materialId: sampleChunk.materialId,
+        materialVersion: sampleChunk.materialVersion,
+        chunkIndex: sampleChunk.chunkIndex,
+        headingPath: sampleChunk.headingPath,
+        pageNumber: sampleChunk.pageNumber,
+        contentText: sampleChunk.contentText,
+        embeddingBlob: JSON.stringify(sampleChunk.embeddingVector),
+        embeddingModelId: sampleChunk.embeddingModelId,
+        createdAt: sampleChunk.createdAt,
+      },
+      {
+        id: emptyVecChunk.id,
+        materialId: emptyVecChunk.materialId,
+        materialVersion: emptyVecChunk.materialVersion,
+        chunkIndex: emptyVecChunk.chunkIndex,
+        headingPath: emptyVecChunk.headingPath,
+        pageNumber: emptyVecChunk.pageNumber,
+        contentText: emptyVecChunk.contentText,
+        embeddingBlob: null,
+        embeddingModelId: emptyVecChunk.embeddingModelId,
+        createdAt: emptyVecChunk.createdAt,
+      },
+    ]);
+    expect(conn.execute).not.toHaveBeenCalled();
+  });
+
   it('deletes chunks for material from both tables', async () => {
     await repo.deleteChunksForMaterial('mat-1');
 

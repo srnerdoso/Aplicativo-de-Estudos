@@ -93,10 +93,12 @@ describe('CHALLENGER M4-1: Adversarial Stress & Edge Cases Suite (BC-04 & BC-05)
         maxCharsPerChunk: 600,
       });
 
-      expect(chunks).toHaveLength(1);
-      expect(chunks[0].contentText.length).toBe(hugeParagraph.trim().length);
-      expect(chunks[0].chunkIndex).toBe(0);
-      expect(chunks[0].id).toBe('mat-huge:v1:c0');
+      expect(chunks.length).toBeGreaterThan(1);
+      chunks.forEach((chunk, index) => {
+        expect(chunk.contentText.length).toBeLessThanOrEqual(600);
+        expect(chunk.chunkIndex).toBe(index);
+        expect(chunk.id).toBe(`mat-huge:v1:c${index}`);
+      });
     });
 
     it('TEST-CHLG-RAG-04: Page markers parsing with varied casing, spacing, and numbers', () => {

@@ -17,7 +17,11 @@ interface TauriExtractResponse {
   fileSizeBytes: number;
 }
 
-type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+type InvokeFn = <T>(
+  cmd: string,
+  args?: Record<string, unknown> | Uint8Array | ArrayBuffer,
+  options?: { headers?: Record<string, string> },
+) => Promise<T>;
 
 function defaultIsTauriRuntime(): boolean {
   return (
@@ -55,9 +59,10 @@ export class TauriDocumentExtractor implements IDocumentExtractorPort {
 
     if (this.isTauri()) {
       const invoke = this.invokeFn ?? (await this.loadTauriInvoke());
-      const res = await invoke<TauriExtractResponse>('rag_extract_document_text', {
-        fileName: file.name,
-        fileBytes: Array.from(file.bytes),
+      const res = await invoke<TauriExtractResponse>('rag_extract_document_text', file.bytes, {
+        headers: {
+          'x-file-name': encodeURIComponent(file.name),
+        },
       });
       return {
         format: res.format,

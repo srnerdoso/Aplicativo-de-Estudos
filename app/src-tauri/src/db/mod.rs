@@ -17,6 +17,21 @@ pub struct PragmaReport {
     pub trusted_schema: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RagChunkBatchItem {
+    pub id: String,
+    pub material_id: String,
+    pub material_version: i64,
+    pub chunk_index: i64,
+    pub heading_path: String,
+    pub page_number: Option<i64>,
+    pub content_text: String,
+    pub embedding_blob: Option<String>,
+    pub embedding_model_id: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct TransactionToken {
     pub id: String,
@@ -374,6 +389,87 @@ impl SqliteDbManager {
         }
         Ok(results)
     }
+
+    pub fn replace_rag_chunks_batch(
+        &self,
+        material_id: &str,
+        chunks: &[RagChunkBatchItem],
+    ) -> Result<usize, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|e| format!("Falha ao iniciar transação de indexação RAG: {}", e))?;
+
+        let result: Result<usize, String> = (|| {
+            conn.execute(
+                "DELETE FROM derived_rag_chunks_fts WHERE material_id = ?1",
+                [material_id],
+            )
+            .map_err(|e| format!("Falha ao limpar índice FTS5 de RAG: {}", e))?;
+
+            conn.execute(
+                "DELETE FROM derived_rag_chunks WHERE material_id = ?1",
+                [material_id],
+            )
+            .map_err(|e| format!("Falha ao limpar chunks anteriores de RAG: {}", e))?;
+
+            let mut insert_chunk_stmt = conn
+                .prepare(
+                    "INSERT INTO derived_rag_chunks (
+                        id, material_id, material_version, chunk_index, heading_path,
+                        page_number, content_text, embedding_blob, embedding_model_id, created_at
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                )
+                .map_err(|e| format!("Falha ao preparar inserção de chunks RAG: {}", e))?;
+
+            let mut insert_fts_stmt = conn
+                .prepare(
+                    "INSERT INTO derived_rag_chunks_fts (
+                        chunk_id, material_id, heading_path, content_text
+                    ) VALUES (?1, ?2, ?3, ?4)",
+                )
+                .map_err(|e| format!("Falha ao preparar inserção FTS5 RAG: {}", e))?;
+
+            for chunk in chunks {
+                insert_chunk_stmt
+                    .execute(rusqlite::params![
+                        chunk.id,
+                        chunk.material_id,
+                        chunk.material_version,
+                        chunk.chunk_index,
+                        chunk.heading_path,
+                        chunk.page_number,
+                        chunk.content_text,
+                        chunk.embedding_blob,
+                        chunk.embedding_model_id,
+                        chunk.created_at,
+                    ])
+                    .map_err(|e| format!("Falha ao inserir chunk RAG {}: {}", chunk.id, e))?;
+
+                insert_fts_stmt
+                    .execute(rusqlite::params![
+                        chunk.id,
+                        chunk.material_id,
+                        chunk.heading_path,
+                        chunk.content_text,
+                    ])
+                    .map_err(|e| format!("Falha ao indexar FTS5 para chunk {}: {}", chunk.id, e))?;
+            }
+
+            Ok(chunks.len())
+        })();
+
+        match result {
+            Ok(count) => {
+                conn.execute_batch("COMMIT;")
+                    .map_err(|e| format!("Falha ao confirmar transação RAG: {}", e))?;
+                Ok(count)
+            }
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    }
 }
 
 fn json_to_rusqlite_value(v: &serde_json::Value) -> rusqlite::types::Value {
@@ -485,6 +581,18 @@ pub fn db_query(
     params: Option<Vec<serde_json::Value>>,
 ) -> Result<Vec<serde_json::Value>, String> {
     state.query_sql(tx_id.as_deref(), &sql, &params.unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn rag_replace_chunks_batch(
+    state: tauri::State<'_, Arc<SqliteDbManager>>,
+    material_id: String,
+    chunks: Vec<RagChunkBatchItem>,
+) -> Result<usize, String> {
+    let db = Arc::clone(&*state);
+    tauri::async_runtime::spawn_blocking(move || db.replace_rag_chunks_batch(&material_id, &chunks))
+        .await
+        .map_err(|e| format!("Falha interna ao persistir chunks RAG em segundo plano: {}", e))?
 }
 
 // ============================================================================
@@ -734,5 +842,140 @@ pub mod tests {
         assert_eq!(rows[0]["name"], "Pediatria");
         assert_eq!(rows[0]["description"], "Saúde infantil");
         assert_eq!(rows[0]["sync_revision"], "rev-1");
+    }
+
+    fn seed_study_material(manager: &SqliteDbManager, material_id: &str) {
+        let sql = "INSERT INTO study_materials (id, title, format, file_path, content_sha256, file_size_bytes, version_number, associations_json, indexing_status, lifecycle_status, sync_revision, sync_content_hash, created_at, updated_at) VALUES (?1, 'Manual RAG', 'pdf', 'manual.pdf', 'sha256-1', 1024, 1, '[]', 'pending', 'active', 'rev-1', 'hash-1', '2026-11-21T00:00:00Z', '2026-11-21T00:00:00Z');";
+        manager
+            .execute_sql(None, sql, &[serde_json::Value::String(material_id.to_string())])
+            .expect("seed study_material");
+    }
+
+    fn make_chunk(material_id: &str, idx: i64, id_override: Option<&str>) -> RagChunkBatchItem {
+        RagChunkBatchItem {
+            id: id_override
+                .map(String::from)
+                .unwrap_or_else(|| format!("{}:v1:c{}", material_id, idx)),
+            material_id: material_id.to_string(),
+            material_version: 1,
+            chunk_index: idx,
+            heading_path: format!("Seção {}", idx),
+            page_number: Some(idx + 1),
+            content_text: format!("Conteudo exclusivo termo_unico_{}", idx),
+            embedding_blob: None,
+            embedding_model_id: "all-MiniLM-L6-v2-int8".to_string(),
+            created_at: "2026-11-21T00:00:00Z".to_string(),
+        }
+    }
+
+    #[test]
+    fn replace_rag_chunks_batch_inserts_many_chunks_and_fts_atomically() {
+        let manager = SqliteDbManager::new_in_memory().expect("init db");
+        seed_study_material(&manager, "mat-1");
+
+        let chunks_250: Vec<RagChunkBatchItem> =
+            (0..250).map(|i| make_chunk("mat-1", i, None)).collect();
+
+        let inserted = manager
+            .replace_rag_chunks_batch("mat-1", &chunks_250)
+            .expect("batch insert 250 chunks");
+        assert_eq!(inserted, 250);
+
+        let count_rows = manager
+            .query_sql(
+                None,
+                "SELECT COUNT(*) AS cnt FROM derived_rag_chunks WHERE material_id = ?1;",
+                &[serde_json::Value::String("mat-1".to_string())],
+            )
+            .expect("count derived_rag_chunks");
+        assert_eq!(count_rows[0]["cnt"], 250);
+
+        let fts_rows = manager
+            .query_sql(
+                None,
+                "SELECT chunk_id FROM derived_rag_chunks_fts WHERE derived_rag_chunks_fts MATCH '\"termo_unico_249\"';",
+                &[],
+            )
+            .expect("fts5 match");
+        assert_eq!(fts_rows.len(), 1);
+        assert_eq!(fts_rows[0]["chunk_id"], "mat-1:v1:c249");
+    }
+
+    #[test]
+    fn replace_rag_chunks_batch_replaces_previous_chunks_cleanly() {
+        let manager = SqliteDbManager::new_in_memory().expect("init db");
+        seed_study_material(&manager, "mat-1");
+
+        let chunks_250: Vec<RagChunkBatchItem> =
+            (0..250).map(|i| make_chunk("mat-1", i, None)).collect();
+        manager
+            .replace_rag_chunks_batch("mat-1", &chunks_250)
+            .expect("initial batch");
+
+        let replacement = vec![
+            make_chunk("mat-1", 0, Some("mat-1:v2:c0")),
+            make_chunk("mat-1", 1, Some("mat-1:v2:c1")),
+        ];
+        let inserted = manager
+            .replace_rag_chunks_batch("mat-1", &replacement)
+            .expect("replacement batch");
+        assert_eq!(inserted, 2);
+
+        let chunk_count = manager
+            .query_sql(
+                None,
+                "SELECT COUNT(*) AS cnt FROM derived_rag_chunks WHERE material_id = ?1;",
+                &[serde_json::Value::String("mat-1".to_string())],
+            )
+            .expect("count chunks");
+        assert_eq!(chunk_count[0]["cnt"], 2);
+
+        let fts_count = manager
+            .query_sql(
+                None,
+                "SELECT COUNT(*) AS cnt FROM derived_rag_chunks_fts WHERE material_id = ?1;",
+                &[serde_json::Value::String("mat-1".to_string())],
+            )
+            .expect("count fts");
+        assert_eq!(fts_count[0]["cnt"], 2);
+    }
+
+    #[test]
+    fn replace_rag_chunks_batch_rolls_back_on_error_preserving_previous_chunks() {
+        let manager = SqliteDbManager::new_in_memory().expect("init db");
+        seed_study_material(&manager, "mat-1");
+
+        let initial = vec![make_chunk("mat-1", 0, None), make_chunk("mat-1", 1, None)];
+        manager
+            .replace_rag_chunks_batch("mat-1", &initial)
+            .expect("initial seed");
+
+        // Duplicate PRIMARY KEY in the same batch triggers SQLite error mid-transaction
+        let broken_batch = vec![
+            make_chunk("mat-1", 0, Some("dup-id")),
+            make_chunk("mat-1", 1, Some("dup-id")),
+        ];
+        let err = manager.replace_rag_chunks_batch("mat-1", &broken_batch);
+        assert!(err.is_err(), "duplicate primary key must fail batch");
+
+        let chunk_rows = manager
+            .query_sql(
+                None,
+                "SELECT id FROM derived_rag_chunks WHERE material_id = ?1 ORDER BY chunk_index;",
+                &[serde_json::Value::String("mat-1".to_string())],
+            )
+            .expect("query preserved chunks");
+        assert_eq!(chunk_rows.len(), 2);
+        assert_eq!(chunk_rows[0]["id"], "mat-1:v1:c0");
+        assert_eq!(chunk_rows[1]["id"], "mat-1:v1:c1");
+
+        let fts_rows = manager
+            .query_sql(
+                None,
+                "SELECT COUNT(*) AS cnt FROM derived_rag_chunks_fts WHERE material_id = ?1;",
+                &[serde_json::Value::String("mat-1".to_string())],
+            )
+            .expect("query preserved fts");
+        assert_eq!(fts_rows[0]["cnt"], 2);
     }
 }

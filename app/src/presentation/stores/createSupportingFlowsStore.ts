@@ -243,6 +243,7 @@ export function createSupportingFlowsStore(
 
     indexStudyMaterialFile: async (file, customTitle) => {
       set({ isIndexingMaterial: true, ragError: null, ragSuccessMessage: null });
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       try {
         const buffer = await file.arrayBuffer();
         const bytes = new Uint8Array(buffer);

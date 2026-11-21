@@ -210,13 +210,52 @@ export class SqliteStudyMaterialRepository implements IStudyMaterialRepository {
   }
 }
 
+export interface RagChunkBatchPayload {
+  id: string;
+  materialId: string;
+  materialVersion: number;
+  chunkIndex: number;
+  headingPath: string;
+  pageNumber: number | null;
+  contentText: string;
+  embeddingBlob: string | null;
+  embeddingModelId: string;
+  createdAt: string;
+}
+
+export type RagChunksBatchReplaceFn = (
+  materialId: string,
+  chunks: ReadonlyArray<RagChunkBatchPayload>,
+) => Promise<number>;
+
 export class SqliteDerivedRagIndexRepository implements IDerivedRagIndexRepository {
-  constructor(private readonly connection: ISqliteConnection) {}
+  constructor(
+    private readonly connection: ISqliteConnection,
+    private readonly batchReplaceFn?: RagChunksBatchReplaceFn,
+  ) {}
 
   public async replaceChunksForMaterial(
     materialId: string,
     chunks: ReadonlyArray<DocumentChunk>,
   ): Promise<void> {
+    if (this.batchReplaceFn) {
+      const payload: RagChunkBatchPayload[] = chunks.map((chunk) => ({
+        id: chunk.id,
+        materialId: chunk.materialId,
+        materialVersion: chunk.materialVersion,
+        chunkIndex: chunk.chunkIndex,
+        headingPath: chunk.headingPath,
+        pageNumber: chunk.pageNumber,
+        contentText: chunk.contentText,
+        embeddingBlob:
+          chunk.embeddingVector.length > 0 ? JSON.stringify(chunk.embeddingVector) : null,
+        embeddingModelId: chunk.embeddingModelId,
+        createdAt: chunk.createdAt,
+      }));
+      await this.batchReplaceFn(materialId, payload);
+      return;
+    }
+
     await this.deleteChunksForMaterial(materialId);
 
     for (const chunk of chunks) {
