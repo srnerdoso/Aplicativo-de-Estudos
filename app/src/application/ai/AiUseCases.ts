@@ -42,6 +42,15 @@ export interface GenerateDraftInput {
   questionDataJson: string;
 }
 
+export interface GenerateSimulationDraftInput {
+  conversationId: string;
+  operationId: string;
+  summary: string;
+  simulationDataJson: string;
+}
+
+export type OnApproveStagedOperationPort = (operation: StagedOperation) => Promise<void>;
+
 export interface RegisterSkillInput {
   id: string;
   slug: string;
@@ -95,6 +104,20 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
       allowedTools: ['get_performance', 'search_questions'],
     },
   },
+  {
+    id: 'skill-builtin-gerador-simulados',
+    slug: 'gerador-simulados',
+    name: 'Gerador de Simulados',
+    description:
+      'Propõe simulados personalizados em rascunho (staging) com base no histórico de desempenho e no banco de questões, exigindo aprovação explícita antes da criação.',
+    manifest: {
+      version: '1.0.0',
+      targetAgent: 'performance_analyst',
+      systemPromptTemplate:
+        'Analise o desempenho do aluno e selecione questões relevantes para propor um simulado em staging via create_draft_simulation. Nunca crie o simulado diretamente sem aprovação explícita do usuário.',
+      allowedTools: ['search_questions', 'get_performance', 'create_draft_simulation'],
+    },
+  },
 ];
 
 export class AiApplicationService {
@@ -104,6 +127,7 @@ export class AiApplicationService {
     private readonly convRepo: IConversationRepository,
     private readonly aiProvider: IAiProviderPort,
     private readonly clock: HybridLogicalClock,
+    private readonly onApproveStagedOperation?: OnApproveStagedOperationPort,
   ) {}
 
   public async startConversation(id: string, title: string): Promise<Conversation> {
@@ -220,12 +244,44 @@ export class AiApplicationService {
     });
   }
 
+  public async generateSimulationDraft(
+    input: GenerateSimulationDraftInput,
+  ): Promise<StagedOperation> {
+    return this.uow.execute(async (txId) => {
+      const conv = await this.convRepo.findById(input.conversationId, txId);
+      if (!conv) {
+        throw new InvariantViolationException(
+          'AI-01',
+          `Conversation ${input.conversationId} not found`,
+        );
+      }
+
+      conv.stageOperation({
+        operationId: input.operationId,
+        kind: 'create_draft_simulation',
+        summary: input.summary,
+        payloadJson: input.simulationDataJson,
+        createdAt: new Date().toISOString(),
+      });
+
+      await this.convRepo.save(conv, txId);
+      const staged = conv.stagedOperations.find((op) => op.operationId === input.operationId);
+      if (!staged) {
+        throw new InvariantViolationException(
+          'AI-05',
+          `Failed to retrieve staged operation ${input.operationId}`,
+        );
+      }
+      return staged;
+    });
+  }
+
   public async resolveStagedOperation(
     conversationId: string,
     operationId: string,
     decision: 'approved' | 'rejected',
   ): Promise<void> {
-    await this.uow.execute(async (txId) => {
+    const resolvedOperation = await this.uow.execute(async (txId) => {
       const conv = await this.convRepo.findById(conversationId, txId);
       if (!conv) {
         throw new InvariantViolationException(
@@ -235,7 +291,12 @@ export class AiApplicationService {
       }
       conv.resolveStagedOperation(operationId, decision);
       await this.convRepo.save(conv, txId);
+      return conv.stagedOperations.find((op) => op.operationId === operationId) ?? null;
     });
+
+    if (decision === 'approved' && resolvedOperation && this.onApproveStagedOperation) {
+      await this.onApproveStagedOperation(resolvedOperation);
+    }
   }
 
   public async listSkills(): Promise<Skill[]> {

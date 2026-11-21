@@ -4,7 +4,7 @@ import { SimulationApplicationService } from '../../application/simulation/Simul
 import { AttemptApplicationService } from '../../application/simulation/AttemptApplicationService';
 import { AnalyticsApplicationService } from '../../application/analytics/AnalyticsApplicationService';
 import { RagApplicationService } from '../../application/rag/RagUseCases';
-import { AiApplicationService } from '../../application/ai/AiUseCases';
+import { AiApplicationService, OnApproveStagedOperationPort } from '../../application/ai/AiUseCases';
 import { LifecycleApplicationService } from '../../application/lifecycle/LifecycleUseCases';
 import { SyncApplicationService } from '../../application/sync/SyncUseCases';
 
@@ -107,6 +107,42 @@ export interface StudyAppCompositionRoot {
   };
 }
 
+function createStagedOperationApprover(
+  simulationApp: SimulationApplicationService,
+): OnApproveStagedOperationPort {
+  return async (operation) => {
+    if (operation.kind !== 'create_draft_simulation') {
+      return;
+    }
+
+    const payload = JSON.parse(operation.payloadJson) as {
+      id?: string;
+      title: string;
+      description?: string;
+      mode?: 'manual' | 'criteria' | 'recovery';
+      questionIds?: string[];
+      criteria?: { nodeRefIds: string[]; difficulties?: string[]; count?: number };
+      timeLimitSeconds?: number | null;
+    };
+
+    const mode =
+      payload.mode ??
+      (Array.isArray(payload.questionIds) && payload.questionIds.length > 0
+        ? 'manual'
+        : 'criteria');
+
+    await simulationApp.createSimulation({
+      id: payload.id,
+      title: payload.title,
+      description: payload.description,
+      mode,
+      questionIds: payload.questionIds,
+      criteria: payload.criteria,
+      timeLimitSeconds: payload.timeLimitSeconds,
+    });
+  };
+}
+
 export function isTauriRuntime(): boolean {
   return (
     (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) ||
@@ -202,7 +238,14 @@ export function createStudyAppCompositionRoot(
   );
 
   const ragApp = new RagApplicationService(uow, studyMaterialRepo, derivedRagIndexRepo, clock);
-  const rawAiApp = new AiApplicationService(uow, skillRepo, conversationRepo, effectiveAiProvider, clock);
+  const rawAiApp = new AiApplicationService(
+    uow,
+    skillRepo,
+    conversationRepo,
+    effectiveAiProvider,
+    clock,
+    createStagedOperationApprover(baseSimulationApp),
+  );
 
   const aiApp = Object.assign(rawAiApp, {
     askContextualTutor: async (input: { conversationId: string; userQuestion: string; contextQuestionId?: string }) => {
@@ -350,7 +393,14 @@ export function createProductionCompositionRoot(
   const simulationApp = new SimulationApplicationService(simRepo, questionRepo, uow);
   const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, uow);
   const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, root.repositories.recoveryTracker, root.eventBus);
-  const aiApp = new AiApplicationService(uow, skillRepo, convRepo, aiProvider, root.clock);
+  const aiApp = new AiApplicationService(
+    uow,
+    skillRepo,
+    convRepo,
+    aiProvider,
+    root.clock,
+    createStagedOperationApprover(simulationApp),
+  );
   const ragApp = new RagApplicationService(uow, studyMaterialRepo, ragIndexRepo, root.clock);
 
   return {

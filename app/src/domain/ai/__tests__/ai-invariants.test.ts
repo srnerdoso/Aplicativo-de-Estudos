@@ -66,4 +66,38 @@ describe('BC-05 AI Orchestration, AntiSpoilerPolicy, StagedOperation & Skills (A
     conv.resolveStagedOperation('stg-1', 'approved');
     expect(conv.stagedOperations[0].status).toBe('approved');
   });
+
+  it('enforces AI-06: allows create_draft_simulation in the closed catalog and continues blocking unauthorized tools', () => {
+    expect(() =>
+      ToolExecutionGuard.assertAllowedTools([
+        'search_questions',
+        'get_performance',
+        'create_draft_simulation',
+      ]),
+    ).not.toThrow();
+
+    expect(() =>
+      ToolExecutionGuard.assertAllowedTools(['create_draft_simulation', 'delete_all_simulations']),
+    ).toThrow(/AI-06/);
+  });
+
+  it('enforces AI-05: supports create_draft_simulation as a StagedOperation kind pending explicit user approval', () => {
+    const conv = Conversation.create('conv-sim-1', 'Simulado Personalizado', meta());
+    conv.stageOperation({
+      operationId: 'stg-sim-1',
+      kind: 'create_draft_simulation',
+      summary: 'Simulado de revisão de Direito Constitucional',
+      payloadJson: JSON.stringify({
+        title: 'Simulado IA - Constitucional',
+        mode: 'manual',
+        questionIds: ['q-1', 'q-2'],
+      }),
+      createdAt: '2026-11-21T12:00:00.000Z',
+    });
+
+    expect(conv.stagedOperations[0].kind).toBe('create_draft_simulation');
+    expect(conv.stagedOperations[0].status).toBe('pending_review');
+    conv.resolveStagedOperation('stg-sim-1', 'approved');
+    expect(conv.stagedOperations[0].status).toBe('approved');
+  });
 });
