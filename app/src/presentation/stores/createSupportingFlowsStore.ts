@@ -247,9 +247,23 @@ export function createSupportingFlowsStore(
           };
         }
 
+        let ragContext: Array<{ materialTitle: string; headingPath: string; excerpt: string }> = [];
+        try {
+          const citations = await root.ragApp.searchHybridRag(message, 4);
+          ragContext = citations.map((c) => ({
+            materialTitle: c.materialTitle,
+            headingPath: c.headingPath,
+            excerpt: c.excerpt,
+          }));
+        } catch {
+          ragContext = [];
+        }
+
         const result = await root.aiApp.sendMessage({
           conversationId: convId,
           userMessage: message,
+          modelId: get().globalAiModel,
+          ragContext,
           attemptContext,
         });
 

@@ -65,6 +65,8 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const isSearchingRag = useStore(supportingStore, (s: SupportingFlowsState) => s.isSearchingRag);
   const chatMessages = useStore(supportingStore, (s: SupportingFlowsState) => s.chatMessages);
   const stagedOperations = useStore(supportingStore, (s: SupportingFlowsState) => s.stagedOperations);
+  const isAiProcessing = useStore(supportingStore, (s: SupportingFlowsState) => s.isAiProcessing);
+  const aiError = useStore(supportingStore, (s: SupportingFlowsState) => s.aiError);
   const spoilerProtectionActive = useStore(supportingStore, (s: SupportingFlowsState) => s.spoilerProtectionActive);
   const syncConnection = useStore(supportingStore, (s: SupportingFlowsState) => s.syncConnection);
   const syncStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.syncStatus);
@@ -691,33 +693,50 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                 )}
               </div>
 
+              {aiError && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 rounded-lg border text-xs"
+                  style={{
+                    borderColor: 'var(--status-danger)',
+                    color: 'var(--status-danger)',
+                    backgroundColor: 'var(--bg-elevated)',
+                  }}
+                >
+                  {aiError}
+                  {!hasConfiguredAiKey && ' — Configure sua chave de API Gemini em Sync & Ajustes.'}
+                </div>
+              )}
+
               <div className="flex gap-2">
                 <input
                   type="text"
                   placeholder="Tire uma dúvida conceitual..."
                   value={chatInput}
+                  disabled={isAiProcessing}
                   onChange={(e) => setChatInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && chatInput.trim()) {
-                      supportingStore.getState().sendAiMessage(chatInput.trim());
+                    if (e.key === 'Enter' && chatInput.trim() && !isAiProcessing) {
+                      supportingStore.getState().sendAiMessage(chatInput.trim()).catch(() => {});
                       setChatInput('');
                     }
                   }}
-                  className="flex-1 px-3 py-2 rounded-md border text-sm"
+                  className="flex-1 px-3 py-2 rounded-md border text-sm disabled:opacity-60"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 />
                 <button
                   type="button"
+                  disabled={isAiProcessing || !chatInput.trim()}
                   onClick={() => {
-                    if (chatInput.trim()) {
-                      supportingStore.getState().sendAiMessage(chatInput.trim());
+                    if (chatInput.trim() && !isAiProcessing) {
+                      supportingStore.getState().sendAiMessage(chatInput.trim()).catch(() => {});
                       setChatInput('');
                     }
                   }}
-                  className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                   style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
                 >
-                  Enviar
+                  {isAiProcessing ? 'Pensando...' : 'Enviar'}
                 </button>
               </div>
 

@@ -144,6 +144,31 @@ export class Skill extends AggregateRoot<string> {
     );
   }
 
+  public static reconstitute(input: {
+    id: string;
+    slug: string;
+    name: string;
+    description: string;
+    manifest: SkillManifest;
+    isBuiltin: boolean;
+    syncMetadata: SyncMetadata;
+    lifecycle: LifecycleState;
+  }): Skill {
+    return new Skill(
+      input.id,
+      input.slug,
+      input.name,
+      input.description,
+      {
+        ...input.manifest,
+        allowedTools: [...input.manifest.allowedTools],
+      },
+      input.isBuiltin,
+      input.syncMetadata,
+      input.lifecycle,
+    );
+  }
+
   public clone(): Skill {
     return new Skill(
       this.id,
@@ -209,6 +234,24 @@ export class Conversation extends AggregateRoot<string> {
       [],
       syncMetadata,
       LifecycleState.active(),
+    );
+  }
+
+  public static reconstitute(input: {
+    id: string;
+    title: string;
+    messages: ReadonlyArray<ChatMessage>;
+    stagedOperations: ReadonlyArray<StagedOperation>;
+    syncMetadata: SyncMetadata;
+    lifecycle: LifecycleState;
+  }): Conversation {
+    return new Conversation(
+      input.id,
+      input.title,
+      input.messages.map((m) => ({ ...m, toolsUsed: m.toolsUsed ? [...m.toolsUsed] : undefined })),
+      input.stagedOperations.map((s) => ({ ...s })),
+      input.syncMetadata,
+      input.lifecycle,
     );
   }
 

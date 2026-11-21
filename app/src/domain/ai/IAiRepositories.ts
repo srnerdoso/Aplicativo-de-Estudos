@@ -15,9 +15,14 @@ export interface IConversationRepository {
   delete(id: string, txId?: string | null): Promise<void>;
 }
 
+export interface AiProviderGenerateOptions {
+  systemInstruction?: string;
+  tools?: ReadonlyArray<string>;
+  modelId?: string;
+  history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
+  ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
+}
+
 export interface IAiProviderPort {
-  generateResponse(
-    prompt: string,
-    options?: { systemInstruction?: string; tools?: ReadonlyArray<string> },
-  ): Promise<string>;
+  generateResponse(prompt: string, options?: AiProviderGenerateOptions): Promise<string>;
 }
