@@ -1,8 +1,13 @@
 pub mod catalog_service;
+pub mod gemini_chat;
 pub mod gemini_client;
 pub mod model_catalog;
 
+use crate::security::SecretVault;
 use catalog_service::ModelCatalogService;
+use gemini_chat::{
+    generate_with_vault, GeminiChatClient, GenerateContentRequest, GenerateContentResponse,
+};
 use model_catalog::AiModelCatalogResponse;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +26,15 @@ pub fn ai_clear_model_catalog(
     state: tauri::State<'_, Arc<ModelCatalogService>>,
 ) -> Result<(), String> {
     state.clear_cache()
+}
+
+#[tauri::command]
+pub async fn ai_generate_content(
+    vault: tauri::State<'_, Arc<dyn SecretVault>>,
+    request: GenerateContentRequest,
+) -> Result<GenerateContentResponse, String> {
+    let client = GeminiChatClient::new()?;
+    generate_with_vault(&vault, &request, &client).await
 }
 
 pub fn spawn_periodic_catalog_refresh(
