@@ -173,8 +173,8 @@ export const RagChunksViewerModal: React.FC<RagChunksViewerModalProps> = ({
           ) : error ? (
             <p
               role="alert"
-              className="text-sm px-4 py-3 rounded-lg border text-red-600"
-              style={{ borderColor: 'currentColor' }}
+              className="text-sm px-4 py-3 rounded-lg border"
+              style={{ borderColor: 'var(--status-danger)', color: 'var(--status-danger)' }}
             >
               {error}
             </p>
