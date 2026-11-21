@@ -39,6 +39,10 @@ import { SqliteQuestionRepository } from '../repositories/SqliteQuestionReposito
 import { SqliteSimulationRepository } from '../repositories/simulation/SqliteSimulationRepository';
 import { SqliteAttemptRepository } from '../repositories/simulation/SqliteAttemptRepository';
 import { SqliteDerivedWeakPointRepository } from '../repositories/analytics/SqliteDerivedWeakPointRepository';
+import {
+  SqliteStudyMaterialRepository,
+  SqliteDerivedRagIndexRepository,
+} from '../repositories/rag/SqliteRagRepositories';
 
 export class DefaultStubAiProvider implements IAiProviderPort {
   public lastPrompt = '';
@@ -314,6 +318,8 @@ export function createProductionCompositionRoot(
   const simRepo = new SqliteSimulationRepository(sqliteConn);
   const attemptRepo = new SqliteAttemptRepository(sqliteConn);
   const wpRepo = new SqliteDerivedWeakPointRepository(sqliteConn);
+  const studyMaterialRepo = new SqliteStudyMaterialRepository(sqliteConn);
+  const ragIndexRepo = new SqliteDerivedRagIndexRepository(sqliteConn);
 
   const knowledgeApp = new KnowledgeApplicationService(discRepo, subjRepo, subtopicRepo, uow, root.clock);
   const rawQuestionApp = new QuestionApplicationService(questionRepo, uow);
@@ -328,6 +334,7 @@ export function createProductionCompositionRoot(
   const simulationApp = new SimulationApplicationService(simRepo, questionRepo, uow);
   const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, uow);
   const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, root.repositories.recoveryTracker, root.eventBus);
+  const ragApp = new RagApplicationService(uow, studyMaterialRepo, ragIndexRepo, root.clock);
 
   return {
     ...root,
@@ -350,6 +357,12 @@ export function createProductionCompositionRoot(
     }),
     attemptApp,
     analyticsApp,
+    ragApp,
+    repositories: {
+      ...root.repositories,
+      studyMaterial: studyMaterialRepo,
+      ragIndex: ragIndexRepo,
+    },
   };
 }
 
