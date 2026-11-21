@@ -68,11 +68,32 @@ export const PRIMARY_NAV_ITEMS: ReadonlyArray<PrimaryNavItem> = [
   },
 ];
 
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'studyapp:sidebar-collapsed:v1';
+
 export interface AppShellProps {
   readonly activeSection: string;
   readonly onSelectSection: (sectionId: string) => void;
   readonly activeAttempt?: Omit<ActiveAttemptBannerProps, 'className'> | null;
+  readonly defaultSidebarCollapsed?: boolean;
   readonly children?: React.ReactNode;
+}
+
+function readStoredSidebarCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredSidebarCollapsed(collapsed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(collapsed));
+  } catch {
+    // Ignore storage quota or security errors
+  }
 }
 
 function renderNavIcon(name: string): React.ReactElement {
@@ -159,11 +180,26 @@ export const AppShell: React.FC<AppShellProps> = ({
   activeSection,
   onSelectSection,
   activeAttempt,
+  defaultSidebarCollapsed,
   children,
 }) => {
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState<boolean>(() =>
+    defaultSidebarCollapsed !== undefined
+      ? defaultSidebarCollapsed
+      : readStoredSidebarCollapsed()
+  );
+
+  const handleToggleSidebar = (): void => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      writeStoredSidebarCollapsed(next);
+      return next;
+    });
+  };
+
   return (
     <div
-      className="min-h-screen flex flex-col md:flex-row"
+      className="min-h-screen md:h-screen md:overflow-hidden flex flex-col md:flex-row"
       style={{
         backgroundColor: 'var(--bg-canvas)',
         color: 'var(--text-primary)',
@@ -173,15 +209,22 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Desktop Sidebar Rail */}
       <nav
         aria-label="Navegação Principal Desktop"
-        className="hidden md:flex flex-col w-60 shrink-0 border-r"
+        className={`hidden md:flex flex-col shrink-0 border-r transition-all duration-200 ${
+          isSidebarCollapsed ? 'w-16' : 'w-60'
+        }`}
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="p-4 border-b flex items-center gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
+        <div
+          className={`p-4 border-b flex items-center ${
+            isSidebarCollapsed ? 'justify-center' : 'gap-2'
+          }`}
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
           <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-lg"
+            className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-lg shrink-0"
             style={{
               backgroundColor: 'var(--accent-primary)',
               color: 'var(--accent-primary-fg)',
@@ -189,22 +232,29 @@ export const AppShell: React.FC<AppShellProps> = ({
           >
             S
           </div>
-          <div>
-            <h1 className="font-bold text-base tracking-tight leading-none">StudyApp</h1>
-            <p className="text-xs opacity-60 mt-0.5">Local-First Suite</p>
-          </div>
+          {!isSidebarCollapsed && (
+            <div className="min-w-0">
+              <h1 className="font-bold text-base tracking-tight leading-none truncate">StudyApp</h1>
+              <p className="text-xs opacity-60 mt-0.5 truncate">Local-First Suite</p>
+            </div>
+          )}
         </div>
 
         <ul className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
           {PRIMARY_NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
+            const accessibleLabel = `${item.label} (${item.shortcut})`;
             return (
               <li key={item.id}>
                 <button
                   type="button"
                   onClick={() => onSelectSection(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                  aria-label={accessibleLabel}
+                  title={accessibleLabel}
+                  className={`w-full flex items-center ${
+                    isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'
+                  } py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                     isActive
                       ? 'bg-blue-600/10 text-blue-700 dark:text-blue-300 font-semibold'
                       : 'hover:bg-slate-500/10 text-slate-700 dark:text-slate-300'
@@ -220,20 +270,54 @@ export const AppShell: React.FC<AppShellProps> = ({
                 >
                   <div className="flex items-center gap-3">
                     {renderNavIcon(item.iconName)}
-                    <span>{item.label}</span>
+                    {!isSidebarCollapsed && <span>{item.label}</span>}
                   </div>
-                  <kbd className="text-[10px] font-mono opacity-50 px-1 py-0.5 rounded border border-current">
-                    {item.shortcut}
-                  </kbd>
+                  {!isSidebarCollapsed && (
+                    <kbd className="text-[10px] font-mono opacity-50 px-1 py-0.5 rounded border border-current">
+                      {item.shortcut}
+                    </kbd>
+                  )}
                 </button>
               </li>
             );
           })}
         </ul>
+
+        <div className="p-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+          <button
+            type="button"
+            onClick={handleToggleSidebar}
+            aria-label={isSidebarCollapsed ? 'Expandir barra lateral' : 'Minimizar barra lateral'}
+            aria-expanded={!isSidebarCollapsed}
+            title={isSidebarCollapsed ? 'Expandir barra lateral' : 'Minimizar barra lateral'}
+            className={`w-full flex items-center ${
+              isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'
+            } py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer hover:bg-slate-500/10`}
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {!isSidebarCollapsed && <span>Minimizar</span>}
+            <svg
+              aria-hidden="true"
+              className="w-4 h-4 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {isSidebarCollapsed ? (
+                <polyline points="9 18 15 12 9 6" />
+              ) : (
+                <polyline points="15 18 9 12 15 6" />
+              )}
+            </svg>
+          </button>
+        </div>
       </nav>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 md:h-full md:overflow-hidden pb-16 md:pb-0">
         {/* Active Attempt Banner (RF-127) */}
         {activeAttempt && (
           <ActiveAttemptBanner
