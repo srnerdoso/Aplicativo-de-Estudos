@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -13,7 +15,11 @@ import {
   SemanticStatusKind,
 } from '../SemanticStatusBadge';
 import { formatRemainingClock } from '../../shell/ActiveAttemptBanner';
-import { PRIMARY_NAV_ITEMS } from '../../shell/AppShell';
+import {
+  AppShell,
+  PRIMARY_NAV_ITEMS,
+  SIDEBAR_COLLAPSED_STORAGE_KEY,
+} from '../../shell/AppShell';
 
 describe('Plan 10: UI/UX Pro Max Design System & Multi-Platform Shell', () => {
   describe('1. ThemeEngine (Pure Variable Calculation & Safe Application)', () => {
@@ -186,6 +192,54 @@ describe('Plan 10: UI/UX Pro Max Design System & Multi-Platform Shell', () => {
         expect(item.shortLabel).toBeTruthy();
         expect(item.iconName).toBeTruthy();
       });
+    });
+
+    it('exports the sidebar collapsed localStorage key', () => {
+      expect(SIDEBAR_COLLAPSED_STORAGE_KEY).toBe('studyapp:sidebar-collapsed:v1');
+    });
+
+    it('fixes desktop sidebar in viewport and keeps main independently scrollable (Issue #14)', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(
+          AppShell,
+          { activeSection: 'dashboard', onSelectSection: () => {} },
+          React.createElement('div', null, 'Conteúdo')
+        )
+      );
+
+      expect(html).toContain('md:h-screen');
+      expect(html).toContain('md:overflow-hidden');
+      expect(html).toContain('md:h-full');
+      expect(html).toContain('overflow-y-auto');
+      expect(html).toContain('w-60');
+      expect(html).toContain('aria-label="Minimizar barra lateral"');
+      expect(html).toContain('aria-expanded="true"');
+      expect(html).toContain('<kbd');
+      expect(html).toContain('Alt+1');
+      expect(html).toContain('Visão Geral');
+    });
+
+    it('renders collapsed icon-only sidebar with accessible title and aria-label (Issue #14)', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(
+          AppShell,
+          {
+            activeSection: 'sync_settings',
+            onSelectSection: () => {},
+            defaultSidebarCollapsed: true,
+          },
+          React.createElement('div', null, 'Conteúdo')
+        )
+      );
+
+      expect(html).toContain('w-16');
+      expect(html).not.toContain('w-60');
+      expect(html).toContain('aria-label="Expandir barra lateral"');
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain('title="Sync &amp; Ajustes (Alt+8)"');
+      expect(html).toContain('aria-label="Sync &amp; Ajustes (Alt+8)"');
+      expect(html).not.toContain('<kbd');
+      expect(html).not.toContain('<span>Visão Geral</span>');
     });
   });
 });
