@@ -207,7 +207,10 @@ export function createSupportingFlowsStore(
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
   const initialDeviceSettings = settingsStorage.load('device-local');
-  const initialSyncConnection = syncConnectionStorage.load();
+  const loadedSyncConnection = syncConnectionStorage.load();
+  const initialSyncConnection: SyncConnectionState = loadedSyncConnection.connected
+    ? loadedSyncConnection
+    : { ...DISCONNECTED_SYNC_STATE };
   const initialAiApiTier = loadPersistedAiApiTier();
   const initialAvailableAiModels = [...getCuratedGeminiModelsForTier(initialAiApiTier)];
   const initialGlobalAiModel = loadPersistedGlobalAiModel(initialAvailableAiModels);
@@ -642,7 +645,7 @@ export function createSupportingFlowsStore(
         syncConnection: { ...DISCONNECTED_SYNC_STATE },
         syncStatus: 'idle',
         syncError: null,
-        lastSyncMessage: null,
+        lastSyncMessage: 'Provedor desconectado. Você já pode selecionar outro provedor ou pasta.',
       });
     },
 
