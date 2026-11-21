@@ -48,7 +48,7 @@ pub fn run() {
     }
 
     let secret_vault: Arc<dyn security::SecretVault> =
-        Arc::new(security::InMemorySecretVault::new());
+        Arc::new(security::OsKeyringSecretVault::default_studyapp());
 
     let vault_for_setup = secret_vault.clone();
 
