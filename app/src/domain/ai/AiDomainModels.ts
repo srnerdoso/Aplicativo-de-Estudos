@@ -17,6 +17,7 @@ export class ToolExecutionGuard {
     'get_question',
     'search_questions',
     'get_performance',
+    'create_draft_simulation',
   ] as const;
 
   public static assertAllowedTools(tools: ReadonlyArray<string>): void {
@@ -73,6 +74,7 @@ export class AntiSpoilerPolicy {
 
 export type StagedOperationKind =
   | 'create_draft_question'
+  | 'create_draft_simulation'
   | 'reorganize_knowledge_tree'
   | 'study_plan_recommendation';
 
