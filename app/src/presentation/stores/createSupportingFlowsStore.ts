@@ -19,6 +19,14 @@ import {
   BrowserLocalDeviceSettingsStorage,
   LocalDeviceSettingsStoragePort,
 } from '../../infrastructure/settings/LocalDeviceSettingsStorage';
+import {
+  BrowserSyncConnectionStorage,
+  DISCONNECTED_SYNC_STATE,
+  getSyncProviderDescriptor,
+  SyncConnectionState,
+  SyncConnectionStoragePort,
+  SyncProviderId,
+} from '../../infrastructure/sync/SyncProviderRegistry';
 
 const AI_API_TIER_STORAGE_KEY = 'studyapp.aiApiTier';
 const GLOBAL_AI_MODEL_STORAGE_KEY = 'studyapp.globalAiModel';
@@ -100,11 +108,15 @@ export interface SupportingFlowsState {
   checkImportDuplicates: (statements: ReadonlyArray<string>) => Promise<DuplicateCheckResult[]>;
 
   // --- BC-07: Sincronização & Resolução de Conflitos ---
+  syncConnection: SyncConnectionState;
   syncStatus: 'idle' | 'syncing' | 'conflict_detected' | 'error';
   pendingConflicts: SyncConflict[];
   selectedConflict: SyncConflict | null;
   isSyncing: boolean;
   syncError: string | null;
+  lastSyncMessage: string | null;
+  connectSyncProvider: (providerId: SyncProviderId, targetLabel?: string) => void;
+  disconnectSyncProvider: () => void;
   pullAndReconcile: (deviceId: string, localItems?: Map<string, SyncItemDescriptor>) => Promise<PullReconcileResult>;
   selectConflict: (conflict: SyncConflict | null) => void;
   resolveSyncConflict: (conflictId: string, resolvedPayloadJson: string) => Promise<void>;
@@ -131,11 +143,13 @@ export interface SupportingFlowsState {
 
 export function createSupportingFlowsStore(
   root: StudyAppCompositionRoot,
-  settingsStorage: LocalDeviceSettingsStoragePort = new BrowserLocalDeviceSettingsStorage()
+  settingsStorage: LocalDeviceSettingsStoragePort = new BrowserLocalDeviceSettingsStorage(),
+  syncConnectionStorage: SyncConnectionStoragePort = new BrowserSyncConnectionStorage()
 ) {
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
   const initialDeviceSettings = settingsStorage.load('device-local');
+  const initialSyncConnection = syncConnectionStorage.load();
   const initialAiApiTier = loadPersistedAiApiTier();
   const initialAvailableAiModels = [...getCuratedGeminiModelsForTier(initialAiApiTier)];
   const initialGlobalAiModel = loadPersistedGlobalAiModel(initialAvailableAiModels);
@@ -347,20 +361,85 @@ export function createSupportingFlowsStore(
     },
 
     // BC-07 State
+    syncConnection: initialSyncConnection,
     syncStatus: 'idle',
     pendingConflicts: [],
     selectedConflict: null,
     isSyncing: false,
     syncError: null,
+    lastSyncMessage: null,
+
+    connectSyncProvider: (providerId, targetLabel) => {
+      const descriptor = getSyncProviderDescriptor(providerId);
+      if (!descriptor) {
+        const message = `Provedor de sincronização desconhecido: "${providerId}".`;
+        set({ syncStatus: 'error', syncError: message });
+        throw new Error(message);
+      }
+      if (!descriptor.available) {
+        const message = `O provedor "${descriptor.label}" ainda não está disponível (em breve).`;
+        set({ syncStatus: 'error', syncError: message });
+        throw new Error(message);
+      }
+      const normalizedTarget = targetLabel?.trim() || descriptor.label;
+      const nextConnection: SyncConnectionState = {
+        providerId,
+        connected: true,
+        targetLabel: normalizedTarget,
+        lastSyncedAt: get().syncConnection.providerId === providerId ? get().syncConnection.lastSyncedAt : null,
+      };
+      syncConnectionStorage.save(nextConnection);
+      set({
+        syncConnection: nextConnection,
+        syncStatus: 'idle',
+        syncError: null,
+        lastSyncMessage: `Conectado a ${descriptor.label} (${normalizedTarget}).`,
+      });
+    },
+
+    disconnectSyncProvider: () => {
+      syncConnectionStorage.clear();
+      set({
+        syncConnection: { ...DISCONNECTED_SYNC_STATE },
+        syncStatus: 'idle',
+        syncError: null,
+        lastSyncMessage: null,
+      });
+    },
 
     pullAndReconcile: async (deviceId, localItems = new Map()) => {
+      const currentConnection = get().syncConnection;
+      if (!currentConnection.connected || !currentConnection.providerId) {
+        const message = 'Conecte um provedor de sincronização antes de sincronizar.';
+        set({ syncStatus: 'error', syncError: message });
+        throw new Error(message);
+      }
+      const descriptor = getSyncProviderDescriptor(currentConnection.providerId);
+      if (!descriptor || !descriptor.available) {
+        const message = 'O provedor de sincronização configurado não está ativo. Reconecte um provedor disponível.';
+        set({ syncStatus: 'error', syncError: message });
+        throw new Error(message);
+      }
+
       set({ isSyncing: true, syncStatus: 'syncing', syncError: null });
       try {
         const result = await root.syncApp.pullAndReconcile(deviceId, localItems);
         const conflicts = await root.repositories.sync.listPendingConflicts();
+        const syncedAt = new Date().toISOString();
+        const updatedConnection: SyncConnectionState = {
+          ...currentConnection,
+          lastSyncedAt: syncedAt,
+        };
+        syncConnectionStorage.save(updatedConnection);
+        const summary =
+          conflicts.length > 0
+            ? `Sincronização concluída com ${result.appliedCount} item(ns) aplicado(s) e ${conflicts.length} conflito(s) pendente(s).`
+            : `Sincronização concluída: ${result.appliedCount} item(ns) aplicado(s), nenhum conflito.`;
         set({
+          syncConnection: updatedConnection,
           pendingConflicts: conflicts,
           syncStatus: conflicts.length > 0 ? 'conflict_detected' : 'idle',
+          lastSyncMessage: summary,
         });
         return result;
       } catch (err: unknown) {
