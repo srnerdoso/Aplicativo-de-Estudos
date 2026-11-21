@@ -31,7 +31,6 @@ import { InMemoryCredentialVault } from '../security/InMemoryCredentialVault';
 import { TauriCredentialVault } from '../security/TauriCredentialVault';
 import { IAiModelCatalogPort } from '../../domain/ai/IAiModelCatalogPort';
 import { StaticAiModelCatalog } from '../ai/StaticAiModelCatalog';
-import { TauriAiModelCatalogAdapter } from '../ai/TauriAiModelCatalogAdapter';
 import { ISqliteConnection } from '../repositories/ISqliteConnection';
 import { SqliteDisciplineRepository } from '../repositories/SqliteDisciplineRepository';
 import { SqliteSubjectRepository } from '../repositories/SqliteSubjectRepository';
@@ -234,9 +233,7 @@ export function createStudyAppCompositionRoot(
   const credentialVault =
     overrides?.credentialVault ??
     (desktopRuntime ? new TauriCredentialVault() : new InMemoryCredentialVault());
-  const modelCatalog =
-    overrides?.modelCatalog ??
-    (desktopRuntime ? new TauriAiModelCatalogAdapter() : new StaticAiModelCatalog());
+  const modelCatalog = overrides?.modelCatalog ?? new StaticAiModelCatalog();
 
   return {
     clock,
