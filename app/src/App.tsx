@@ -17,6 +17,11 @@ import {
   createSupportingFlowsStore,
   SupportingFlowsState,
 } from './presentation/stores/createSupportingFlowsStore';
+import {
+  getSyncProviderDescriptor,
+  SYNC_PROVIDERS,
+  SyncProviderId,
+} from './infrastructure/sync/SyncProviderRegistry';
 
 // Presenters & Controllers
 import { AccessibleAnalyticsPresenter } from './presentation/features/analytics/AccessibleAnalyticsPresenter';
@@ -61,8 +66,13 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const chatMessages = useStore(supportingStore, (s: SupportingFlowsState) => s.chatMessages);
   const stagedOperations = useStore(supportingStore, (s: SupportingFlowsState) => s.stagedOperations);
   const spoilerProtectionActive = useStore(supportingStore, (s: SupportingFlowsState) => s.spoilerProtectionActive);
+  const syncConnection = useStore(supportingStore, (s: SupportingFlowsState) => s.syncConnection);
   const syncStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.syncStatus);
+  const isSyncing = useStore(supportingStore, (s: SupportingFlowsState) => s.isSyncing);
+  const syncError = useStore(supportingStore, (s: SupportingFlowsState) => s.syncError);
+  const lastSyncMessage = useStore(supportingStore, (s: SupportingFlowsState) => s.lastSyncMessage);
   const pendingConflicts = useStore(supportingStore, (s: SupportingFlowsState) => s.pendingConflicts);
+  const selectedConflict = useStore(supportingStore, (s: SupportingFlowsState) => s.selectedConflict);
   const hasConfiguredAiKey = useStore(supportingStore, (s: SupportingFlowsState) => s.hasConfiguredAiKey);
   const aiApiTier = useStore(supportingStore, (s: SupportingFlowsState) => s.aiApiTier);
   const globalAiModel = useStore(supportingStore, (s: SupportingFlowsState) => s.globalAiModel);
@@ -182,6 +192,36 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState<string | null>(null);
+  const [selectedSyncProvider, setSelectedSyncProvider] = useState<SyncProviderId>(
+    () => syncConnection.providerId ?? 'local_folder'
+  );
+  const [syncTargetInput, setSyncTargetInput] = useState<string>(
+    () => syncConnection.targetLabel ?? ''
+  );
+
+  const selectedSyncDescriptor = getSyncProviderDescriptor(selectedSyncProvider);
+
+  const handleConnectSyncProvider = (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      supportingStore.getState().connectSyncProvider(selectedSyncProvider, syncTargetInput);
+    } catch {
+      // Erro detalhado propagado via supportingStore.syncError
+    }
+  };
+
+  const handleDisconnectSyncProvider = () => {
+    supportingStore.getState().disconnectSyncProvider();
+    setSyncTargetInput('');
+  };
+
+  const handleSyncNow = async () => {
+    try {
+      await supportingStore.getState().pullAndReconcile('dev-client');
+    } catch {
+      // Erro detalhado propagado via supportingStore.syncError
+    }
+  };
 
   const handleSaveApiKey = async (e: FormEvent) => {
     e.preventDefault();
@@ -810,28 +850,185 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
               </div>
 
               <div className="p-5 rounded-xl border space-y-4" style={{ borderColor: 'var(--border-subtle)' }}>
-                <h3 className="font-semibold text-base">Sincronização Nuvem (Google Drive E2EE)</h3>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase opacity-75">Status:</span>
-                  <SemanticStatusBadge
-                    kind="correct"
-                  />
-                  <span className="text-xs font-medium">
-                    {syncStatus === 'idle' ? 'Em dia' : syncStatus === 'syncing' ? 'Sincronizando' : 'Conflito'}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-base">Sincronização Multi-Dispositivo (E2EE)</h3>
+                    <p className="text-xs opacity-75 mt-0.5">
+                      Sincronize apenas as 14 tabelas primárias com criptografia ponta a ponta, escolhendo o provedor de sua preferência.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <SemanticStatusBadge
+                      kind={
+                        !syncConnection.connected
+                          ? 'moderate_weak_point'
+                          : syncStatus === 'error'
+                            ? 'incorrect'
+                            : syncStatus === 'conflict_detected'
+                              ? 'critical_weak_point'
+                              : syncStatus === 'syncing'
+                                ? 'in_recovery'
+                                : 'correct'
+                      }
+                    />
+                    <span className="text-xs font-medium">
+                      {!syncConnection.connected
+                        ? 'Desconectado'
+                        : syncStatus === 'error'
+                          ? 'Erro na sincronização'
+                          : syncStatus === 'conflict_detected'
+                            ? 'Conflito detectado'
+                            : syncStatus === 'syncing'
+                              ? 'Sincronizando...'
+                              : 'Conectado · Em dia'}
+                    </span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => supportingStore.getState().pullAndReconcile('dev-client')}
-                  className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
-                >
-                  Sincronizar Agora
-                </button>
-                {pendingConflicts.length > 0 && (
-                  <p className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
-                    {pendingConflicts.length} conflito(s) causal(is) aguardando resolução.
+
+                <form onSubmit={handleConnectSyncProvider} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="sync-provider-select" className="block text-xs font-semibold uppercase opacity-75">
+                      Provedor de Sincronização
+                    </label>
+                    <select
+                      id="sync-provider-select"
+                      value={selectedSyncProvider}
+                      disabled={syncConnection.connected || isSyncing}
+                      onChange={(e) => setSelectedSyncProvider(e.target.value as SyncProviderId)}
+                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      {SYNC_PROVIDERS.map((provider) => (
+                        <option key={provider.id} value={provider.id}>
+                          {provider.label}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedSyncDescriptor && (
+                      <p className="text-xs opacity-75">{selectedSyncDescriptor.description}</p>
+                    )}
+                    {selectedSyncDescriptor?.availabilityNote && (
+                      <p className="text-xs opacity-70">{selectedSyncDescriptor.availabilityNote}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="sync-target-input" className="block text-xs font-semibold uppercase opacity-75">
+                      Destino / Conta
+                    </label>
+                    <input
+                      id="sync-target-input"
+                      type="text"
+                      value={syncConnection.connected ? (syncConnection.targetLabel ?? '') : syncTargetInput}
+                      disabled={syncConnection.connected || isSyncing}
+                      onChange={(e) => setSyncTargetInput(e.target.value)}
+                      placeholder={selectedSyncDescriptor?.targetPlaceholder ?? 'Informe a pasta ou conta de sincronização'}
+                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!syncConnection.connected ? (
+                      <button
+                        type="submit"
+                        disabled={!selectedSyncDescriptor?.available || isSyncing}
+                        className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
+                      >
+                        Conectar
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleDisconnectSyncProvider}
+                        disabled={isSyncing}
+                        className="px-4 py-2 rounded-md text-sm font-semibold border cursor-pointer disabled:opacity-50"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        Desconectar
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={!syncConnection.connected || isSyncing}
+                      onClick={handleSyncNow}
+                      className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
+                    >
+                      {isSyncing ? 'Sincronizando...' : 'Sincronizar Agora'}
+                    </button>
+                  </div>
+                </form>
+
+                {syncConnection.connected && syncConnection.lastSyncedAt && (
+                  <p className="text-xs opacity-75">
+                    Última sincronização: {new Date(syncConnection.lastSyncedAt).toLocaleString()}
                   </p>
+                )}
+
+                {lastSyncMessage && !syncError && (
+                  <p className="text-xs font-medium" style={{ color: 'var(--status-success)' }}>
+                    {lastSyncMessage}
+                  </p>
+                )}
+
+                {syncError && (
+                  <p className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
+                    {syncError}
+                  </p>
+                )}
+
+                {pendingConflicts.length > 0 && (
+                  <div className="p-3 rounded-md border space-y-2" style={{ borderColor: 'var(--status-danger)' }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
+                        {pendingConflicts.length} conflito(s) causal(is) aguardando resolução.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => supportingStore.getState().selectConflict(pendingConflicts[0])}
+                        className="px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer"
+                        style={{ borderColor: 'var(--status-danger)', color: 'var(--status-danger)' }}
+                      >
+                        Revisar Conflito
+                      </button>
+                    </div>
+                    {selectedConflict && (
+                      <div className="text-xs space-y-2 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <p className="font-medium">
+                          Entidade: {selectedConflict.entityType} ({selectedConflict.entityId})
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              supportingStore
+                                .getState()
+                                .resolveSyncConflict(selectedConflict.id, selectedConflict.localPayloadJson)
+                            }
+                            className="px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          >
+                            Manter Versão Local
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              supportingStore
+                                .getState()
+                                .resolveSyncConflict(selectedConflict.id, selectedConflict.remotePayloadJson)
+                            }
+                            className="px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          >
+                            Aplicar Versão Remota
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 

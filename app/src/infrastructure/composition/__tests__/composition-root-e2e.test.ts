@@ -131,6 +131,7 @@ describe('Plan 12: Supporting UI Flows & Composition Root E2E Integration', () =
       expect(dupResults[0].similarity).toBe(1.0);
 
       // --- BC-07: Sincronização & Resolução de Conflitos ---
+      store.getState().connectSyncProvider('local_folder', 'E2E Sync Folder');
       const pullResult = await store.getState().pullAndReconcile('device-01');
       expect(pullResult).toBeDefined();
       expect(store.getState().syncStatus).toBe('idle');
