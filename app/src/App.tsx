@@ -6,6 +6,7 @@ import './presentation/design-system/tokens.css';
 import { AppShell, PRIMARY_NAV_ITEMS } from './presentation/shell/AppShell';
 import { ThemeEngine, AccessibilityPreferences } from './presentation/design-system/ThemeEngine';
 import { SemanticStatusBadge } from './presentation/design-system/SemanticStatusBadge';
+import { RagChunksViewerModal } from './presentation/components/RagChunksViewerModal';
 
 // Composition Root & Stores
 import {
@@ -162,6 +163,10 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const isIndexingMaterial = useStore(supportingStore, (s: SupportingFlowsState) => s.isIndexingMaterial);
   const ragSuccessMessage = useStore(supportingStore, (s: SupportingFlowsState) => s.ragSuccessMessage);
   const ragError = useStore(supportingStore, (s: SupportingFlowsState) => s.ragError);
+  const inspectedMaterial = useStore(supportingStore, (s: SupportingFlowsState) => s.inspectedMaterial);
+  const inspectedMaterialChunks = useStore(supportingStore, (s: SupportingFlowsState) => s.inspectedMaterialChunks);
+  const isLoadingMaterialChunks = useStore(supportingStore, (s: SupportingFlowsState) => s.isLoadingMaterialChunks);
+  const inspectedChunksError = useStore(supportingStore, (s: SupportingFlowsState) => s.inspectedChunksError);
   const chatMessages = useStore(supportingStore, (s: SupportingFlowsState) => s.chatMessages);
   const stagedOperations = useStore(supportingStore, (s: SupportingFlowsState) => s.stagedOperations);
   const isAiProcessing = useStore(supportingStore, (s: SupportingFlowsState) => s.isAiProcessing);
@@ -859,12 +864,31 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                         <span className="px-2 py-0.5 rounded text-[10px] font-semibold" style={{ backgroundColor: 'var(--bg-elevated)' }}>
                           {mat.indexingStatus}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => supportingStore.getState().openMaterialChunksViewer(mat.id).catch(() => {})}
+                          className="px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer"
+                          style={{
+                            borderColor: 'var(--accent-primary)',
+                            color: 'var(--accent-primary)',
+                          }}
+                        >
+                          Ver chunks
+                        </button>
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
+
+            <RagChunksViewerModal
+              material={inspectedMaterial}
+              chunks={inspectedMaterialChunks}
+              isLoading={isLoadingMaterialChunks}
+              error={inspectedChunksError}
+              onClose={() => supportingStore.getState().closeMaterialChunksViewer()}
+            />
           </section>
         );
 
