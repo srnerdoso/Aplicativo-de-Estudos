@@ -171,6 +171,7 @@ export class SimulationApplicationService {
     questionIds?: ReadonlyArray<string>;
     criteria?: SelectionCriteriaProps | { nodeRefIds: string[]; difficulties?: string[]; count?: number };
     timeLimitSeconds?: number | null;
+    correctionTiming?: CorrectionTiming;
   }): Promise<SimulationDto> {
     if (input.mode === 'manual' || input.mode === 'recovery') {
       return this.createManualSimulation({
@@ -179,6 +180,7 @@ export class SimulationApplicationService {
         description: input.description,
         questionIds: input.questionIds || [],
         timeLimitSeconds: input.timeLimitSeconds,
+        correctionTiming: input.correctionTiming,
       });
     }
 
@@ -201,6 +203,7 @@ export class SimulationApplicationService {
       description: input.description,
       criteria: criteriaProps,
       timeLimitSeconds: input.timeLimitSeconds,
+      correctionTiming: input.correctionTiming,
       mode: 'criteria',
     });
   }

@@ -10,6 +10,7 @@ import { RagChunksViewerModal } from './presentation/components/RagChunksViewerM
 import { RagIndexingToast } from './presentation/components/RagIndexingToast';
 import { MarkdownMessage } from './presentation/components/MarkdownMessage';
 import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
+import { SimulationsPanel } from './presentation/components/SimulationsPanel';
 
 // Composition Root & Stores
 import {
@@ -154,6 +155,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const readingFontFamily = useStore(supportingStore, (s: SupportingFlowsState) => s.deviceSettings.readingFontFamily);
 
   const activeAttempt = useStore(coreStore, (s: CoreStudyState) => s.activeAttempt);
+  const activeAttempts = useStore(coreStore, (s: CoreStudyState) => s.activeAttempts);
   const currentQuestionIndex = useStore(coreStore, (s: CoreStudyState) => s.currentQuestionIndex);
   const simulations = useStore(coreStore, (s: CoreStudyState) => s.simulations);
   const disciplines = useStore(coreStore, (s: CoreStudyState) => s.disciplines);
@@ -200,6 +202,8 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   useEffect(() => {
     coreStore.getState().loadDisciplines().catch(() => {});
     coreStore.getState().loadQuestions().catch(() => {});
+    coreStore.getState().loadSimulations().catch(() => {});
+    coreStore.getState().loadActiveAttempts().catch(() => {});
     coreStore.getState().loadWeakPoints().catch(() => {});
     coreStore.getState().loadDashboardSummary().catch(() => {});
     supportingStore.getState().hydrateCredentialStatus().catch(() => {});
@@ -507,8 +511,19 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
           <section aria-labelledby="sim-heading" className="space-y-6">
             <header className="border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
               <h2 id="sim-heading" className="text-2xl font-bold tracking-tight">Simulados & Tentativas</h2>
-              <p className="text-sm opacity-75 mt-1">Execução determinística e controle via teclado (BC-02)</p>
+              <p className="text-sm opacity-75 mt-1">Criação de simulados, múltiplas tentativas simultâneas e controle via teclado (BC-02)</p>
             </header>
+
+            <SimulationsPanel
+              simulations={simulations}
+              activeAttempt={activeAttempt}
+              activeAttempts={activeAttempts}
+              disciplines={disciplines}
+              questions={questions}
+              onCreateSimulation={(input) => coreStore.getState().createSimulation(input)}
+              onStartAttempt={(simulationId) => coreStore.getState().startAttempt(simulationId)}
+              onSwitchAttempt={(attemptId) => coreStore.getState().switchActiveAttempt(attemptId)}
+            />
 
             {activeAttempt ? (
               <div className="p-6 rounded-xl border bg-surface space-y-4" style={{ borderColor: 'var(--border-subtle)' }}>

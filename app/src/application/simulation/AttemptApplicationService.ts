@@ -116,11 +116,15 @@ export class AttemptApplicationService {
 
   public async startAttempt(
     simulationId: string,
-    attemptId?: string
+    attemptId?: string,
+    options?: { readonly allowPausedCoexistence?: boolean }
   ): Promise<AttemptDto> {
     return this.uow.execute(async (txId) => {
-      // Invariant A-02: Global Single Active Attempt
-      const active = await this.attemptRepo.findActiveAttempt(txId);
+      // Invariant A-02: Only one attempt can be in_progress at a time.
+      // When allowPausedCoexistence is enabled (Issue #24), paused attempts may coexist.
+      const active = options?.allowPausedCoexistence
+        ? await this.attemptRepo.findActiveInProgressAttempt(txId)
+        : await this.attemptRepo.findActiveAttempt(txId);
       if (active) {
         throw new InvariantViolationException(
           'A-02',
@@ -209,6 +213,18 @@ export class AttemptApplicationService {
   public async listAttempts(filter?: AttemptFilter): Promise<AttemptDto[]> {
     const list = await this.attemptRepo.findByFilter(filter);
     return list.map((a) => this.mapAttemptToDto(a));
+  }
+
+  public async listActiveAttempts(): Promise<AttemptDto[]> {
+    const list = await this.attemptRepo.findByFilter({ includeTrashed: false });
+    return list
+      .filter((a) => a.status === 'in_progress' || a.status === 'paused')
+      .sort((a, b) => {
+        if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
+        if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
+        return b.startedAt.localeCompare(a.startedAt);
+      })
+      .map((a) => this.mapAttemptToDto(a));
   }
 
   public async submitAnswer(
