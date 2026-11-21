@@ -4,11 +4,12 @@ import { createStudyAppCompositionRoot } from '../../composition/CompositionRoot
 import { createSupportingFlowsStore } from '../../../presentation/stores/createSupportingFlowsStore';
 
 describe('TauriDocumentExtractor', () => {
-  it('invokes rag_extract_document_text in Tauri runtime with fileName and bytes array', async () => {
+  it('invokes rag_extract_document_text in Tauri runtime with fileName and fileBytes matching Rust IPC contract', async () => {
     const invokeMock = vi.fn().mockResolvedValue({
-      text: 'Conteúdo extraído do PDF',
       format: 'pdf',
-      char_count: 24,
+      extractedText: 'Conteúdo extraído do PDF',
+      contentSha256: 'abc123',
+      fileSizeBytes: 4,
     });
 
     const extractor = new TauriDocumentExtractor({
@@ -24,7 +25,7 @@ describe('TauriDocumentExtractor', () => {
 
     expect(invokeMock).toHaveBeenCalledWith('rag_extract_document_text', {
       fileName: 'Direito_Constitucional.pdf',
-      bytes: [0x25, 0x50, 0x44, 0x46],
+      fileBytes: [0x25, 0x50, 0x44, 0x46],
     });
     expect(result.format).toBe('pdf');
     expect(result.extractedText).toBe('Conteúdo extraído do PDF');

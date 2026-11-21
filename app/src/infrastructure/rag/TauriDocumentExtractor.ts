@@ -11,9 +11,10 @@ export interface IDocumentExtractorPort {
 }
 
 interface TauriExtractResponse {
-  text: string;
   format: StudyMaterialFormat;
-  char_count: number;
+  extractedText: string;
+  contentSha256: string;
+  fileSizeBytes: number;
 }
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -56,12 +57,12 @@ export class TauriDocumentExtractor implements IDocumentExtractorPort {
       const invoke = this.invokeFn ?? (await this.loadTauriInvoke());
       const res = await invoke<TauriExtractResponse>('rag_extract_document_text', {
         fileName: file.name,
-        bytes: Array.from(file.bytes),
+        fileBytes: Array.from(file.bytes),
       });
       return {
         format: res.format,
-        extractedText: res.text,
-        charCount: res.char_count ?? res.text.length,
+        extractedText: res.extractedText,
+        charCount: res.extractedText.length,
       };
     }
 
