@@ -133,7 +133,8 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
         'A previdência social será organizada sob a forma de regime geral',
       ]);
 
-      // BC-07: Pull and reconcile sync
+      // BC-07: Connect provider and pull/reconcile sync
+      store.getState().connectSyncProvider('local_folder', 'Test Sync Folder');
       const syncResult = await store.getState().pullAndReconcile('adv-device-remote');
 
       // Verify all contexts maintained their independent integrity
