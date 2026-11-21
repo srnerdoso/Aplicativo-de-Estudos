@@ -9,16 +9,17 @@ import { createTestingCompositionRoot } from '../../composition/CompositionRoot'
 import { createSupportingFlowsStore } from '../../../presentation/stores/createSupportingFlowsStore';
 
 describe('SyncProviderRegistry & SupportingFlowsStore multi-provider sync (#9)', () => {
-  it('lists multiple sync providers rather than assuming Google Drive exclusively', () => {
-    expect(SYNC_PROVIDERS.length).toBeGreaterThanOrEqual(3);
+  it('lists local_folder (available) and google_drive (coming soon) without webdav', () => {
+    expect(SYNC_PROVIDERS).toHaveLength(2);
     const ids = SYNC_PROVIDERS.map((p) => p.id);
-    expect(ids).toContain('local_folder');
-    expect(ids).toContain('google_drive');
-    expect(ids).toContain('webdav');
+    expect(ids).toEqual(['local_folder', 'google_drive']);
 
     const localFolder = getSyncProviderDescriptor('local_folder');
     expect(localFolder?.available).toBe(true);
     expect(localFolder?.label).toMatch(/Pasta Sincronizada Local/i);
+
+    const googleDrive = getSyncProviderDescriptor('google_drive');
+    expect(googleDrive?.available).toBe(false);
   });
 
   it('persists connection state without secrets and clears it on disconnect', () => {
@@ -75,9 +76,6 @@ describe('SyncProviderRegistry & SupportingFlowsStore multi-provider sync (#9)',
     const connectionStorage = new InMemorySyncConnectionStorage();
     const store = createSupportingFlowsStore(root, undefined, connectionStorage);
 
-    expect(() => store.getState().connectSyncProvider('webdav', 'https://cloud.example.com/dav')).toThrow(
-      /em breve|não disponível/i
-    );
     expect(() => store.getState().connectSyncProvider('google_drive', 'Conta Google')).toThrow(
       /em breve|não disponível/i
     );

@@ -1,4 +1,4 @@
-export type SyncProviderId = 'local_folder' | 'google_drive' | 'webdav';
+export type SyncProviderId = 'local_folder' | 'google_drive';
 
 export interface SyncProviderDescriptor {
   readonly id: SyncProviderId;
@@ -41,15 +41,6 @@ export const SYNC_PROVIDERS: ReadonlyArray<SyncProviderDescriptor> = [
     targetPlaceholder: 'Ex.: Conta Google (appDataFolder)',
     availabilityNote: 'Integração OAuth 2.0 PKCE em desenvolvimento — disponível em breve.',
   },
-  {
-    id: 'webdav',
-    label: 'WebDAV / S3 (Em breve)',
-    description:
-      'Sincronização compatível com Nextcloud, servidores WebDAV e buckets S3 privados.',
-    available: false,
-    targetPlaceholder: 'https://seu-servidor.exemplo/webdav/studyapp',
-    availabilityNote: 'Provedor em desenvolvimento — disponível em breve.',
-  },
 ];
 
 export function getSyncProviderDescriptor(
@@ -68,7 +59,7 @@ export interface SyncConnectionStoragePort {
 const SYNC_CONNECTION_STORAGE_KEY = 'studyapp.syncConnection';
 
 function isValidProviderId(value: unknown): value is SyncProviderId {
-  return value === 'local_folder' || value === 'google_drive' || value === 'webdav';
+  return value === 'local_folder' || value === 'google_drive';
 }
 
 function sanitizeSyncConnectionState(raw: unknown): SyncConnectionState {

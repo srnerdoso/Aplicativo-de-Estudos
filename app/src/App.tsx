@@ -1350,7 +1350,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                       }}
                     >
                       {SYNC_PROVIDERS.map((provider) => (
-                        <option key={provider.id} value={provider.id}>
+                        <option key={provider.id} value={provider.id} disabled={!provider.available}>
                           {provider.label}
                         </option>
                       ))}
