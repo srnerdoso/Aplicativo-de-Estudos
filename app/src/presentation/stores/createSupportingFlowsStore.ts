@@ -1,5 +1,10 @@
 import { createStore } from 'zustand/vanilla';
-import { RAGReference, StudyMaterial, StudyMaterialFormat } from '../../domain/rag/StudyMaterialModels';
+import {
+  DocumentChunk,
+  RAGReference,
+  StudyMaterial,
+  StudyMaterialFormat,
+} from '../../domain/rag/StudyMaterialModels';
 import {
   IDocumentExtractorPort,
   TauriDocumentExtractor,
@@ -94,6 +99,12 @@ export interface SupportingFlowsState {
   indexStudyMaterialFile: (file: File, customTitle?: string) => Promise<void>;
   searchMaterials: (query: string, topK?: number) => Promise<void>;
   clearCitations: () => void;
+  inspectedMaterial: StudyMaterial | null;
+  inspectedMaterialChunks: ReadonlyArray<DocumentChunk>;
+  isLoadingMaterialChunks: boolean;
+  inspectedChunksError: string | null;
+  openMaterialChunksViewer: (materialId: string) => Promise<void>;
+  closeMaterialChunksViewer: () => void;
 
   // --- BC-05: IA Tutor, Anti-Spoiler & Staging ---
   activeConversationId: string | null;
@@ -283,6 +294,62 @@ export function createSupportingFlowsStore(
     },
 
     clearCitations: () => set({ ragCitations: [] }),
+
+    inspectedMaterial: null,
+    inspectedMaterialChunks: [],
+    isLoadingMaterialChunks: false,
+    inspectedChunksError: null,
+
+    openMaterialChunksViewer: async (materialId) => {
+      const materialFromState = get().studyMaterials.find((m) => m.id === materialId) ?? null;
+      const material = materialFromState ?? (await root.repositories.studyMaterial.findById(materialId));
+
+      if (!material) {
+        set({
+          inspectedMaterial: null,
+          inspectedMaterialChunks: [],
+          isLoadingMaterialChunks: false,
+          inspectedChunksError: `Material "${materialId}" não encontrado.`,
+        });
+        return;
+      }
+
+      set({
+        inspectedMaterial: material,
+        inspectedMaterialChunks: [],
+        isLoadingMaterialChunks: true,
+        inspectedChunksError: null,
+      });
+
+      try {
+        const chunks = await root.ragApp.listMaterialChunks(materialId);
+        if (get().inspectedMaterial?.id !== materialId) {
+          return;
+        }
+        set({
+          inspectedMaterialChunks: chunks,
+          isLoadingMaterialChunks: false,
+          inspectedChunksError: null,
+        });
+      } catch (err: unknown) {
+        if (get().inspectedMaterial?.id !== materialId) {
+          return;
+        }
+        set({
+          inspectedMaterialChunks: [],
+          isLoadingMaterialChunks: false,
+          inspectedChunksError: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+
+    closeMaterialChunksViewer: () =>
+      set({
+        inspectedMaterial: null,
+        inspectedMaterialChunks: [],
+        isLoadingMaterialChunks: false,
+        inspectedChunksError: null,
+      }),
 
     // BC-05 State
     activeConversationId: null,
