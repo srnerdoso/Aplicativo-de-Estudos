@@ -22,6 +22,19 @@ import {
 } from '../../application/simulation/AttemptApplicationService';
 import { WeakPointRecord } from '../../domain/analytics/WeakPointModels';
 import { SubmittedAnswer } from '../../domain/simulation/QuestionResponse';
+import { CorrectionTiming, SimulationMode } from '../../domain/simulation/Simulation';
+import { SelectionCriteriaProps } from '../../domain/simulation/SelectionCriteria';
+
+export interface CreateSimulationStoreInput {
+  readonly id?: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly mode: SimulationMode;
+  readonly questionIds?: ReadonlyArray<string>;
+  readonly criteria?: SelectionCriteriaProps;
+  readonly timeLimitSeconds?: number | null;
+  readonly correctionTiming?: CorrectionTiming;
+}
 
 export interface CoreStudyStoreDependencies {
   readonly knowledgeApp: KnowledgeApplicationService;
@@ -47,8 +60,13 @@ export interface CoreStudyState {
   // Simulation & Attempt Slice (BC-02)
   simulations: SimulationDto[];
   activeAttempt: AttemptDto | null;
+  activeAttempts: AttemptDto[];
   currentQuestionIndex: number;
+  loadSimulations: () => Promise<void>;
+  loadActiveAttempts: () => Promise<void>;
+  createSimulation: (input: CreateSimulationStoreInput) => Promise<SimulationDto>;
   startAttempt: (simulationId: string, attemptId?: string) => Promise<void>;
+  switchActiveAttempt: (attemptId: string) => Promise<void>;
   submitAnswer: (questionId: string, answer: SubmittedAnswer, deltaSeconds?: number) => Promise<void>;
   togglePause: () => Promise<void>;
   toggleFlagReview: () => Promise<void>;
@@ -79,6 +97,21 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
     throw new Error('Attempt operations not provided in simulationApp or attemptApp dependencies.');
   };
 
+  const upsertActiveAttemptInList = (
+    list: AttemptDto[],
+    updated: AttemptDto
+  ): AttemptDto[] => {
+    const isStillActive = updated.status === 'in_progress' || updated.status === 'paused';
+    const filtered = list.filter((a) => a.id !== updated.id);
+    if (!isStillActive) return filtered;
+    const next = [updated, ...filtered];
+    return next.sort((a, b) => {
+      if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
+      if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
+      return b.startedAt.localeCompare(a.startedAt);
+    });
+  };
+
   return createStore<CoreStudyState>((set, get) => ({
     disciplines: [],
     selectedDisciplineId: null,
@@ -86,6 +119,7 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
     questions: [],
     simulations: [],
     activeAttempt: null,
+    activeAttempts: [],
     currentQuestionIndex: 0,
     weakPoints: [],
     dashboardSummary: null,
@@ -119,22 +153,103 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
     },
 
     // BC-02 Simulation & Attempt Actions
+    loadSimulations: async () => {
+      if (typeof deps.simulationApp?.listSimulations === 'function') {
+        const list = await deps.simulationApp.listSimulations();
+        set({ simulations: list });
+      }
+    },
+
+    loadActiveAttempts: async () => {
+      const runner = resolveAttemptApp() as any;
+      let list: AttemptDto[] = [];
+      if (typeof runner.listActiveAttempts === 'function') {
+        list = await runner.listActiveAttempts();
+      } else if (typeof runner.listAttempts === 'function') {
+        const all: AttemptDto[] = await runner.listAttempts({ includeTrashed: false });
+        list = all.filter((a) => a.status === 'in_progress' || a.status === 'paused');
+      }
+      const current = get().activeAttempt;
+      const inProgress = list.find((a) => a.status === 'in_progress') ?? null;
+      const nextActive =
+        (current && list.find((a) => a.id === current.id)) ||
+        inProgress ||
+        list[0] ||
+        null;
+      set({ activeAttempts: list, activeAttempt: nextActive });
+    },
+
+    createSimulation: async (input: CreateSimulationStoreInput) => {
+      let created: SimulationDto;
+      if (input.mode === 'manual' && typeof deps.simulationApp?.createManualSimulation === 'function') {
+        created = await deps.simulationApp.createManualSimulation({
+          id: input.id,
+          title: input.title,
+          description: input.description,
+          questionIds: input.questionIds ?? [],
+          timeLimitSeconds: input.timeLimitSeconds,
+          correctionTiming: input.correctionTiming,
+        });
+      } else if (
+        (input.mode === 'criteria' || input.mode === 'recovery') &&
+        input.criteria &&
+        typeof deps.simulationApp?.createCriteriaSimulation === 'function'
+      ) {
+        created = await deps.simulationApp.createCriteriaSimulation({
+          id: input.id,
+          title: input.title,
+          description: input.description,
+          criteria: input.criteria,
+          timeLimitSeconds: input.timeLimitSeconds,
+          correctionTiming: input.correctionTiming,
+          mode: input.mode,
+        });
+      } else if (typeof deps.simulationApp?.createSimulation === 'function') {
+        created = await deps.simulationApp.createSimulation(input);
+      } else {
+        throw new Error('simulationApp does not provide simulation creation methods.');
+      }
+
+      set((state) => ({
+        simulations: [created, ...state.simulations.filter((s) => s.id !== created.id)],
+      }));
+      return created;
+    },
+
     startAttempt: async (simulationId: string, attemptId?: string) => {
       const runner = resolveAttemptApp();
+
+      // If another attempt is currently in_progress, pause it first to support simultaneous attempts (A-02)
+      const currentActive = get().activeAttempt;
+      if (
+        currentActive &&
+        currentActive.status === 'in_progress' &&
+        typeof runner.pauseAttempt === 'function'
+      ) {
+        const paused = await runner.pauseAttempt(currentActive.id);
+        set((state) => ({
+          activeAttempts: upsertActiveAttemptInList(state.activeAttempts, paused),
+        }));
+      }
+
       let attempt: AttemptDto;
 
       try {
         if (typeof runner.startAttempt === 'function') {
-          // Attempt both calling conventions: positional and object
+          // Attempt both calling conventions: positional (with simultaneous paused coexistence) and object
           if (attemptId) {
             try {
-              attempt = await runner.startAttempt({ simulationId, attemptId });
+              attempt = await runner.startAttempt(simulationId, attemptId, {
+                allowPausedCoexistence: true,
+              });
             } catch {
-              attempt = await runner.startAttempt(simulationId, attemptId);
+              attempt = await runner.startAttempt({ simulationId, attemptId });
             }
           } else {
             try {
-              attempt = await runner.startAttempt(simulationId);
+              attempt = await runner.startAttempt(simulationId, undefined, {
+                allowPausedCoexistence: true,
+              });
             } catch {
               attempt = await runner.startAttempt({ simulationId });
             }
@@ -146,7 +261,62 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
         throw err;
       }
 
-      set({ activeAttempt: attempt, currentQuestionIndex: 0 });
+      set((state) => ({
+        activeAttempt: attempt,
+        activeAttempts: upsertActiveAttemptInList(state.activeAttempts, attempt),
+        currentQuestionIndex: 0,
+      }));
+    },
+
+    switchActiveAttempt: async (attemptId: string) => {
+      const runner = resolveAttemptApp();
+      const currentActive = get().activeAttempt;
+
+      if (currentActive && currentActive.id === attemptId) {
+        if (currentActive.status === 'paused' && typeof runner.resumeAttempt === 'function') {
+          const resumed = await runner.resumeAttempt(attemptId);
+          set((state) => ({
+            activeAttempt: resumed,
+            activeAttempts: upsertActiveAttemptInList(state.activeAttempts, resumed),
+          }));
+        }
+        return;
+      }
+
+      // Pause currently in_progress attempt before switching
+      if (
+        currentActive &&
+        currentActive.status === 'in_progress' &&
+        typeof runner.pauseAttempt === 'function'
+      ) {
+        const paused = await runner.pauseAttempt(currentActive.id);
+        set((state) => ({
+          activeAttempts: upsertActiveAttemptInList(state.activeAttempts, paused),
+        }));
+      }
+
+      let target: AttemptDto | null =
+        get().activeAttempts.find((a) => a.id === attemptId) ?? null;
+      if (typeof runner.getAttempt === 'function') {
+        const fresh = await runner.getAttempt(attemptId);
+        if (fresh) target = fresh;
+      }
+
+      if (!target) {
+        throw new Error(`Attempt ${attemptId} not found.`);
+      }
+
+      if (target.status === 'paused' && typeof runner.resumeAttempt === 'function') {
+        target = await runner.resumeAttempt(attemptId);
+      }
+
+      set((state) => ({
+        activeAttempt: target,
+        activeAttempts: target
+          ? upsertActiveAttemptInList(state.activeAttempts, target)
+          : state.activeAttempts,
+        currentQuestionIndex: 0,
+      }));
     },
 
     submitAnswer: async (questionId: string, answer: SubmittedAnswer, deltaSeconds = 30) => {
@@ -166,7 +336,10 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
         updated = await runner.submitAnswer(active.id, questionId, answer, deltaSeconds);
       }
 
-      set({ activeAttempt: updated });
+      set((state) => ({
+        activeAttempt: updated,
+        activeAttempts: upsertActiveAttemptInList(state.activeAttempts, updated),
+      }));
     },
 
     togglePause: async () => {
@@ -176,10 +349,16 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
 
       if (active.status === 'in_progress') {
         const paused = await runner.pauseAttempt(active.id);
-        set({ activeAttempt: paused });
+        set((state) => ({
+          activeAttempt: paused,
+          activeAttempts: upsertActiveAttemptInList(state.activeAttempts, paused),
+        }));
       } else if (active.status === 'paused') {
         const resumed = await runner.resumeAttempt(active.id);
-        set({ activeAttempt: resumed });
+        set((state) => ({
+          activeAttempt: resumed,
+          activeAttempts: upsertActiveAttemptInList(state.activeAttempts, resumed),
+        }));
       }
     },
 
@@ -192,7 +371,10 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
 
       if (snapshot && typeof runner.flagQuestionForReview === 'function') {
         const updated = await runner.flagQuestionForReview(active.id, snapshot.questionId);
-        set({ activeAttempt: updated });
+        set((state) => ({
+          activeAttempt: updated,
+          activeAttempts: upsertActiveAttemptInList(state.activeAttempts, updated),
+        }));
       }
     },
 
@@ -233,7 +415,11 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       }
 
       const updatedWeakPoints = await deps.analyticsApp.listWeakPoints();
-      set({ activeAttempt: null, weakPoints: updatedWeakPoints });
+      set((state) => ({
+        activeAttempt: null,
+        activeAttempts: state.activeAttempts.filter((a) => a.id !== active.id),
+        weakPoints: updatedWeakPoints,
+      }));
     },
 
     startAndFinishQuickAttempt: async (attemptId, simulationId, answers) => {
@@ -271,7 +457,11 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       }
 
       const updatedWeakPoints = await deps.analyticsApp.listWeakPoints();
-      set({ activeAttempt: null, weakPoints: updatedWeakPoints });
+      set((state) => ({
+        activeAttempt: null,
+        activeAttempts: state.activeAttempts.filter((a) => a.id !== attemptId),
+        weakPoints: updatedWeakPoints,
+      }));
     },
 
     // BC-03 Analytics Actions
