@@ -6,6 +6,7 @@ import './presentation/design-system/tokens.css';
 import { AppShell, PRIMARY_NAV_ITEMS } from './presentation/shell/AppShell';
 import { ThemeEngine, AccessibilityPreferences } from './presentation/design-system/ThemeEngine';
 import { SemanticStatusBadge } from './presentation/design-system/SemanticStatusBadge';
+import { MarkdownMessage } from './presentation/components/MarkdownMessage';
 
 // Composition Root & Stores
 import {
@@ -882,20 +883,26 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
             </header>
 
             <div className="space-y-3">
-              <div className="p-4 rounded-xl border h-72 overflow-y-auto space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="p-4 rounded-xl border h-96 overflow-y-auto space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
                 {chatMessages.length === 0 ? (
                   <p className="text-sm opacity-60 text-center pt-20">Inicie uma conversa pedagógica com o Tutor IA.</p>
                 ) : (
                   chatMessages.map((msg, i) => (
                     <div key={i} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
                       <div
-                        className="px-3.5 py-2 rounded-xl text-sm max-w-lg"
+                        className={`px-3.5 py-2 rounded-xl text-sm ${
+                          msg.role === 'user' ? 'max-w-lg whitespace-pre-wrap' : 'max-w-2xl'
+                        }`}
                         style={{
                           backgroundColor: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--bg-elevated)',
                           color: msg.role === 'user' ? 'var(--accent-primary-fg)' : 'var(--text-primary)',
                         }}
                       >
-                        {msg.content}
+                        {msg.role === 'user' ? (
+                          msg.content
+                        ) : (
+                          <MarkdownMessage content={msg.content} />
+                        )}
                       </div>
                     </div>
                   ))
