@@ -307,9 +307,13 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState<string | null>(null);
-  const [selectedSyncProvider, setSelectedSyncProvider] = useState<SyncProviderId>(
-    () => syncConnection.providerId ?? 'local_folder'
-  );
+  const [selectedSyncProvider, setSelectedSyncProvider] = useState<SyncProviderId>(() => {
+    const persisted = syncConnection.providerId;
+    if (persisted && getSyncProviderDescriptor(persisted)?.available) {
+      return persisted;
+    }
+    return 'local_folder';
+  });
   const [syncTargetInput, setSyncTargetInput] = useState<string>(
     () => syncConnection.targetLabel ?? ''
   );
@@ -342,6 +346,10 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const handleDisconnectSyncProvider = () => {
     supportingStore.getState().disconnectSyncProvider();
     setSyncTargetInput('');
+    setFolderPickerError(null);
+    if (!getSyncProviderDescriptor(selectedSyncProvider)?.available) {
+      setSelectedSyncProvider('local_folder');
+    }
   };
 
   const handleSyncNow = async () => {
