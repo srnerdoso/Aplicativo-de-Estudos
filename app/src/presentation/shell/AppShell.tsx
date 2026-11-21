@@ -350,7 +350,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               type="button"
               onClick={() => onSelectSection(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex-1 flex flex-col items-center justify-center min-h-12 min-w-12 py-1 transition-colors cursor-pointer ${
+              className={`flex-1 flex flex-col items-center justify-center min-h-[48px] min-w-[48px] py-1 transition-colors cursor-pointer ${
                 isActive ? 'font-bold' : 'opacity-70'
               }`}
               style={{

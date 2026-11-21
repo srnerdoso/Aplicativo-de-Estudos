@@ -411,7 +411,8 @@ export function createSupportingFlowsStore(
         let warning = result.warning ?? null;
         const currentGlobalModel = get().globalAiModel;
         if (result.models.length > 0 && !result.models.some((m) => m.id === currentGlobalModel)) {
-          const suggested = result.models.find((m) => m.id === 'gemini-2.5-flash')?.id ?? result.models[0].id;
+          const suggested =
+            result.models.find((m) => m.id === DEFAULT_CURATED_GEMINI_MODEL_ID)?.id ?? result.models[0].id;
           const advisory = `O modelo selecionado ("${currentGlobalModel}") não está disponível para esta chave. Mantendo seleção atual; sugestão: "${suggested}".`;
           warning = warning ? `${warning} | ${advisory}` : advisory;
         }
