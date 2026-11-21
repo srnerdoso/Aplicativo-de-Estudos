@@ -104,6 +104,7 @@ pub fn run() {
             ai::ai_clear_model_catalog,
             ai::ai_generate_content,
             rag::rag_extract_document_text,
+            db::rag_replace_chunks_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
