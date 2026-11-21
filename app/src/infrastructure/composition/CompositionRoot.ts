@@ -39,6 +39,8 @@ import { SqliteQuestionRepository } from '../repositories/SqliteQuestionReposito
 import { SqliteSimulationRepository } from '../repositories/simulation/SqliteSimulationRepository';
 import { SqliteAttemptRepository } from '../repositories/simulation/SqliteAttemptRepository';
 import { SqliteDerivedWeakPointRepository } from '../repositories/analytics/SqliteDerivedWeakPointRepository';
+import { SqliteConversationRepository, SqliteSkillRepository } from '../repositories/ai/SqliteAiRepositories';
+import { TauriGeminiAiProvider } from '../ai/TauriGeminiAiProvider';
 
 export class DefaultStubAiProvider implements IAiProviderPort {
   public lastPrompt = '';
@@ -314,6 +316,9 @@ export function createProductionCompositionRoot(
   const simRepo = new SqliteSimulationRepository(sqliteConn);
   const attemptRepo = new SqliteAttemptRepository(sqliteConn);
   const wpRepo = new SqliteDerivedWeakPointRepository(sqliteConn);
+  const convRepo = new SqliteConversationRepository(sqliteConn);
+  const skillRepo = new SqliteSkillRepository(sqliteConn);
+  const aiProvider = options?.aiProvider ?? new TauriGeminiAiProvider();
 
   const knowledgeApp = new KnowledgeApplicationService(discRepo, subjRepo, subtopicRepo, uow, root.clock);
   const rawQuestionApp = new QuestionApplicationService(questionRepo, uow);
@@ -328,6 +333,7 @@ export function createProductionCompositionRoot(
   const simulationApp = new SimulationApplicationService(simRepo, questionRepo, uow);
   const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, uow);
   const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, root.repositories.recoveryTracker, root.eventBus);
+  const aiApp = new AiApplicationService(uow, skillRepo, convRepo, aiProvider, root.clock);
 
   return {
     ...root,
@@ -350,6 +356,12 @@ export function createProductionCompositionRoot(
     }),
     attemptApp,
     analyticsApp,
+    aiApp,
+    repositories: {
+      ...root.repositories,
+      conversation: convRepo,
+      skill: skillRepo,
+    },
   };
 }
 
