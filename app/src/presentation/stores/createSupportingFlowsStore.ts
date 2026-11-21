@@ -9,11 +9,56 @@ import { CredentialVaultRef } from '../../domain/security/CredentialVaultRef';
 import { InMemoryCredentialVault } from '../../infrastructure/security/InMemoryCredentialVault';
 import { StudyAppCompositionRoot } from '../../infrastructure/composition/CompositionRoot';
 import { AiModelDescriptor, DEFAULT_STATIC_AI_MODELS } from '../../domain/ai/AiModelDescriptor';
+import {
+  AiApiTier,
+  DEFAULT_CURATED_GEMINI_MODEL_ID,
+  getCuratedGeminiModelsForTier,
+} from '../../domain/ai/curatedGeminiModels';
 import { StaticAiModelCatalog } from '../../infrastructure/ai/StaticAiModelCatalog';
 import {
   BrowserLocalDeviceSettingsStorage,
   LocalDeviceSettingsStoragePort,
 } from '../../infrastructure/settings/LocalDeviceSettingsStorage';
+
+const AI_API_TIER_STORAGE_KEY = 'studyapp.aiApiTier';
+const GLOBAL_AI_MODEL_STORAGE_KEY = 'studyapp.globalAiModel';
+
+function loadPersistedAiApiTier(): AiApiTier {
+  try {
+    const raw = globalThis.localStorage?.getItem(AI_API_TIER_STORAGE_KEY);
+    return raw === 'paid' ? 'paid' : 'free';
+  } catch {
+    return 'free';
+  }
+}
+
+function savePersistedAiApiTier(tier: AiApiTier): void {
+  try {
+    globalThis.localStorage?.setItem(AI_API_TIER_STORAGE_KEY, tier);
+  } catch {
+    // ignore storage errors in non-browser or restricted environments
+  }
+}
+
+function loadPersistedGlobalAiModel(availableModels: readonly AiModelDescriptor[]): string {
+  try {
+    const raw = globalThis.localStorage?.getItem(GLOBAL_AI_MODEL_STORAGE_KEY)?.trim();
+    if (raw && availableModels.some((m) => m.id === raw)) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_CURATED_GEMINI_MODEL_ID;
+}
+
+function savePersistedGlobalAiModel(modelId: string): void {
+  try {
+    globalThis.localStorage?.setItem(GLOBAL_AI_MODEL_STORAGE_KEY, modelId);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'stale' | 'error';
 
@@ -68,6 +113,7 @@ export interface SupportingFlowsState {
   deviceSettings: LocalDeviceSettings;
   updateAccessibilityPreferences: (prefs: Partial<AccessibilityPreferences>) => void;
   activeAiProvider: string;
+  aiApiTier: AiApiTier;
   globalAiModel: string;
   hasConfiguredAiKey: boolean;
   credentialError: string | null;
@@ -78,6 +124,7 @@ export interface SupportingFlowsState {
   refreshAiModelCatalog: (forceRefresh?: boolean) => Promise<void>;
   saveAiApiKey: (rawApiKey: string, provider?: string) => Promise<void>;
   removeAiApiKey: (provider?: string) => Promise<void>;
+  setAiApiTier: (tier: AiApiTier) => void;
   setGlobalAiModel: (modelId: string) => void;
 }
 
@@ -88,6 +135,9 @@ export function createSupportingFlowsStore(
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
   const initialDeviceSettings = settingsStorage.load('device-local');
+  const initialAiApiTier = loadPersistedAiApiTier();
+  const initialAvailableAiModels = [...getCuratedGeminiModelsForTier(initialAiApiTier)];
+  const initialGlobalAiModel = loadPersistedGlobalAiModel(initialAvailableAiModels);
 
   return createStore<SupportingFlowsState>((set, get) => ({
     // BC-04 State
@@ -343,10 +393,11 @@ export function createSupportingFlowsStore(
     // BC-08 State
     deviceSettings: initialDeviceSettings,
     activeAiProvider: 'gemini',
-    globalAiModel: 'gemini-2.5-flash',
+    aiApiTier: initialAiApiTier,
+    globalAiModel: initialGlobalAiModel,
     hasConfiguredAiKey: false,
     credentialError: null,
-    availableAiModels: [...DEFAULT_STATIC_AI_MODELS],
+    availableAiModels: initialAvailableAiModels,
     modelCatalogStatus: 'idle',
     modelCatalogFetchedAt: null,
     modelCatalogWarning: null,
@@ -394,15 +445,20 @@ export function createSupportingFlowsStore(
             : CredentialVaultRef.create(provider, `keychain://studyapp/${provider}-api-key`);
         await credentialVault.saveCredential(vaultRef, rawApiKey);
         const hasKey = await credentialVault.hasConfiguredCredential(vaultRef);
+        const curatedModels = [...getCuratedGeminiModelsForTier(get().aiApiTier)];
+        const currentModel = get().globalAiModel;
+        const safeModel = curatedModels.some((m) => m.id === currentModel)
+          ? currentModel
+          : DEFAULT_CURATED_GEMINI_MODEL_ID;
         set({
           hasConfiguredAiKey: hasKey,
           activeAiProvider: provider,
           credentialError: null,
+          availableAiModels: curatedModels,
+          globalAiModel: safeModel,
+          modelCatalogStatus: 'ready',
+          modelCatalogWarning: null,
         });
-        await get().refreshAiModelCatalog(true);
-        if (get().modelCatalogStatus === 'error') {
-          set({ credentialError: get().modelCatalogWarning });
-        }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         set({ credentialError: message });
@@ -423,7 +479,7 @@ export function createSupportingFlowsStore(
         set({
           hasConfiguredAiKey: hasKey,
           credentialError: null,
-          availableAiModels: [...DEFAULT_STATIC_AI_MODELS],
+          availableAiModels: [...getCuratedGeminiModelsForTier(get().aiApiTier)],
           modelCatalogStatus: 'idle',
           modelCatalogFetchedAt: null,
           modelCatalogWarning: null,
@@ -435,9 +491,29 @@ export function createSupportingFlowsStore(
       }
     },
 
+    setAiApiTier: (tier) => {
+      const normalizedTier: AiApiTier = tier === 'paid' ? 'paid' : 'free';
+      savePersistedAiApiTier(normalizedTier);
+      const curatedModels = [...getCuratedGeminiModelsForTier(normalizedTier)];
+      const currentModel = get().globalAiModel;
+      const nextModel = curatedModels.some((m) => m.id === currentModel)
+        ? currentModel
+        : DEFAULT_CURATED_GEMINI_MODEL_ID;
+      if (nextModel !== currentModel) {
+        savePersistedGlobalAiModel(nextModel);
+      }
+      set({
+        aiApiTier: normalizedTier,
+        availableAiModels: curatedModels,
+        globalAiModel: nextModel,
+        modelCatalogWarning: null,
+      });
+    },
+
     setGlobalAiModel: (modelId) => {
       if (!modelId || modelId.trim().length === 0) return;
       const trimmed = modelId.trim();
+      savePersistedGlobalAiModel(trimmed);
       const isAvailable = get().availableAiModels.some((m) => m.id === trimmed);
       set({
         globalAiModel: trimmed,
