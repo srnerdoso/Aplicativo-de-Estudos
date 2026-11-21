@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AiProviderGenerateOptions,
+  AiProviderResponse,
+  IAiProviderPort,
+} from '../../../domain/ai/IAiRepositories';
 import { HybridLogicalClock } from '../../../domain/shared/HybridLogicalClock';
 import {
   FakeAiProvider,
@@ -130,5 +135,203 @@ describe('AiApplicationService — Simulation Tool & Skill (Issue #25)', () => {
     expect(created?.title).toBe('Simulado IA Constitucional');
     expect(created?.questionIds).toEqual([q1.id]);
     expect(created?.timeLimitSeconds).toBe(1800);
+  });
+});
+
+describe('AiApplicationService — Agnostic Tool Calling & Question Staging (Issue #26)', () => {
+  it('orchestrates read tool + create_draft_question + create_draft_simulation via generateWithTools and stages without direct mutation (AI-05)', async () => {
+    const generateWithTools = vi
+      .fn<(prompt: string, options?: AiProviderGenerateOptions) => Promise<AiProviderResponse>>()
+      .mockResolvedValueOnce({
+        text: '',
+        toolCalls: [{ callId: 'c1', name: 'get_performance', args: {} }],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        toolCalls: [
+          {
+            callId: 'c2',
+            name: 'create_draft_question',
+            args: {
+              id: 'q-ai-26',
+              summary: 'Questão sobre controle difuso',
+              statement: 'Qual órgão pode exercer o controle difuso de constitucionalidade?',
+              kind: 'single_choice',
+              difficulty: 'medium',
+              options: [
+                { id: 'A', text: 'Qualquer juiz ou tribunal' },
+                { id: 'B', text: 'Apenas o STF' },
+              ],
+              correctOptionId: 'A',
+              explanation: 'No Brasil, o controle difuso é aberto a qualquer órgão jurisdicional.',
+            },
+          },
+          {
+            callId: 'c3',
+            name: 'create_draft_simulation',
+            args: {
+              id: 'sim-ai-26',
+              summary: 'Simulado de revisão de Constitucional',
+              title: 'Simulado IA - Controle',
+              mode: 'criteria',
+              criteria: { nodeRefIds: ['disc-1'], count: 5 },
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        toolCalls: [],
+      });
+
+    const provider: IAiProviderPort = {
+      generateResponse: async () => 'fallback',
+      generateWithTools,
+    };
+
+    const root = createTestingCompositionRoot({
+      deviceId: 'dev-issue-26-loop',
+      aiProvider: provider,
+    });
+
+    const disc = await root.knowledgeApp.createDiscipline({ name: 'Direito Constitucional' });
+    await root.aiApp.startConversation('conv-26-loop', 'Sessão Tool Calling');
+
+    const result = await root.aiApp.sendMessage({
+      conversationId: 'conv-26-loop',
+      userMessage: 'Analise meu desempenho e gere uma questão e um simulado de revisão.',
+    });
+
+    expect(generateWithTools).toHaveBeenCalledTimes(3);
+    expect(result.stagedOperations).toHaveLength(2);
+    expect(result.stagedOperations.map((op) => op.kind)).toEqual([
+      'create_draft_question',
+      'create_draft_simulation',
+    ]);
+    // Synthesized reply because final text was empty after staging
+    expect(result.assistantReply).toContain('aprovação explícita');
+
+    // Before approval, question must NOT exist in BC-01
+    expect(await root.repositories.question.findById('q-ai-26')).toBeNull();
+
+    // Approve staged question -> materializes in BC-01 with originKind: 'ai_staged' and fallback discipline
+    const questionOp = result.stagedOperations[0];
+    await root.aiApp.resolveStagedOperation('conv-26-loop', questionOp.operationId, 'approved');
+
+    const materialized = await root.repositories.question.findById('q-ai-26');
+    expect(materialized).not.toBeNull();
+    expect(materialized?.originKind).toBe('ai_staged');
+    expect(materialized?.classifications[0]?.disciplineId).toBe(disc.id);
+    expect(materialized?.status).toBe('ACTIVE');
+  });
+
+  it('materializes create_draft_question as draft (isDraft: true) when no disciplines exist', async () => {
+    const provider: IAiProviderPort = {
+      generateResponse: async () => 'fallback',
+      generateWithTools: vi
+        .fn()
+        .mockResolvedValueOnce({
+          text: '',
+          toolCalls: [
+            {
+              callId: 'c-nodisc',
+              name: 'create_draft_question',
+              args: {
+                id: 'q-ai-nodisc',
+                statement: 'Defina o princípio da legalidade.',
+                kind: 'open_ended',
+                difficulty: 'easy',
+                referenceAnswer: 'Ninguém será obrigado a fazer ou deixar de fazer algo senão em virtude de lei.',
+                expectedKeywords: ['lei', 'legalidade'],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ text: 'Rascunho criado.', toolCalls: [] }),
+    };
+
+    const root = createTestingCompositionRoot({
+      deviceId: 'dev-issue-26-nodisc',
+      aiProvider: provider,
+    });
+    await root.aiApp.startConversation('conv-26-nodisc', 'Sem disciplinas');
+
+    const res = await root.aiApp.sendMessage({
+      conversationId: 'conv-26-nodisc',
+      userMessage: 'Crie uma questão aberta.',
+    });
+    expect(res.stagedOperations).toHaveLength(1);
+
+    await root.aiApp.resolveStagedOperation(
+      'conv-26-nodisc',
+      res.stagedOperations[0].operationId,
+      'approved',
+    );
+    const created = await root.repositories.question.findById('q-ai-nodisc');
+    expect(created).not.toBeNull();
+    expect(created?.originKind).toBe('ai_staged');
+    expect(created?.status).toBe('DRAFT');
+  });
+
+  it('blocks unauthorized tool calls with AI-06 invariant violation', async () => {
+    const provider: IAiProviderPort = {
+      generateResponse: async () => 'fallback',
+      generateWithTools: vi.fn().mockResolvedValueOnce({
+        text: '',
+        toolCalls: [{ callId: 'c-bad', name: 'drop_all_tables', args: {} }],
+      }),
+    };
+
+    const root = createTestingCompositionRoot({
+      deviceId: 'dev-issue-26-ai06',
+      aiProvider: provider,
+    });
+    await root.aiApp.startConversation('conv-26-ai06', 'Bloqueio AI-06');
+
+    await expect(
+      root.aiApp.sendMessage({
+        conversationId: 'conv-26-ai06',
+        userMessage: 'Apague tudo',
+      }),
+    ).rejects.toThrow(/AI-06/);
+  });
+
+  it('removes search_questions from toolDeclarations and blocks it if called while spoilerProtectionActive is true (AI-03)', async () => {
+    const generateWithTools = vi
+      .fn<(prompt: string, options?: AiProviderGenerateOptions) => Promise<AiProviderResponse>>()
+      .mockResolvedValueOnce({
+        text: '',
+        toolCalls: [{ callId: 'c-spoiler', name: 'search_questions', args: {} }],
+      });
+
+    const provider: IAiProviderPort = {
+      generateResponse: async () => 'fallback',
+      generateWithTools,
+    };
+
+    const root = createTestingCompositionRoot({
+      deviceId: 'dev-issue-26-ai03',
+      aiProvider: provider,
+    });
+    await root.aiApp.startConversation('conv-26-ai03', 'Anti-Spoiler AI-03');
+
+    await expect(
+      root.aiApp.sendMessage({
+        conversationId: 'conv-26-ai03',
+        userMessage: 'Qual a resposta?',
+        attemptContext: {
+          hasActiveAttempt: true,
+          activeAttemptQuestionIds: ['q-active-1'],
+          requestedQuestionId: 'q-active-1',
+          statement: 'Enunciado ativo',
+          officialAnswerExplanation: 'Gabarito secreto',
+        },
+      }),
+    ).rejects.toThrow(/AI-03/);
+
+    const passedOptions = generateWithTools.mock.calls[0]?.[1];
+    const declaredNames = (passedOptions?.toolDeclarations ?? []).map((t) => t.name);
+    expect(declaredNames).not.toContain('search_questions');
+    expect(declaredNames).not.toContain('get_question');
   });
 });

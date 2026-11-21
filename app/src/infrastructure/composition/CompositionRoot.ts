@@ -4,7 +4,14 @@ import { SimulationApplicationService } from '../../application/simulation/Simul
 import { AttemptApplicationService } from '../../application/simulation/AttemptApplicationService';
 import { AnalyticsApplicationService } from '../../application/analytics/AnalyticsApplicationService';
 import { RagApplicationService } from '../../application/rag/RagUseCases';
-import { AiApplicationService, OnApproveStagedOperationPort } from '../../application/ai/AiUseCases';
+import {
+  AiApplicationService,
+  AiToolExecutorPort,
+  OnApproveStagedOperationPort,
+} from '../../application/ai/AiUseCases';
+import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
+import { QuestionType } from '../../domain/question/QuestionSnapshot';
+import { DifficultyLevelType } from '../../domain/shared/DifficultyLevel';
 import { LifecycleApplicationService } from '../../application/lifecycle/LifecycleUseCases';
 import { SyncApplicationService } from '../../application/sync/SyncUseCases';
 
@@ -109,37 +116,191 @@ export interface StudyAppCompositionRoot {
 
 function createStagedOperationApprover(
   simulationApp: SimulationApplicationService,
+  questionApp: QuestionApplicationService,
+  knowledgeApp: KnowledgeApplicationService,
 ): OnApproveStagedOperationPort {
   return async (operation) => {
-    if (operation.kind !== 'create_draft_simulation') {
+    if (operation.kind === 'create_draft_simulation') {
+      const payload = JSON.parse(operation.payloadJson) as {
+        id?: string;
+        title: string;
+        description?: string;
+        mode?: 'manual' | 'criteria' | 'recovery';
+        questionIds?: string[];
+        criteria?: { nodeRefIds: string[]; difficulties?: string[]; count?: number };
+        timeLimitSeconds?: number | null;
+      };
+
+      const mode =
+        payload.mode ??
+        (Array.isArray(payload.questionIds) && payload.questionIds.length > 0
+          ? 'manual'
+          : 'criteria');
+
+      await simulationApp.createSimulation({
+        id: payload.id,
+        title: payload.title,
+        description: payload.description,
+        mode,
+        questionIds: payload.questionIds,
+        criteria: payload.criteria,
+        timeLimitSeconds: payload.timeLimitSeconds,
+      });
       return;
     }
 
-    const payload = JSON.parse(operation.payloadJson) as {
-      id?: string;
-      title: string;
-      description?: string;
-      mode?: 'manual' | 'criteria' | 'recovery';
-      questionIds?: string[];
-      criteria?: { nodeRefIds: string[]; difficulties?: string[]; count?: number };
-      timeLimitSeconds?: number | null;
+    if (operation.kind === 'create_draft_question') {
+      const payload = JSON.parse(operation.payloadJson) as {
+        id?: string;
+        statement: string;
+        kind?: QuestionType;
+        difficulty?: DifficultyLevelType | string;
+        disciplineId?: string;
+        subjectId?: string | null;
+        subtopicId?: string | null;
+        explanation?: string;
+        options?: Array<{ id: string; text: string; explanation?: string }>;
+        correctOptionId?: string;
+        correctOptionIds?: string[];
+        trueFalseValue?: boolean;
+        referenceAnswer?: string;
+        expectedKeywords?: string[];
+        tags?: string[];
+        isDraft?: boolean;
+      };
+
+      let resolvedDisciplineId = payload.disciplineId;
+      if (!resolvedDisciplineId) {
+        const disciplines = await knowledgeApp.listDisciplines({ includeTrashed: false });
+        if (disciplines.length > 0) {
+          resolvedDisciplineId = disciplines[0].id;
+        }
+      }
+
+      const classifications = resolvedDisciplineId
+        ? [
+            {
+              disciplineId: resolvedDisciplineId,
+              subjectId: payload.subjectId ?? null,
+              subtopicId: payload.subtopicId ?? null,
+              isPrimary: true,
+            },
+          ]
+        : [];
+
+      const isDraft = payload.isDraft ?? classifications.length === 0;
+      const hasValidOptions = Array.isArray(payload.options) && payload.options.length >= 2;
+      const resolvedKind: QuestionType =
+        payload.kind ?? (hasValidOptions ? 'single_choice' : 'open_ended');
+      const resolvedExpectedKeywords =
+        resolvedKind === 'open_ended' && (!payload.expectedKeywords || payload.expectedKeywords.length === 0)
+          ? ['conceito']
+          : payload.expectedKeywords;
+      const resolvedReferenceAnswer =
+        resolvedKind === 'open_ended' && !payload.referenceAnswer
+          ? payload.explanation || payload.statement
+          : payload.referenceAnswer;
+
+      await questionApp.createQuestion({
+        id: payload.id,
+        statement: payload.statement,
+        kind: resolvedKind,
+        difficulty: payload.difficulty ?? 'medium',
+        explanation: payload.explanation,
+        options: payload.options,
+        correctOptionId: payload.correctOptionId,
+        correctOptionIds: payload.correctOptionIds,
+        trueFalseValue: payload.trueFalseValue,
+        referenceAnswer: resolvedReferenceAnswer,
+        expectedKeywords: resolvedExpectedKeywords,
+        classifications,
+        originKind: 'ai_staged',
+        tags: payload.tags,
+        isDraft,
+      });
+    }
+  };
+}
+
+function createAiToolExecutor(
+  questionRepo: IQuestionRepository,
+  analyticsApp: AnalyticsApplicationService,
+  ragApp: RagApplicationService,
+): AiToolExecutorPort {
+  return async (toolName, args, context) => {
+    if (toolName === 'search_questions') {
+      if (context.spoilerProtectionActive) {
+        return {
+          blocked: true,
+          reason: 'AI-03: anti-spoiler protection active during simulation attempt.',
+        };
+      }
+      const limit = typeof args.limit === 'number' && args.limit > 0 ? Math.min(args.limit, 20) : 10;
+      const questions = await questionRepo.findByFilter({
+        disciplineIds: Array.isArray(args.disciplineIds)
+          ? args.disciplineIds.map(String)
+          : undefined,
+        subjectIds: Array.isArray(args.subjectIds) ? args.subjectIds.map(String) : undefined,
+        difficulties: Array.isArray(args.difficulties)
+          ? (args.difficulties.map(String) as DifficultyLevelType[])
+          : undefined,
+        limit,
+      });
+      return {
+        count: questions.length,
+        questions: questions.map((q) => ({
+          id: q.id,
+          statement: q.statement,
+          kind: q.content.type,
+          difficulty: q.difficulty.level,
+          status: q.status,
+        })),
+      };
+    }
+
+    if (toolName === 'get_performance') {
+      const periodDays =
+        typeof args.periodDays === 'number' && args.periodDays > 0 ? args.periodDays : undefined;
+      const [summary, weakPoints] = await Promise.all([
+        analyticsApp.getDashboardSummary(periodDays),
+        analyticsApp.listWeakPoints(),
+      ]);
+      return {
+        globalAccuracyPercentage: summary.globalAccuracyPercentage,
+        totalQuestionsAnswered: summary.totalQuestionsAnswered,
+        weakPoints: weakPoints.slice(0, 10).map((wp) => ({
+          nodeRefId: wp.nodeRefId,
+          severityLevel: wp.severityLevel,
+          severityScore: wp.severityScore,
+          errorRate: wp.errorRate,
+          sampleSize: wp.sampleSize,
+        })),
+      };
+    }
+
+    if (toolName === 'search_documents') {
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      if (!query) {
+        return { count: 0, references: [] };
+      }
+      const topK = typeof args.topK === 'number' && args.topK > 0 ? Math.min(args.topK, 10) : 5;
+      const references = await ragApp.searchHybridRag(query, topK);
+      return {
+        count: references.length,
+        references: references.map((ref) => ({
+          materialId: ref.materialId,
+          materialTitle: ref.materialTitle,
+          headingPath: ref.headingPath,
+          excerpt: ref.excerpt,
+          rrfScore: ref.rrfScore,
+        })),
+      };
+    }
+
+    return {
+      status: 'unsupported',
+      message: `Tool '${toolName}' has no registered executor.`,
     };
-
-    const mode =
-      payload.mode ??
-      (Array.isArray(payload.questionIds) && payload.questionIds.length > 0
-        ? 'manual'
-        : 'criteria');
-
-    await simulationApp.createSimulation({
-      id: payload.id,
-      title: payload.title,
-      description: payload.description,
-      mode,
-      questionIds: payload.questionIds,
-      criteria: payload.criteria,
-      timeLimitSeconds: payload.timeLimitSeconds,
-    });
   };
 }
 
@@ -244,7 +405,8 @@ export function createStudyAppCompositionRoot(
     conversationRepo,
     effectiveAiProvider,
     clock,
-    createStagedOperationApprover(baseSimulationApp),
+    createStagedOperationApprover(baseSimulationApp, rawQuestionApp, knowledgeApp),
+    createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
 
   const aiApp = Object.assign(rawAiApp, {
@@ -393,15 +555,16 @@ export function createProductionCompositionRoot(
   const simulationApp = new SimulationApplicationService(simRepo, questionRepo, uow);
   const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, uow);
   const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, root.repositories.recoveryTracker, root.eventBus);
+  const ragApp = new RagApplicationService(uow, studyMaterialRepo, ragIndexRepo, root.clock);
   const aiApp = new AiApplicationService(
     uow,
     skillRepo,
     convRepo,
     aiProvider,
     root.clock,
-    createStagedOperationApprover(simulationApp),
+    createStagedOperationApprover(simulationApp, rawQuestionApp, knowledgeApp),
+    createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
-  const ragApp = new RagApplicationService(uow, studyMaterialRepo, ragIndexRepo, root.clock);
 
   return {
     ...root,

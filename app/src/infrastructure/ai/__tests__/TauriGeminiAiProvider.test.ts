@@ -81,4 +81,53 @@ describe('TauriGeminiAiProvider', () => {
       'Chave de API Gemini não configurada no cofre.',
     );
   });
+
+  it('forwards toolDeclarations and toolTurns in generateWithTools and returns canonical toolCalls', async () => {
+    const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue({
+      text: '',
+      modelId: 'gemini-4-hydrogen',
+      toolCalls: [
+        {
+          callId: 'call-1',
+          name: 'create_draft_question',
+          args: { statement: 'O que é controle difuso?', kind: 'open_ended', difficulty: 'medium' },
+        },
+      ],
+    });
+
+    const provider = new TauriGeminiAiProvider(invokeFn);
+    const toolDeclarations = [
+      {
+        name: 'create_draft_question',
+        description: 'Cria rascunho de questão',
+        parametersSchema: { type: 'object', properties: { statement: { type: 'string' } } },
+      },
+    ];
+    const toolTurns = [
+      {
+        calls: [{ callId: 'call-0', name: 'get_performance', args: {} }],
+        results: [{ callId: 'call-0', name: 'get_performance', result: { globalAccuracyPercentage: 72 } }],
+      },
+    ];
+
+    const res = await provider.generateWithTools('Gere uma questão', {
+      toolDeclarations,
+      toolTurns,
+    });
+
+    expect(res.text).toBe('');
+    expect(res.toolCalls).toHaveLength(1);
+    expect(res.toolCalls[0].name).toBe('create_draft_question');
+    expect(invokeFn).toHaveBeenCalledWith('ai_generate_content', {
+      request: {
+        modelId: 'gemini-4-hydrogen',
+        systemInstruction: 'Você é um assistente pedagógico especializado.',
+        userPrompt: 'Gere uma questão',
+        history: [],
+        ragContext: [],
+        toolDeclarations,
+        toolTurns,
+      },
+    });
+  });
 });
