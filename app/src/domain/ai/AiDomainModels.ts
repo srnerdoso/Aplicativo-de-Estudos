@@ -105,6 +105,7 @@ export class Skill extends AggregateRoot<string> {
     public readonly isBuiltin: boolean,
     private _syncMetadata: SyncMetadata,
     private _lifecycle: LifecycleState,
+    private _enabled: boolean,
   ) {
     super(id);
   }
@@ -117,6 +118,7 @@ export class Skill extends AggregateRoot<string> {
     manifest: SkillManifest;
     isBuiltin: boolean;
     syncMetadata: SyncMetadata;
+    enabled?: boolean;
   }): Skill {
     const trimmedSlug = input.slug.trim();
     if (!trimmedSlug) {
@@ -141,6 +143,7 @@ export class Skill extends AggregateRoot<string> {
       input.isBuiltin,
       input.syncMetadata,
       LifecycleState.active(),
+      input.enabled ?? true,
     );
   }
 
@@ -153,6 +156,7 @@ export class Skill extends AggregateRoot<string> {
     isBuiltin: boolean;
     syncMetadata: SyncMetadata;
     lifecycle: LifecycleState;
+    enabled?: boolean;
   }): Skill {
     return new Skill(
       input.id,
@@ -166,6 +170,7 @@ export class Skill extends AggregateRoot<string> {
       input.isBuiltin,
       input.syncMetadata,
       input.lifecycle,
+      input.enabled ?? true,
     );
   }
 
@@ -182,9 +187,17 @@ export class Skill extends AggregateRoot<string> {
       this.isBuiltin,
       this._syncMetadata,
       this._lifecycle,
+      this._enabled,
     );
   }
 
+  public setEnabled(enabled: boolean): void {
+    this._enabled = enabled;
+  }
+
+  get enabled(): boolean {
+    return this._enabled;
+  }
   get name(): string {
     return this._name;
   }

@@ -182,7 +182,7 @@ export class SqliteSkillRepository implements ISkillRepository {
         skill.name,
         skill.description,
         JSON.stringify(skill.manifest),
-        1,
+        skill.enabled ? 1 : 0,
         skill.isBuiltin ? 1 : 0,
         lifecycleStatus,
         skill.lifecycle.deletedAt,
@@ -252,6 +252,7 @@ export class SqliteSkillRepository implements ISkillRepository {
       isBuiltin: Boolean(row.is_builtin),
       syncMetadata,
       lifecycle,
+      enabled: Boolean(row.enabled),
     });
   }
 }
