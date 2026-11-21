@@ -84,14 +84,26 @@ function savePersistedGlobalAiModel(modelId: string): void {
 
 export type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'stale' | 'error';
 
+export type RagIndexingStage = 'idle' | 'extracting' | 'chunking' | 'saving' | 'done' | 'error';
+
+export interface RagIndexingProgress {
+  active: boolean;
+  stage: RagIndexingStage;
+  percent: number;
+  materialTitle: string;
+  message: string;
+}
+
 export interface SupportingFlowsState {
   // --- BC-04: RAG Local & Citações ---
   studyMaterials: StudyMaterial[];
   ragCitations: RAGReference[];
   isSearchingRag: boolean;
   isIndexingMaterial: boolean;
+  ragIndexingProgress: RagIndexingProgress | null;
   ragSuccessMessage: string | null;
   ragError: string | null;
+  dismissRagIndexingToast: () => void;
   loadStudyMaterials: () => Promise<void>;
   indexStudyMaterial: (input: {
     id: string;
@@ -221,8 +233,11 @@ export function createSupportingFlowsStore(
     ragCitations: [],
     isSearchingRag: false,
     isIndexingMaterial: false,
+    ragIndexingProgress: null,
     ragSuccessMessage: null,
     ragError: null,
+
+    dismissRagIndexingToast: () => set({ ragIndexingProgress: null }),
 
     loadStudyMaterials: async () => {
       try {
@@ -234,9 +249,21 @@ export function createSupportingFlowsStore(
     },
 
     indexStudyMaterial: async (input) => {
-      set({ isIndexingMaterial: true, ragError: null, ragSuccessMessage: null });
+      const trimmedTitle = input.title.trim();
+      const displayTitle = trimmedTitle || 'Material';
+      set({
+        isIndexingMaterial: true,
+        ragError: null,
+        ragSuccessMessage: null,
+        ragIndexingProgress: {
+          active: true,
+          stage: 'chunking',
+          percent: 55,
+          materialTitle: displayTitle,
+          message: 'Segmentando conteúdo em chunks...',
+        },
+      });
       try {
-        const trimmedTitle = input.title.trim();
         const trimmedText = input.extractedText.trim();
         if (!trimmedTitle) {
           throw new Error('Informe um título para o material antes de indexar.');
@@ -257,16 +284,44 @@ export function createSupportingFlowsStore(
           extractedText: trimmedText,
         });
 
+        set({
+          ragIndexingProgress: {
+            active: true,
+            stage: 'saving',
+            percent: 85,
+            materialTitle: saved.title,
+            message: 'Salvando índice e atualizando biblioteca...',
+          },
+        });
+
         const list = await root.repositories.studyMaterial.listAll(false);
         const wasDuplicate = saved.id !== input.id;
+        const doneMessage = wasDuplicate
+          ? `Material já estava indexado como "${saved.title}".`
+          : `Material "${saved.title}" indexado com sucesso.`;
         set({
           studyMaterials: list,
-          ragSuccessMessage: wasDuplicate
-            ? `Material já estava indexado como "${saved.title}".`
-            : `Material "${saved.title}" indexado com sucesso.`,
+          ragSuccessMessage: doneMessage,
+          ragIndexingProgress: {
+            active: false,
+            stage: 'done',
+            percent: 100,
+            materialTitle: saved.title,
+            message: doneMessage,
+          },
         });
       } catch (err: unknown) {
-        set({ ragError: err instanceof Error ? err.message : String(err) });
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        set({
+          ragError: errorMsg,
+          ragIndexingProgress: {
+            active: false,
+            stage: 'error',
+            percent: 0,
+            materialTitle: displayTitle,
+            message: errorMsg,
+          },
+        });
         throw err;
       } finally {
         set({ isIndexingMaterial: false });
@@ -274,7 +329,19 @@ export function createSupportingFlowsStore(
     },
 
     indexStudyMaterialFile: async (file, customTitle) => {
-      set({ isIndexingMaterial: true, ragError: null, ragSuccessMessage: null });
+      const title = (customTitle?.trim() || stripFileExtension(file.name)).trim() || file.name;
+      set({
+        isIndexingMaterial: true,
+        ragError: null,
+        ragSuccessMessage: null,
+        ragIndexingProgress: {
+          active: true,
+          stage: 'extracting',
+          percent: 25,
+          materialTitle: title,
+          message: 'Extraindo texto do arquivo...',
+        },
+      });
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       try {
         const buffer = await file.arrayBuffer();
@@ -284,7 +351,6 @@ export function createSupportingFlowsStore(
           bytes,
         });
 
-        const title = (customTitle?.trim() || stripFileExtension(file.name)).trim();
         await get().indexStudyMaterial({
           id: `mat-${Date.now()}`,
           title,
@@ -294,7 +360,17 @@ export function createSupportingFlowsStore(
           extractedText: extracted.extractedText,
         });
       } catch (err: unknown) {
-        set({ ragError: err instanceof Error ? err.message : String(err) });
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        set({
+          ragError: errorMsg,
+          ragIndexingProgress: {
+            active: false,
+            stage: 'error',
+            percent: 0,
+            materialTitle: title,
+            message: errorMsg,
+          },
+        });
         throw err;
       } finally {
         set({ isIndexingMaterial: false });

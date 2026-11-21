@@ -7,6 +7,7 @@ import { AppShell, PRIMARY_NAV_ITEMS } from './presentation/shell/AppShell';
 import { ThemeEngine, AccessibilityPreferences } from './presentation/design-system/ThemeEngine';
 import { SemanticStatusBadge } from './presentation/design-system/SemanticStatusBadge';
 import { RagChunksViewerModal } from './presentation/components/RagChunksViewerModal';
+import { RagIndexingToast } from './presentation/components/RagIndexingToast';
 import { MarkdownMessage } from './presentation/components/MarkdownMessage';
 import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
 
@@ -164,6 +165,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const ragCitations = useStore(supportingStore, (s: SupportingFlowsState) => s.ragCitations);
   const isSearchingRag = useStore(supportingStore, (s: SupportingFlowsState) => s.isSearchingRag);
   const isIndexingMaterial = useStore(supportingStore, (s: SupportingFlowsState) => s.isIndexingMaterial);
+  const ragIndexingProgress = useStore(supportingStore, (s: SupportingFlowsState) => s.ragIndexingProgress);
   const ragSuccessMessage = useStore(supportingStore, (s: SupportingFlowsState) => s.ragSuccessMessage);
   const ragError = useStore(supportingStore, (s: SupportingFlowsState) => s.ragError);
   const inspectedMaterial = useStore(supportingStore, (s: SupportingFlowsState) => s.inspectedMaterial);
@@ -773,6 +775,37 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   className="w-full px-3 py-2 rounded-md border text-sm"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 />
+
+                {ragIndexingProgress?.active && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="p-3 rounded-md border space-y-1.5"
+                    style={{ borderColor: 'var(--accent-primary)' }}
+                  >
+                    <div className="flex items-center justify-between text-xs font-medium">
+                      <span className="truncate">{ragIndexingProgress.message}</span>
+                      <span className="font-mono font-semibold ml-2">{ragIndexingProgress.percent}%</span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-valuenow={ragIndexingProgress.percent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`Progresso da indexação de ${ragIndexingProgress.materialTitle}`}
+                      className="w-full h-2 rounded-full overflow-hidden"
+                      style={{ backgroundColor: 'var(--border-subtle)' }}
+                    >
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${ragIndexingProgress.percent}%`,
+                          backgroundColor: 'var(--accent-primary)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {ragSuccessMessage && (
                   <p role="status" className="text-xs px-3 py-2 rounded-md border" style={{ borderColor: 'var(--accent-primary)' }}>
@@ -1539,6 +1572,13 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
       activeAttempt={activeAttemptBannerData}
     >
       {renderContent()}
+      {activeSection !== 'materials_rag' && ragIndexingProgress !== null && (
+        <RagIndexingToast
+          progress={ragIndexingProgress}
+          onDismiss={() => supportingStore.getState().dismissRagIndexingToast()}
+          onOpenMaterials={() => setActiveSection('materials_rag')}
+        />
+      )}
     </AppShell>
   );
 }
