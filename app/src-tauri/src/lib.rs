@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod db;
+pub mod rag;
 pub mod security;
 
 use db::SqliteDbManager;
@@ -101,6 +102,7 @@ pub fn run() {
             security::vault_delete_secret,
             ai::ai_get_model_catalog,
             ai::ai_clear_model_catalog,
+            rag::rag_extract_document_text,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
