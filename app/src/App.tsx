@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, FormEvent } from 'react';
 import { useStore } from 'zustand';
-import { listen } from '@tauri-apps/api/event';
 
 // Design System & Shell
 import './presentation/design-system/tokens.css';
@@ -65,12 +64,10 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const syncStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.syncStatus);
   const pendingConflicts = useStore(supportingStore, (s: SupportingFlowsState) => s.pendingConflicts);
   const hasConfiguredAiKey = useStore(supportingStore, (s: SupportingFlowsState) => s.hasConfiguredAiKey);
+  const aiApiTier = useStore(supportingStore, (s: SupportingFlowsState) => s.aiApiTier);
   const globalAiModel = useStore(supportingStore, (s: SupportingFlowsState) => s.globalAiModel);
   const credentialError = useStore(supportingStore, (s: SupportingFlowsState) => s.credentialError);
   const availableAiModels = useStore(supportingStore, (s: SupportingFlowsState) => s.availableAiModels);
-  const modelCatalogStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.modelCatalogStatus);
-  const modelCatalogFetchedAt = useStore(supportingStore, (s: SupportingFlowsState) => s.modelCatalogFetchedAt);
-  const modelCatalogWarning = useStore(supportingStore, (s: SupportingFlowsState) => s.modelCatalogWarning);
 
   // 4. Initial Data Hydration
   useEffect(() => {
@@ -106,32 +103,6 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
   }, []);
-
-  // 6b. Tauri Periodic Catalog Event Listener (RF-54..RF-57)
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
-    let active = true;
-    let unlistenFn: (() => void) | undefined;
-
-    listen('ai-model-catalog-updated', () => {
-      supportingStore.getState().refreshAiModelCatalog(false).catch(() => {});
-    })
-      .then((unlisten) => {
-        if (!active) {
-          unlisten();
-        } else {
-          unlistenFn = unlisten;
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      if (unlistenFn) {
-        unlistenFn();
-      }
-    };
-  }, [supportingStore]);
 
   // 7. ActiveAttemptBanner Persistent Data (RF-127)
   const activeAttemptBannerData = useMemo(() => {
@@ -884,17 +855,35 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                 </div>
 
                 <form onSubmit={handleSaveApiKey} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="global-ai-model-select" className="block text-xs font-semibold uppercase opacity-75">
-                      Modelo Global de IA (RF-57)
-                    </label>
-                    <div className="flex gap-2">
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label htmlFor="ai-api-tier-select" className="block text-xs font-semibold uppercase opacity-75">
+                        Plano da Chave API
+                      </label>
+                      <select
+                        id="ai-api-tier-select"
+                        value={aiApiTier}
+                        onChange={(e) =>
+                          supportingStore.getState().setAiApiTier(e.target.value === 'paid' ? 'paid' : 'free')
+                        }
+                        className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <option value="free">Gratuito (Modelos Free)</option>
+                        <option value="paid">Pago (Modelos Free + Paid)</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="global-ai-model-select" className="block text-xs font-semibold uppercase opacity-75">
+                        Modelo Global de IA (RF-57)
+                      </label>
                       <select
                         id="global-ai-model-select"
                         value={globalAiModel}
-                        disabled={!hasConfiguredAiKey || modelCatalogStatus === 'loading'}
+                        disabled={!hasConfiguredAiKey}
                         onChange={(e) => supportingStore.getState().setGlobalAiModel(e.target.value)}
-                        className="flex-1 px-3 py-2 rounded-md border text-sm bg-transparent"
+                        className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
                         style={{ borderColor: 'var(--border-subtle)' }}
                       >
                         {availableAiModels.map((model) => (
@@ -902,41 +891,12 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                             {model.displayName !== model.id ? `${model.displayName} (${model.id})` : model.id}
                           </option>
                         ))}
-                        {!availableAiModels.some((model) => model.id === globalAiModel) && (
-                          <option key={globalAiModel} value={globalAiModel}>
-                            {globalAiModel} (indisponível para esta chave)
-                          </option>
-                        )}
                       </select>
-                      <button
-                        type="button"
-                        disabled={!hasConfiguredAiKey || modelCatalogStatus === 'loading'}
-                        onClick={() => supportingStore.getState().refreshAiModelCatalog(true)}
-                        className="px-3 py-2 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
-                        style={{ borderColor: 'var(--border-subtle)' }}
-                      >
-                        {modelCatalogStatus === 'loading' ? 'Atualizando...' : 'Atualizar lista'}
-                      </button>
-                    </div>
 
-                    {!hasConfiguredAiKey && (
-                      <p className="text-xs opacity-75">Configure a chave para listar os modelos disponíveis.</p>
-                    )}
-                    {hasConfiguredAiKey && modelCatalogFetchedAt !== null && (
-                      <p className="text-xs opacity-75">
-                        Atualizado em {new Date(modelCatalogFetchedAt * 1000).toLocaleString('pt-BR')}
-                      </p>
-                    )}
-                    {modelCatalogStatus === 'stale' && (
-                      <p className="text-xs font-medium" style={{ color: 'var(--status-warning)' }}>
-                        Lista possivelmente desatualizada (modo cache/offline).
-                      </p>
-                    )}
-                    {modelCatalogWarning && (modelCatalogStatus !== 'error' || modelCatalogWarning !== credentialError) && (
-                      <p role="status" className="text-xs font-medium" style={{ color: 'var(--status-warning)' }}>
-                        {modelCatalogWarning}
-                      </p>
-                    )}
+                      {!hasConfiguredAiKey && (
+                        <p className="text-xs opacity-75">Configure a chave para selecionar o modelo de IA.</p>
+                      )}
+                    </div>
                   </div>
 
                   <div className="space-y-1.5">

@@ -1,3 +1,5 @@
+import { CURATED_GEMINI_MODELS } from './curatedGeminiModels';
+
 export interface AiModelDescriptor {
   readonly id: string;
   readonly displayName: string;
@@ -17,25 +19,6 @@ export function createAiModelDescriptor(input: AiModelDescriptor): AiModelDescri
 }
 
 export const DEFAULT_STATIC_AI_MODELS: ReadonlyArray<AiModelDescriptor> = Object.freeze([
-  createAiModelDescriptor({
-    id: 'gemini-2.5-flash',
-    displayName: 'Gemini 2.5 Flash (Padrão Rápido)',
-    description: 'Modelo padrão rápido para uso geral.',
-    inputTokenLimit: 1_048_576,
-    outputTokenLimit: 65_536,
-  }),
-  createAiModelDescriptor({
-    id: 'gemini-2.5-pro',
-    displayName: 'Gemini 2.5 Pro (Raciocínio Profundo)',
-    description: 'Modelo avançado para raciocínio complexo.',
-    inputTokenLimit: 1_048_576,
-    outputTokenLimit: 65_536,
-  }),
-  createAiModelDescriptor({
-    id: 'gemini-2.0-flash',
-    displayName: 'Gemini 2.0 Flash (Legado)',
-    description: 'Modelo legado compatível.',
-    inputTokenLimit: 1_048_576,
-    outputTokenLimit: 8_192,
-  }),
+  ...CURATED_GEMINI_MODELS.free,
+  ...CURATED_GEMINI_MODELS.paid,
 ]);

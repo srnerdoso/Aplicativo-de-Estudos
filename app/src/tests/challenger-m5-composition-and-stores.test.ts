@@ -674,7 +674,7 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       const supportingStore = createSupportingFlowsStore(root);
 
       expect(supportingStore.getState().hasConfiguredAiKey).toBe(false);
-      expect(supportingStore.getState().globalAiModel).toBe('gemini-2.5-flash');
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-4-hydrogen');
       expect(supportingStore.getState().credentialError).toBeNull();
 
       // Rejects invalid/short API key and surfaces domain validation error
@@ -708,41 +708,21 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       const root = createTestingCompositionRoot({ deviceId: 'adv-m5-catalog', modelCatalog: fakeCatalog });
       const supportingStore = createSupportingFlowsStore(root);
 
-      expect(supportingStore.getState().availableAiModels).toEqual(DEFAULT_STATIC_AI_MODELS);
+      expect(supportingStore.getState().availableAiModels.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ]);
       expect(supportingStore.getState().modelCatalogStatus).toBe('idle');
       expect(supportingStore.getState().modelCatalogFetchedAt).toBeNull();
       expect(supportingStore.getState().modelCatalogWarning).toBeNull();
 
-      // 1. saveAiApiKey triggers getCatalog(true) and updates state to ready
-      vi.mocked(fakeCatalog.getCatalog).mockResolvedValueOnce({
-        provider: 'gemini',
-        models: [
-          {
-            id: 'gemini-2.5-flash',
-            displayName: 'Gemini 2.5 Flash',
-            description: 'Fast model',
-            inputTokenLimit: 1048576,
-            outputTokenLimit: 65536,
-          },
-          {
-            id: 'gemini-2.5-pro',
-            displayName: 'Gemini 2.5 Pro',
-            description: 'Deep reasoning model',
-            inputTokenLimit: 1048576,
-            outputTokenLimit: 65536,
-          },
-        ],
-        fetchedAtEpochSecs: 1731500000,
-        stale: false,
-        warning: null,
-      });
-
+      // 1. saveAiApiKey saves key and keeps curated models ready without network catalog fetch
       await supportingStore.getState().saveAiApiKey('AIzaSyD-ValidTestKey1234567890');
-      expect(fakeCatalog.getCatalog).toHaveBeenCalledWith(true);
+      expect(fakeCatalog.getCatalog).not.toHaveBeenCalled();
       expect(supportingStore.getState().hasConfiguredAiKey).toBe(true);
       expect(supportingStore.getState().modelCatalogStatus).toBe('ready');
-      expect(supportingStore.getState().modelCatalogFetchedAt).toBe(1731500000);
-      expect(supportingStore.getState().availableAiModels).toHaveLength(2);
+      expect(supportingStore.getState().availableAiModels).toHaveLength(3);
       expect(supportingStore.getState().credentialError).toBeNull();
 
       // 2. Stale response sets modelCatalogStatus to 'stale' and preserves warning
@@ -791,13 +771,12 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       expect(supportingStore.getState().modelCatalogWarning).toContain('gemini-custom-missing');
       expect(supportingStore.getState().modelCatalogWarning).toContain('gemini-2.5-flash');
 
-      // 4. Catalog failure during saveAiApiKey surfaces in credentialError and modelCatalogStatus === 'error'
+      // 4. saveAiApiKey saves key without failing on catalog fetch errors (curated static catalog)
       vi.mocked(fakeCatalog.getCatalog).mockRejectedValueOnce(new Error('Chave sem cota para modelos'));
       await supportingStore.getState().saveAiApiKey('AIzaSyD-ValidKeyWithNoCatalog12345');
       expect(supportingStore.getState().hasConfiguredAiKey).toBe(true);
-      expect(supportingStore.getState().modelCatalogStatus).toBe('error');
-      expect(supportingStore.getState().credentialError).toContain('Chave sem cota para modelos');
-      expect(supportingStore.getState().modelCatalogWarning).toContain('Chave sem cota para modelos');
+      expect(supportingStore.getState().credentialError).toBeNull();
+      expect(supportingStore.getState().availableAiModels.length).toBeGreaterThanOrEqual(3);
 
       // 5. removeAiApiKey invokes clearCatalogCache and resets state
       await supportingStore.getState().removeAiApiKey();
@@ -806,7 +785,11 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       expect(supportingStore.getState().modelCatalogStatus).toBe('idle');
       expect(supportingStore.getState().modelCatalogFetchedAt).toBeNull();
       expect(supportingStore.getState().modelCatalogWarning).toBeNull();
-      expect(supportingStore.getState().availableAiModels).toEqual(DEFAULT_STATIC_AI_MODELS);
+      expect(supportingStore.getState().availableAiModels.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ]);
     });
 
     it('ADV-M5-18: refreshAiModelCatalog re-entrancy / in-flight guard suppresses duplicate concurrent requests', async () => {
@@ -854,6 +837,45 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       expect(fakeCatalog.getCatalog).toHaveBeenCalledTimes(1);
       expect(supportingStore.getState().modelCatalogStatus).toBe('ready');
       expect(supportingStore.getState().availableAiModels).toHaveLength(1);
+    });
+
+    it('ADV-M5-19: aiApiTier selection filters curated models and safely falls back globalAiModel on paid -> free switch', async () => {
+      const root = createTestingCompositionRoot({ deviceId: 'adv-m5-tier-selection' });
+      const supportingStore = createSupportingFlowsStore(root);
+
+      // Default tier is free with gemini-4-hydrogen
+      expect(supportingStore.getState().aiApiTier).toBe('free');
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-4-hydrogen');
+      expect(supportingStore.getState().availableAiModels.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ]);
+
+      // Switching to paid unlocks free + paid models
+      supportingStore.getState().setAiApiTier('paid');
+      expect(supportingStore.getState().aiApiTier).toBe('paid');
+      expect(supportingStore.getState().availableAiModels.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-4-neon',
+        'gemini-4-carbon',
+        'gemini-4-argon',
+      ]);
+
+      // Select a paid model, then switch back to free -> safe fallback to gemini-4-hydrogen
+      supportingStore.getState().setGlobalAiModel('gemini-4-neon');
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-4-neon');
+
+      supportingStore.getState().setAiApiTier('free');
+      expect(supportingStore.getState().aiApiTier).toBe('free');
+      expect(supportingStore.getState().globalAiModel).toBe('gemini-4-hydrogen');
+      expect(supportingStore.getState().availableAiModels.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ]);
     });
   });
 });

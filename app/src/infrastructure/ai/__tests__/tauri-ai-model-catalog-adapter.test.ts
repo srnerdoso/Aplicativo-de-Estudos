@@ -7,6 +7,12 @@ import {
 } from '../../composition/CompositionRoot';
 import { TauriCredentialVault, TauriInvokeFn } from '../../security/TauriCredentialVault';
 import { InMemoryCredentialVault } from '../../security/InMemoryCredentialVault';
+import {
+  CURATED_GEMINI_MODELS,
+  DEFAULT_CURATED_GEMINI_MODEL_ID,
+  getCuratedGeminiModelsForTier,
+} from '../../../domain/ai/curatedGeminiModels';
+import { DEFAULT_STATIC_AI_MODELS } from '../../../domain/ai/AiModelDescriptor';
 
 describe('TauriAiModelCatalogAdapter & CompositionRoot auto-detection', () => {
   describe('TauriAiModelCatalogAdapter', () => {
@@ -78,6 +84,49 @@ describe('TauriAiModelCatalogAdapter & CompositionRoot auto-detection', () => {
     });
   });
 
+  describe('Curated Gemini models catalog', () => {
+    it('exports curated free and paid models with gemini-4-hydrogen as default', () => {
+      expect(DEFAULT_CURATED_GEMINI_MODEL_ID).toBe('gemini-4-hydrogen');
+      expect(CURATED_GEMINI_MODELS.free.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ]);
+      expect(CURATED_GEMINI_MODELS.paid.map((m) => m.id)).toEqual([
+        'gemini-4-neon',
+        'gemini-4-carbon',
+        'gemini-4-argon',
+      ]);
+      expect(DEFAULT_STATIC_AI_MODELS[0]?.id).toBe('gemini-4-hydrogen');
+    });
+
+    it('getCuratedGeminiModelsForTier returns free models for free tier and free + paid for paid tier', () => {
+      const freeModels = getCuratedGeminiModelsForTier('free');
+      const paidModels = getCuratedGeminiModelsForTier('paid');
+
+      expect(freeModels.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+      ]);
+      expect(paidModels.map((m) => m.id)).toEqual([
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-4-neon',
+        'gemini-4-carbon',
+        'gemini-4-argon',
+      ]);
+    });
+
+    it('contains no imagen, nano, embedding, or veo models', () => {
+      const allModels = getCuratedGeminiModelsForTier('paid');
+      for (const model of allModels) {
+        expect(model.id.toLowerCase()).not.toMatch(/imagen|nano|embedding|veo/);
+      }
+    });
+  });
+
   describe('StaticAiModelCatalog', () => {
     it('returns default static models and clears cache as no-op', async () => {
       const staticCatalog = new StaticAiModelCatalog();
@@ -110,7 +159,7 @@ describe('TauriAiModelCatalogAdapter & CompositionRoot auto-detection', () => {
       }
     });
 
-    it('with __TAURI_INTERNALS__ present on window, auto-selects TauriCredentialVault and TauriAiModelCatalogAdapter', () => {
+    it('with __TAURI_INTERNALS__ present on window, auto-selects TauriCredentialVault and StaticAiModelCatalog', () => {
       const originalWindow = (globalThis as any).window;
       try {
         (globalThis as any).window = {
@@ -119,7 +168,7 @@ describe('TauriAiModelCatalogAdapter & CompositionRoot auto-detection', () => {
         const root = createStudyAppCompositionRoot('desktop-runtime');
 
         expect(root.credentialVault).toBeInstanceOf(TauriCredentialVault);
-        expect(root.modelCatalog).toBeInstanceOf(TauriAiModelCatalogAdapter);
+        expect(root.modelCatalog).toBeInstanceOf(StaticAiModelCatalog);
       } finally {
         if (originalWindow !== undefined) {
           (globalThis as any).window = originalWindow;

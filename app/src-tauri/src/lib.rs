@@ -80,8 +80,7 @@ pub fn run() {
                 ai::catalog_service::DEFAULT_CATALOG_TTL_SECS,
             ));
 
-            app.manage(catalog_service.clone());
-            ai::spawn_periodic_catalog_refresh(app.handle().clone(), catalog_service);
+            app.manage(catalog_service);
 
             Ok(())
         })
