@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Skill } from '../AiDomainModels';
 import { SyncMetadata } from '../../shared/SyncMetadata';
 import { SqliteSkillRepository } from '../../../infrastructure/repositories/ai/SqliteAiRepositories';
-import { ISqliteConnection } from '../../../infrastructure/sqlite/ISqliteConnection';
+import { ISqliteConnection } from '../../../infrastructure/db/ISqliteConnection';
 
 describe('Skill enabled state & SqliteSkillRepository persistence (#17)', () => {
   const baseInput = () => ({

@@ -56,7 +56,8 @@ function createTestStore() {
     generateResponse: vi.fn(async () => 'ok'),
   };
   const uow: IUnitOfWork = {
-    execute: async <T>(work: (txId: string) => Promise<T>) => work('tx-test'),
+    execute: async <TResult>(work: (txId: string, unit: IUnitOfWork) => Promise<TResult>) =>
+      work('tx-test', uow),
   };
   const clock = new HybridLogicalClock('device-test');
   const aiApp = new AiApplicationService(uow, skillRepo, convRepo, aiProvider, clock);

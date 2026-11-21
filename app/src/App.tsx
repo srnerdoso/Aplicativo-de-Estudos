@@ -6,6 +6,7 @@ import './presentation/design-system/tokens.css';
 import { AppShell, PRIMARY_NAV_ITEMS } from './presentation/shell/AppShell';
 import { ThemeEngine, AccessibilityPreferences } from './presentation/design-system/ThemeEngine';
 import { SemanticStatusBadge } from './presentation/design-system/SemanticStatusBadge';
+import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
 
 // Composition Root & Stores
 import {
@@ -141,6 +142,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
 
   // 2. Navigation State
   const [activeSection, setActiveSection] = useState<string>(initialSection);
+  const [tutorTab, setTutorTab] = useState<'chat' | 'skills'>('chat');
 
   // 3. Selective Subscriptions to Avoid In-Place Mutation Trap
   const themeMode = useStore(supportingStore, (s: SupportingFlowsState) => s.deviceSettings.themeMode);
@@ -167,6 +169,9 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const isAiProcessing = useStore(supportingStore, (s: SupportingFlowsState) => s.isAiProcessing);
   const aiError = useStore(supportingStore, (s: SupportingFlowsState) => s.aiError);
   const spoilerProtectionActive = useStore(supportingStore, (s: SupportingFlowsState) => s.spoilerProtectionActive);
+  const skills = useStore(supportingStore, (s: SupportingFlowsState) => s.skills);
+  const isLoadingSkills = useStore(supportingStore, (s: SupportingFlowsState) => s.isLoadingSkills);
+  const skillsError = useStore(supportingStore, (s: SupportingFlowsState) => s.skillsError);
   const syncConnection = useStore(supportingStore, (s: SupportingFlowsState) => s.syncConnection);
   const syncStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.syncStatus);
   const isSyncing = useStore(supportingStore, (s: SupportingFlowsState) => s.isSyncing);
@@ -188,6 +193,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
     coreStore.getState().loadDashboardSummary().catch(() => {});
     supportingStore.getState().hydrateCredentialStatus().catch(() => {});
     supportingStore.getState().loadStudyMaterials().catch(() => {});
+    supportingStore.getState().loadSkills().catch(() => {});
   }, [coreStore, supportingStore]);
 
   // 5. ThemeEngine Synchronization
@@ -871,7 +877,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
       case 'ai_tutor':
         return (
           <section aria-labelledby="tutor-heading" className="space-y-6">
-            <header className="border-b pb-4 flex justify-between items-center" style={{ borderColor: 'var(--border-subtle)' }}>
+            <header className="border-b pb-4 flex flex-wrap justify-between items-center gap-3" style={{ borderColor: 'var(--border-subtle)' }}>
               <div>
                 <h2 id="tutor-heading" className="text-2xl font-bold tracking-tight">Tutor Pedagógico IA & Skills</h2>
                 <p className="text-sm opacity-75 mt-1">Proteção Anti-Spoiler AI-03 e Staged Operations AI-05 (BC-05)</p>
@@ -881,7 +887,79 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               )}
             </header>
 
-            <div className="space-y-3">
+            <div
+              role="tablist"
+              aria-label="Seções do Tutor Pedagógico IA"
+              className="flex items-center gap-2 border-b pb-2"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                id="tutor-tab-chat"
+                type="button"
+                role="tab"
+                aria-selected={tutorTab === 'chat'}
+                aria-controls="tutor-panel-chat"
+                onClick={() => setTutorTab('chat')}
+                className="px-4 py-2 rounded-md text-sm font-semibold border cursor-pointer transition-colors"
+                style={
+                  tutorTab === 'chat'
+                    ? {
+                        backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-primary-fg)',
+                        borderColor: 'var(--accent-primary)',
+                      }
+                    : {
+                        backgroundColor: 'transparent',
+                        color: 'var(--text-primary)',
+                        borderColor: 'var(--border-subtle)',
+                      }
+                }
+              >
+                Chat com Tutor
+              </button>
+              <button
+                id="tutor-tab-skills"
+                type="button"
+                role="tab"
+                aria-selected={tutorTab === 'skills'}
+                aria-controls="tutor-panel-skills"
+                onClick={() => {
+                  setTutorTab('skills');
+                  supportingStore.getState().loadSkills().catch(() => {});
+                }}
+                className="px-4 py-2 rounded-md text-sm font-semibold border cursor-pointer transition-colors"
+                style={
+                  tutorTab === 'skills'
+                    ? {
+                        backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-primary-fg)',
+                        borderColor: 'var(--accent-primary)',
+                      }
+                    : {
+                        backgroundColor: 'transparent',
+                        color: 'var(--text-primary)',
+                        borderColor: 'var(--border-subtle)',
+                      }
+                }
+              >
+                Skills ({skills.length})
+              </button>
+            </div>
+
+            {tutorTab === 'skills' ? (
+              <div id="tutor-panel-skills" role="tabpanel" aria-labelledby="tutor-tab-skills">
+                <TutorSkillsPanel
+                  skills={skills}
+                  isLoading={isLoadingSkills}
+                  error={skillsError}
+                  onToggleEnabled={(skillId, enabled) =>
+                    supportingStore.getState().toggleSkillEnabled(skillId, enabled)
+                  }
+                  onRegisterSkill={(input) => supportingStore.getState().registerSkill(input)}
+                />
+              </div>
+            ) : (
+            <div id="tutor-panel-chat" role="tabpanel" aria-labelledby="tutor-tab-chat" className="space-y-3">
               <div className="p-4 rounded-xl border h-72 overflow-y-auto space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
                 {chatMessages.length === 0 ? (
                   <p className="text-sm opacity-60 text-center pt-20">Inicie uma conversa pedagógica com o Tutor IA.</p>
@@ -981,6 +1059,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 </div>
               )}
             </div>
+            )}
           </section>
         );
 
