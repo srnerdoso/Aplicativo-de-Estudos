@@ -19,6 +19,8 @@ import { InvariantViolationException } from '../../domain/shared/DomainException
 export interface SendMessageInput {
   conversationId: string;
   userMessage: string;
+  modelId?: string;
+  ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
   attemptContext?: {
     hasActiveAttempt: boolean;
     activeAttemptQuestionIds: ReadonlyArray<string>;
@@ -82,8 +84,22 @@ export class AiApplicationService {
       systemInstruction = safeContext.systemInstruction;
     }
 
+    const existingConv = await this.convRepo.findById(input.conversationId);
+    const history = existingConv
+      ? existingConv.messages
+          .filter(
+            (m): m is ChatMessage & { role: 'user' | 'assistant' } =>
+              m.role === 'user' || m.role === 'assistant',
+          )
+          .slice(-12)
+          .map((m) => ({ role: m.role, content: m.content }))
+      : [];
+
     const aiReply = await this.aiProvider.generateResponse(input.userMessage, {
       systemInstruction,
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+      ...(history.length > 0 ? { history } : {}),
+      ...(input.ragContext ? { ragContext: input.ragContext } : {}),
     });
 
     await this.uow.execute(async (txId) => {
