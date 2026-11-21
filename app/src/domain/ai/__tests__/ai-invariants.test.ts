@@ -100,4 +100,15 @@ describe('BC-05 AI Orchestration, AntiSpoilerPolicy, StagedOperation & Skills (A
     conv.resolveStagedOperation('stg-sim-1', 'approved');
     expect(conv.stagedOperations[0].status).toBe('approved');
   });
+
+  it('enforces AI-06: allows create_draft_question in the closed catalog', () => {
+    expect(() =>
+      ToolExecutionGuard.assertAllowedTools([
+        'search_documents',
+        'search_questions',
+        'create_draft_question',
+      ]),
+    ).not.toThrow();
+    expect(ToolExecutionGuard.ALLOWED_TOOLS).toContain('create_draft_question');
+  });
 });

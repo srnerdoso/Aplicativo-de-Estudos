@@ -74,11 +74,11 @@ function createTestStore() {
 }
 
 describe('Tutor Skills Store & AiApplicationService (#17)', () => {
-  it('seeds 4 built-in skills on first loadSkills() and is idempotent without resetting toggles', async () => {
+  it('seeds 5 built-in skills on first loadSkills() and is idempotent without resetting toggles', async () => {
     const { store } = createTestStore();
 
     await store.getState().loadSkills();
-    expect(store.getState().skills).toHaveLength(4);
+    expect(store.getState().skills).toHaveLength(5);
     expect(store.getState().skills.every((s) => s.isBuiltin && s.enabled)).toBe(true);
 
     const firstId = store.getState().skills[0].id;
@@ -87,7 +87,7 @@ describe('Tutor Skills Store & AiApplicationService (#17)', () => {
 
     // Second loadSkills() must NOT duplicate or reset enabled=false
     await store.getState().loadSkills();
-    expect(store.getState().skills).toHaveLength(4);
+    expect(store.getState().skills).toHaveLength(5);
     expect(store.getState().skills.find((s) => s.id === firstId)?.enabled).toBe(false);
   });
 
@@ -117,7 +117,7 @@ describe('Tutor Skills Store & AiApplicationService (#17)', () => {
     });
 
     const skills = store.getState().skills;
-    expect(skills).toHaveLength(5);
+    expect(skills).toHaveLength(6);
     const custom = skills.find((s) => s.slug === 'revisao-jurisprudencia');
     expect(custom).toBeDefined();
     expect(custom?.isBuiltin).toBe(false);
@@ -141,7 +141,7 @@ describe('Tutor Skills Store & AiApplicationService (#17)', () => {
       }),
     ).rejects.toThrow();
     expect(store.getState().skillsError).toBeTruthy();
-    expect(store.getState().skills).toHaveLength(4);
+    expect(store.getState().skills).toHaveLength(5);
 
     // Unauthorized tool (AI-06)
     await expect(
@@ -155,6 +155,6 @@ describe('Tutor Skills Store & AiApplicationService (#17)', () => {
       }),
     ).rejects.toThrow(/AI-06|not allowed|permitid/i);
     expect(store.getState().skillsError).toBeTruthy();
-    expect(store.getState().skills).toHaveLength(4);
+    expect(store.getState().skills).toHaveLength(5);
   });
 });

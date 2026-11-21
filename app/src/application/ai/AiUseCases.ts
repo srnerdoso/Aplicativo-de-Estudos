@@ -1,4 +1,7 @@
 import {
+  AiToolDeclaration,
+  AiToolResult,
+  AiToolTurn,
   IAiProviderPort,
   IConversationRepository,
   ISkillRepository,
@@ -10,6 +13,7 @@ import {
   Skill,
   SkillManifest,
   StagedOperation,
+  ToolExecutionGuard,
 } from '../../domain/ai/AiDomainModels';
 import { HybridLogicalClock } from '../../domain/shared/HybridLogicalClock';
 import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
@@ -33,7 +37,106 @@ export interface SendMessageInput {
 export interface SendMessageResult {
   assistantReply: string;
   spoilerProtectionActive: boolean;
+  stagedOperations: ReadonlyArray<StagedOperation>;
 }
+
+export type AiToolExecutorPort = (
+  toolName: string,
+  args: Record<string, unknown>,
+  context: { conversationId: string; spoilerProtectionActive: boolean },
+) => Promise<Record<string, unknown>>;
+
+export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
+  {
+    name: 'search_questions',
+    description:
+      'Busca questões no banco local por disciplina, assunto, dificuldade ou limite de resultados.',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        disciplineIds: { type: 'array', items: { type: 'string' } },
+        subjectIds: { type: 'array', items: { type: 'string' } },
+        difficulties: { type: 'array', items: { type: 'string' } },
+        limit: { type: 'integer' },
+      },
+    },
+  },
+  {
+    name: 'get_performance',
+    description:
+      'Consulta o resumo determinístico de desempenho e os pontos fracos atuais do estudante.',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        periodDays: { type: 'integer' },
+      },
+    },
+  },
+  {
+    name: 'search_documents',
+    description:
+      'Pesquisa trechos relevantes nos materiais de estudo locais indexados via RAG híbrido.',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        topK: { type: 'integer' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'create_draft_question',
+    description:
+      'Propõe uma nova questão em rascunho (staging) aguardando aprovação explícita do usuário antes de ser salva no banco.',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string' },
+        statement: { type: 'string' },
+        kind: {
+          type: 'string',
+          enum: ['single_choice', 'multiple_choice', 'true_false', 'open_ended'],
+        },
+        difficulty: { type: 'string', enum: ['easy', 'medium', 'hard', 'very_hard'] },
+        disciplineId: { type: 'string' },
+        subjectId: { type: 'string' },
+        explanation: { type: 'string' },
+        options: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              text: { type: 'string' },
+            },
+            required: ['id', 'text'],
+          },
+        },
+        correctOptionId: { type: 'string' },
+        referenceAnswer: { type: 'string' },
+      },
+      required: ['statement', 'kind', 'difficulty'],
+    },
+  },
+  {
+    name: 'create_draft_simulation',
+    description:
+      'Propõe um simulado em rascunho (staging) aguardando aprovação explícita do usuário antes de ser criado.',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        mode: { type: 'string', enum: ['manual', 'criteria', 'recovery'] },
+        questionIds: { type: 'array', items: { type: 'string' } },
+        timeLimitSeconds: { type: 'integer' },
+      },
+      required: ['title'],
+    },
+  },
+];
 
 export interface GenerateDraftInput {
   conversationId: string;
@@ -118,7 +221,24 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
       allowedTools: ['search_questions', 'get_performance', 'create_draft_simulation'],
     },
   },
+  {
+    id: 'skill-builtin-gerador-questoes',
+    slug: 'gerador-questoes',
+    name: 'Gerador de Questões',
+    description:
+      'Elabora questões inéditas em rascunho (staging) fundamentadas nos materiais locais e no banco de questões, exigindo aprovação explícita antes da publicação.',
+    manifest: {
+      version: '1.0.0',
+      targetAgent: 'question_generator',
+      systemPromptTemplate:
+        'Consulte os materiais e questões existentes para propor novas questões em staging via create_draft_question. Nunca salve questões diretamente sem aprovação explícita do usuário.',
+      allowedTools: ['search_documents', 'search_questions', 'create_draft_question'],
+    },
+  },
 ];
+
+const MAX_TOOL_CALL_ITERATIONS = 4;
+const SPOILER_RESTRICTED_TOOLS = new Set(['search_questions', 'get_question']);
 
 export class AiApplicationService {
   constructor(
@@ -128,6 +248,7 @@ export class AiApplicationService {
     private readonly aiProvider: IAiProviderPort,
     private readonly clock: HybridLogicalClock,
     private readonly onApproveStagedOperation?: OnApproveStagedOperationPort,
+    private readonly toolExecutor?: AiToolExecutorPort,
   ) {}
 
   public async startConversation(id: string, title: string): Promise<Conversation> {
@@ -173,12 +294,145 @@ export class AiApplicationService {
           .map((m) => ({ role: m.role, content: m.content }))
       : [];
 
-    const aiReply = await this.aiProvider.generateResponse(input.userMessage, {
-      systemInstruction,
-      ...(input.modelId ? { modelId: input.modelId } : {}),
-      ...(history.length > 0 ? { history } : {}),
-      ...(input.ragContext ? { ragContext: input.ragContext } : {}),
-    });
+    let aiReply = '';
+    const stagedOperations: StagedOperation[] = [];
+    const toolsUsed = new Set<string>();
+
+    if (this.aiProvider.generateWithTools) {
+      const allowedSet = new Set<string>(ToolExecutionGuard.ALLOWED_TOOLS);
+      const toolDeclarations = CANONICAL_AI_TOOLS.filter((decl) => {
+        if (!allowedSet.has(decl.name)) return false;
+        if (spoilerProtectionActive && SPOILER_RESTRICTED_TOOLS.has(decl.name)) return false;
+        return true;
+      });
+
+      const toolTurns: AiToolTurn[] = [];
+
+      for (let iteration = 0; iteration < MAX_TOOL_CALL_ITERATIONS; iteration++) {
+        const providerResponse = await this.aiProvider.generateWithTools(input.userMessage, {
+          systemInstruction,
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(history.length > 0 ? { history } : {}),
+          ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+          toolDeclarations,
+          ...(toolTurns.length > 0 ? { toolTurns } : {}),
+        });
+
+        if (providerResponse.text && providerResponse.text.trim().length > 0) {
+          aiReply = providerResponse.text;
+        }
+
+        if (!providerResponse.toolCalls || providerResponse.toolCalls.length === 0) {
+          break;
+        }
+
+        const turnResults: AiToolResult[] = [];
+
+        for (let callIdx = 0; callIdx < providerResponse.toolCalls.length; callIdx++) {
+          const call = providerResponse.toolCalls[callIdx];
+          ToolExecutionGuard.assertAllowedTools([call.name]);
+          if (spoilerProtectionActive && SPOILER_RESTRICTED_TOOLS.has(call.name)) {
+            throw new InvariantViolationException(
+              'AI-03',
+              `Tool '${call.name}' is blocked while anti-spoiler protection is active.`,
+            );
+          }
+
+          toolsUsed.add(call.name);
+          const args = call.args ?? {};
+
+          if (call.name === 'create_draft_question') {
+            const operationId = `op-q-${Date.now()}-${iteration}-${callIdx}`;
+            const rawSummary =
+              typeof args.summary === 'string' && args.summary.trim().length > 0
+                ? args.summary.trim()
+                : typeof args.statement === 'string' && args.statement.trim().length > 0
+                  ? `Questão em rascunho: ${args.statement.trim().slice(0, 80)}`
+                  : 'Rascunho de questão proposto pela IA';
+            const staged = await this.generateQuestionDraft({
+              conversationId: input.conversationId,
+              operationId,
+              summary: rawSummary,
+              questionDataJson: JSON.stringify(args),
+            });
+            stagedOperations.push(staged);
+            turnResults.push({
+              callId: call.callId,
+              name: call.name,
+              result: {
+                status: 'pending_review',
+                operationId: staged.operationId,
+                kind: staged.kind,
+                summary: staged.summary,
+                message: 'Questão salva em staging aguardando aprovação explícita do usuário.',
+              },
+            });
+          } else if (call.name === 'create_draft_simulation') {
+            const operationId = `op-sim-${Date.now()}-${iteration}-${callIdx}`;
+            const rawSummary =
+              typeof args.summary === 'string' && args.summary.trim().length > 0
+                ? args.summary.trim()
+                : typeof args.title === 'string' && args.title.trim().length > 0
+                  ? `Simulado em rascunho: ${args.title.trim()}`
+                  : 'Rascunho de simulado proposto pela IA';
+            const staged = await this.generateSimulationDraft({
+              conversationId: input.conversationId,
+              operationId,
+              summary: rawSummary,
+              simulationDataJson: JSON.stringify(args),
+            });
+            stagedOperations.push(staged);
+            turnResults.push({
+              callId: call.callId,
+              name: call.name,
+              result: {
+                status: 'pending_review',
+                operationId: staged.operationId,
+                kind: staged.kind,
+                summary: staged.summary,
+                message: 'Simulado salvo em staging aguardando aprovação explícita do usuário.',
+              },
+            });
+          } else if (this.toolExecutor) {
+            const result = await this.toolExecutor(call.name, args, {
+              conversationId: input.conversationId,
+              spoilerProtectionActive,
+            });
+            turnResults.push({
+              callId: call.callId,
+              name: call.name,
+              result,
+            });
+          } else {
+            turnResults.push({
+              callId: call.callId,
+              name: call.name,
+              result: {
+                status: 'unavailable',
+                message: `Tool executor não configurado para '${call.name}'.`,
+              },
+            });
+          }
+        }
+
+        toolTurns.push({
+          calls: [...providerResponse.toolCalls],
+          results: turnResults,
+        });
+      }
+
+      if (!aiReply.trim() && stagedOperations.length > 0) {
+        const summaries = stagedOperations.map((op) => `- ${op.summary}`).join('\n');
+        aiReply = `Preparei ${stagedOperations.length} operação(ões) em rascunho aguardando sua aprovação explícita:\n${summaries}`;
+      }
+    } else {
+      aiReply = await this.aiProvider.generateResponse(input.userMessage, {
+        systemInstruction,
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(history.length > 0 ? { history } : {}),
+        ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+      });
+    }
 
     await this.uow.execute(async (txId) => {
       const conv = await this.convRepo.findById(input.conversationId, txId);
@@ -201,6 +455,7 @@ export class AiApplicationService {
         role: 'assistant',
         content: aiReply,
         timestamp: new Date().toISOString(),
+        ...(toolsUsed.size > 0 ? { toolsUsed: Array.from(toolsUsed) } : {}),
       };
 
       conv.addMessage(userMsg);
@@ -211,6 +466,7 @@ export class AiApplicationService {
     return {
       assistantReply: aiReply,
       spoilerProtectionActive,
+      stagedOperations,
     };
   }
 

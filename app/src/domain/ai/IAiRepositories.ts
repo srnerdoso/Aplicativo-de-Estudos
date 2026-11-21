@@ -15,14 +15,45 @@ export interface IConversationRepository {
   delete(id: string, txId?: string | null): Promise<void>;
 }
 
+export interface AiToolDeclaration {
+  readonly name: string;
+  readonly description: string;
+  readonly parametersSchema: Record<string, unknown>;
+}
+
+export interface AiToolCall {
+  readonly callId?: string;
+  readonly name: string;
+  readonly args: Record<string, unknown>;
+}
+
+export interface AiToolResult {
+  readonly callId?: string;
+  readonly name: string;
+  readonly result: Record<string, unknown>;
+}
+
+export interface AiToolTurn {
+  readonly calls: ReadonlyArray<AiToolCall>;
+  readonly results: ReadonlyArray<AiToolResult>;
+}
+
+export interface AiProviderResponse {
+  readonly text: string;
+  readonly toolCalls: ReadonlyArray<AiToolCall>;
+}
+
 export interface AiProviderGenerateOptions {
   systemInstruction?: string;
   tools?: ReadonlyArray<string>;
   modelId?: string;
   history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
   ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
+  toolDeclarations?: ReadonlyArray<AiToolDeclaration>;
+  toolTurns?: ReadonlyArray<AiToolTurn>;
 }
 
 export interface IAiProviderPort {
   generateResponse(prompt: string, options?: AiProviderGenerateOptions): Promise<string>;
+  generateWithTools?(prompt: string, options?: AiProviderGenerateOptions): Promise<AiProviderResponse>;
 }

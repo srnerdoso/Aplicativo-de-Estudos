@@ -17,6 +17,7 @@ export class ToolExecutionGuard {
     'get_question',
     'search_questions',
     'get_performance',
+    'create_draft_question',
     'create_draft_simulation',
   ] as const;
 
