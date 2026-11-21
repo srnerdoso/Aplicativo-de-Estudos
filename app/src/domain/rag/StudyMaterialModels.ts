@@ -369,7 +369,7 @@ export class SemanticChunkingPolicy {
       const windowEnd = start + maxChars;
       const slice = block.slice(start, windowEnd);
 
-      // 1. Prefer sentence boundary ('. ', '! ', '? ', '\n') in the second half of the window
+      // 1. Prefer sentence boundary ('. ', '! ', '? ', '\n') in the second half of the slice
       let splitOffset = -1;
       for (let i = slice.length - 1; i >= minBreakOffset; i--) {
         const ch = slice[i];
@@ -383,7 +383,7 @@ export class SemanticChunkingPolicy {
         }
       }
 
-      // 2. Otherwise prefer last whitespace in the second half of the window
+      // 2. Otherwise prefer last whitespace in the second half of the slice
       if (splitOffset === -1) {
         for (let i = slice.length - 1; i >= minBreakOffset; i--) {
           if (/\s/.test(slice[i])) {

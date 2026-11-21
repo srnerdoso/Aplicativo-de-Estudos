@@ -4,7 +4,7 @@ import { createStudyAppCompositionRoot } from '../../composition/CompositionRoot
 import { createSupportingFlowsStore } from '../../../presentation/stores/createSupportingFlowsStore';
 
 describe('TauriDocumentExtractor', () => {
-  it('invokes rag_extract_document_text in Tauri runtime with fileName and fileBytes matching Rust IPC contract', async () => {
+  it('invokes rag_extract_document_text in Tauri runtime with raw Uint8Array body and URI-encoded x-file-name header', async () => {
     const invokeMock = vi.fn().mockResolvedValue({
       format: 'pdf',
       extractedText: 'Conteúdo extraído do PDF',
@@ -18,15 +18,18 @@ describe('TauriDocumentExtractor', () => {
     });
 
     const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+    const fileName = 'Direito_Constitucional_Revisão.pdf';
     const result = await extractor.extractFromFile({
-      name: 'Direito_Constitucional.pdf',
+      name: fileName,
       bytes,
     });
 
-    expect(invokeMock).toHaveBeenCalledWith('rag_extract_document_text', {
-      fileName: 'Direito_Constitucional.pdf',
-      fileBytes: [0x25, 0x50, 0x44, 0x46],
+    expect(invokeMock).toHaveBeenCalledWith('rag_extract_document_text', bytes, {
+      headers: {
+        'x-file-name': encodeURIComponent(fileName),
+      },
     });
+    expect(invokeMock.mock.calls[0][1]).toBe(bytes);
     expect(result.format).toBe('pdf');
     expect(result.extractedText).toBe('Conteúdo extraído do PDF');
     expect(result.charCount).toBe(24);

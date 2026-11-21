@@ -324,7 +324,18 @@ export function createProductionCompositionRoot(
   const skillRepo = new SqliteSkillRepository(sqliteConn);
   const aiProvider = options?.aiProvider ?? new TauriGeminiAiProvider();
   const studyMaterialRepo = new SqliteStudyMaterialRepository(sqliteConn);
-  const ragIndexRepo = new SqliteDerivedRagIndexRepository(sqliteConn);
+  const isTauriRuntime =
+    typeof window !== 'undefined' &&
+    ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
+  const ragIndexRepo = new SqliteDerivedRagIndexRepository(
+    sqliteConn,
+    isTauriRuntime
+      ? async (materialId, chunks) => {
+          const { invoke } = await import('@tauri-apps/api/core');
+          return invoke<number>('rag_replace_chunks_batch', { materialId, chunks });
+        }
+      : undefined,
+  );
 
   const knowledgeApp = new KnowledgeApplicationService(discRepo, subjRepo, subtopicRepo, uow, root.clock);
   const rawQuestionApp = new QuestionApplicationService(questionRepo, uow);
