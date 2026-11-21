@@ -72,7 +72,7 @@ export class SqliteConversationRepository implements IConversationRepository {
         updated_at = excluded.updated_at;
     `;
 
-    const lifecycleStatus = conversation.lifecycle.isActive ? 'active' : 'trashed';
+    const lifecycleStatus = conversation.lifecycle.isActive() ? 'active' : 'trashed';
     const nowIso = conversation.syncMetadata.updatedAt || new Date().toISOString();
 
     await this.connection.execute(
@@ -171,7 +171,7 @@ export class SqliteSkillRepository implements ISkillRepository {
         updated_at = excluded.updated_at;
     `;
 
-    const lifecycleStatus = skill.lifecycle.isActive ? 'active' : 'trashed';
+    const lifecycleStatus = skill.lifecycle.isActive() ? 'active' : 'trashed';
     const nowIso = skill.syncMetadata.updatedAt || new Date().toISOString();
 
     await this.connection.execute(

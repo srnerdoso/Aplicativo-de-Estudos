@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { TauriInvokeFn } from '../security/TauriCredentialVault';
 import type { AiProviderGenerateOptions, IAiProviderPort } from '../../domain/ai/IAiRepositories';
+import { DEFAULT_CURATED_GEMINI_MODEL_ID } from '../../domain/ai/curatedGeminiModels';
 
 interface RustGenerateContentRequest {
   readonly modelId: string;
@@ -20,7 +21,7 @@ interface RustGenerateContentResponse {
 }
 
 const DEFAULT_SYSTEM_INSTRUCTION = 'Você é um assistente pedagógico especializado.';
-const DEFAULT_GEMINI_MODEL_ID = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL_ID = DEFAULT_CURATED_GEMINI_MODEL_ID;
 
 export class TauriGeminiAiProvider implements IAiProviderPort {
   constructor(

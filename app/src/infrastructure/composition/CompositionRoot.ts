@@ -363,14 +363,16 @@ export function createProductionCompositionRoot(
     }),
     attemptApp,
     analyticsApp,
-    aiApp,
+    aiApp: Object.assign(aiApp, {
+      askContextualTutor: root.aiApp.askContextualTutor,
+    }),
     ragApp,
     repositories: {
       ...root.repositories,
-      conversation: convRepo,
-      skill: skillRepo,
-      studyMaterial: studyMaterialRepo,
-      ragIndex: ragIndexRepo,
+      conversation: convRepo as any,
+      skill: skillRepo as any,
+      studyMaterial: studyMaterialRepo as any,
+      derivedRagIndex: ragIndexRepo as any,
     },
   };
 }

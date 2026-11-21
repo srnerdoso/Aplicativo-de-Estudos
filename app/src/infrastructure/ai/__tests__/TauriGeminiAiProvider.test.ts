@@ -48,10 +48,10 @@ describe('TauriGeminiAiProvider', () => {
     });
   });
 
-  it('uses defaultModelId (gemini-2.5-flash) when options.modelId is omitted', async () => {
+  it('uses defaultModelId (gemini-4-hydrogen) when options.modelId is omitted', async () => {
     const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue({
       text: 'Resposta padrão.',
-      modelId: 'gemini-2.5-flash',
+      modelId: 'gemini-4-hydrogen',
     });
 
     const provider = new TauriGeminiAiProvider(invokeFn);
@@ -60,7 +60,7 @@ describe('TauriGeminiAiProvider', () => {
     expect(result).toBe('Resposta padrão.');
     expect(invokeFn).toHaveBeenCalledWith('ai_generate_content', {
       request: {
-        modelId: 'gemini-2.5-flash',
+        modelId: 'gemini-4-hydrogen',
         systemInstruction: 'Você é um assistente pedagógico especializado.',
         userPrompt: 'Olá',
         history: [],
