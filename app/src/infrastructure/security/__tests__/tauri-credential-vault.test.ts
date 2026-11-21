@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { TauriCredentialVault, TauriInvokeFn } from '../TauriCredentialVault';
 import { CredentialVaultRef } from '../../../domain/security/CredentialVaultRef';
 import { InvariantViolationException } from '../../../domain/shared/DomainException';
+import { createSupportingFlowsStore } from '../../../presentation/stores/createSupportingFlowsStore';
+import { StudyAppCompositionRoot } from '../../composition/CompositionRoot';
 
 describe('TauriCredentialVault', () => {
   const validRef = CredentialVaultRef.forGemini('gemini-api-key');
@@ -133,5 +135,24 @@ describe('TauriCredentialVault', () => {
   it('8. default constructor instantiates without requiring invokeFn parameter', () => {
     const defaultVault = new TauriCredentialVault();
     expect(defaultVault).toBeInstanceOf(TauriCredentialVault);
+  });
+
+  it('9. hydrateCredentialStatus updates hasConfiguredAiKey to true when vault already has a persisted key', async () => {
+    const mockInvoke = vi.fn().mockResolvedValue(true);
+    const vault = new TauriCredentialVault(mockInvoke as unknown as TauriInvokeFn);
+    const mockRoot = {
+      credentialVault: vault,
+    } as unknown as StudyAppCompositionRoot;
+
+    const store = createSupportingFlowsStore(mockRoot);
+    expect(store.getState().hasConfiguredAiKey).toBe(false);
+
+    const hasKey = await store.getState().hydrateCredentialStatus();
+
+    expect(hasKey).toBe(true);
+    expect(store.getState().hasConfiguredAiKey).toBe(true);
+    expect(mockInvoke).toHaveBeenCalledWith('vault_has_secret', {
+      key: 'keychain://studyapp/gemini-api-key',
+    });
   });
 });

@@ -92,6 +92,71 @@ impl SecretVault for InMemorySecretVault {
     }
 }
 
+pub const DEFAULT_KEYRING_SERVICE: &str = "com.studyapp.desktop";
+
+pub struct OsKeyringSecretVault {
+    service_name: String,
+}
+
+impl OsKeyringSecretVault {
+    pub fn new(service_name: impl Into<String>) -> Self {
+        Self {
+            service_name: service_name.into(),
+        }
+    }
+
+    pub fn default_studyapp() -> Self {
+        Self::new(DEFAULT_KEYRING_SERVICE)
+    }
+
+    pub fn service_name(&self) -> &str {
+        &self.service_name
+    }
+
+    fn format_keyring_error(op: &str, err: &keyring::Error) -> String {
+        SensitiveContentRedactor::redact(&format!("OS keyring {} failed: {}", op, err))
+    }
+
+    fn map_keyring_get_result(
+        result: Result<String, keyring::Error>,
+    ) -> Result<Option<String>, String> {
+        match result {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(Self::format_keyring_error("read", &err)),
+        }
+    }
+
+    fn map_keyring_delete_result(result: Result<(), keyring::Error>) -> Result<(), String> {
+        match result {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(Self::format_keyring_error("delete", &err)),
+        }
+    }
+}
+
+impl SecretVault for OsKeyringSecretVault {
+    fn get_secret(&self, key: &str) -> Result<Option<String>, String> {
+        let entry = keyring::Entry::new(&self.service_name, key)
+            .map_err(|e| Self::format_keyring_error("init", &e))?;
+        Self::map_keyring_get_result(entry.get_password())
+    }
+
+    fn set_secret(&self, key: &str, secret: &str) -> Result<(), String> {
+        let entry = keyring::Entry::new(&self.service_name, key)
+            .map_err(|e| Self::format_keyring_error("init", &e))?;
+        entry
+            .set_password(secret)
+            .map_err(|e| Self::format_keyring_error("write", &e))
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), String> {
+        let entry = keyring::Entry::new(&self.service_name, key)
+            .map_err(|e| Self::format_keyring_error("init", &e))?;
+        Self::map_keyring_delete_result(entry.delete_credential())
+    }
+}
+
 #[tauri::command]
 pub fn vault_save_secret(
     state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
@@ -216,5 +281,39 @@ pub mod tests {
         vault.delete_secret("gemini_key").unwrap();
         assert!(!vault.has_secret("gemini_key").unwrap());
         assert_eq!(vault.get_secret("gemini_key").unwrap(), None);
+    }
+
+    #[test]
+    fn test_os_keyring_default_service_name() {
+        let vault = OsKeyringSecretVault::default_studyapp();
+        assert_eq!(vault.service_name(), "com.studyapp.desktop");
+    }
+
+    #[test]
+    fn test_os_keyring_maps_no_entry_to_none_on_read_and_ok_on_delete() {
+        assert_eq!(
+            OsKeyringSecretVault::map_keyring_get_result(Err(keyring::Error::NoEntry)).unwrap(),
+            None
+        );
+        assert!(
+            OsKeyringSecretVault::map_keyring_delete_result(Err(keyring::Error::NoEntry)).is_ok()
+        );
+    }
+
+    #[test]
+    fn test_os_keyring_redacts_sensitive_content_in_errors() {
+        let err = keyring::Error::BadEncoding(
+            b"failed with AIzaSyD-9876543210abcdefghijklmnopqrstu".to_vec(),
+        );
+        let formatted = OsKeyringSecretVault::format_keyring_error("read", &err);
+        assert!(!formatted.contains("AIzaSyD-9876543210abcdefghijklmnopqrstu"));
+
+        let err_with_key = keyring::Error::Invalid(
+            "apiKey".to_string(),
+            "AIzaSyD-9876543210abcdefghijklmnopqrstu".to_string(),
+        );
+        let formatted_invalid = OsKeyringSecretVault::format_keyring_error("write", &err_with_key);
+        assert!(!formatted_invalid.contains("AIzaSyD-9876543210abcdefghijklmnopqrstu"));
+        assert!(formatted_invalid.contains("[REDACTED_GEMINI_KEY]"));
     }
 }
