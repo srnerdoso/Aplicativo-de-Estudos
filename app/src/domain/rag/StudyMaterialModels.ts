@@ -334,14 +334,79 @@ export class SemanticChunkingPolicy {
         continue;
       }
 
-      if (buffer.length + block.length + 1 > maxChars && buffer.length > 0) {
-        flushBuffer();
+      const subBlocks = SemanticChunkingPolicy.splitOversizedBlock(block, maxChars);
+      for (const subBlock of subBlocks) {
+        if (buffer.length + subBlock.length + 1 > maxChars && buffer.length > 0) {
+          flushBuffer();
+        }
+        buffer = buffer ? `${buffer}\n${subBlock}` : subBlock;
       }
-      buffer = buffer ? `${buffer}\n${block}` : block;
     }
     flushBuffer();
 
     return chunks;
+  }
+
+  private static splitOversizedBlock(block: string, maxChars: number): string[] {
+    if (block.length <= maxChars) {
+      return [block];
+    }
+
+    const segments: string[] = [];
+    let start = 0;
+    const minBreakOffset = Math.floor(maxChars * 0.5);
+
+    while (start < block.length) {
+      const remaining = block.length - start;
+      if (remaining <= maxChars) {
+        const tail = block.slice(start).trim();
+        if (tail) {
+          segments.push(tail);
+        }
+        break;
+      }
+
+      const windowEnd = start + maxChars;
+      const slice = block.slice(start, windowEnd);
+
+      // 1. Prefer sentence boundary ('. ', '! ', '? ', '\n') in the second half of the window
+      let splitOffset = -1;
+      for (let i = slice.length - 1; i >= minBreakOffset; i--) {
+        const ch = slice[i];
+        if (ch === '\n') {
+          splitOffset = i + 1;
+          break;
+        }
+        if ((ch === '.' || ch === '!' || ch === '?') && i + 1 < slice.length && /\s/.test(slice[i + 1])) {
+          splitOffset = i + 1;
+          break;
+        }
+      }
+
+      // 2. Otherwise prefer last whitespace in the second half of the window
+      if (splitOffset === -1) {
+        for (let i = slice.length - 1; i >= minBreakOffset; i--) {
+          if (/\s/.test(slice[i])) {
+            splitOffset = i;
+            break;
+          }
+        }
+      }
+
+      // 3. Otherwise hard-split at maxChars so progress is strictly guaranteed
+      const end = splitOffset > 0 ? start + splitOffset : windowEnd;
+      const segment = block.slice(start, end).trim();
+      if (segment) {
+        segments.push(segment);
+      }
+
+      start = end;
+      while (start < block.length && /\s/.test(block[start])) {
+        start++;
+      }
+    }
+
+    return segments;
   }
 }
 
