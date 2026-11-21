@@ -24,7 +24,7 @@
 
 - **Guardrail 5 (`RN-07` / `SEC-01`):** A chave de API do Gemini NUNCA aparece em URLs, logs, respostas IPC ou mensagens de erro.
 - **Anti-Spoiler (`AI-03`):** O backend Rust preserva integralmente a `system_instruction` enviada pela camada de aplicação (onde a `AntiSpoilerPolicy` injeta a restrição anti-spoiler durante simulados ativos).
-- **Decisão a confirmar na revisão (Embeddings ONNX vs FTS5 Fase 1):** Esta fase entrega extração real de PDF/DOCX/MD + chunking + busca FTS5 SQLite + injeção de contexto RAG no Gemini `generateContent` (leve, sem binário ONNX de ~25MB). Caso o usuário queira embeddings vetoriais ONNX já nesta entrega, será adicionada uma Task 3 dedicada para `ort` + modelo quantizado `all-MiniLM-L6-v2-int8`.
+- **Decisão aprovada (FTS5 Experimental — compatível com mobile):** Usaremos extração real de PDF/DOCX/MD + chunking + busca **SQLite FTS5** + injeção de contexto RAG no Gemini `generateContent`, sem binário ONNX (para manter leveza e compatibilidade futura com dispositivos móveis). O motor FTS5 deve ser protegido por uma **feature flag experimental** (`experimentalFts5Rag` / `ragEngine: 'fts5-experimental'`), deixando explícito no código e na UI (badge "Experimental / Em teste") que o mecanismo de recuperação não é fixo e poderá ser desativado ou substituído no futuro.
 - **Segurança de upload:** Validar tamanho máximo de arquivo (ex.: 25 MB) e extensão suportada antes de tentar descompactar ZIP/DOCX ou parsear PDF (proteção contra zip bomb / OOM).
 - **Atomic commits:** Commits pequenos e atômicos com `cargo test` verde.
 

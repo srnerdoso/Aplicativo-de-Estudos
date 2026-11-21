@@ -15,7 +15,7 @@
 - **Guardrail 3:** Apenas as 14 tabelas primárias participam de pacotes de sincronização; tabelas derivadas (`derived_weak_points`, `derived_rag_chunks`, `derived_rag_chunks_fts`) NUNCA trafegam em sync.
 - **Guardrail 5:** Tokens OAuth/credenciais de sincronização NUNCA podem ser salvos em SQLite ou `localStorage` em texto claro; devem usar o cofre seguro (`SecretVault`).
 - Nenhum texto na UI deve assumir que o Google Drive é o único provedor suportado.
-- **Decisão a confirmar na revisão:** Qual provedor concreto entregar funcionando nesta fase: (A) **Pasta Sincronizada Local** (escreve/lê pacote JSON E2EE em um diretório escolhido pelo usuário, funcionando com Google Drive Desktop, OneDrive, Dropbox, Syncthing ou pasta local, sem exigir `CLIENT_ID` de OAuth) + arquitetura pronta para provedores remotos, **ou** (B) **Google Drive OAuth 2.0 PKCE** direto (exige `GOOGLE_CLIENT_ID` configurado pelo usuário).
+- **Decisão aprovada:** Entregar a UI multi-provedor completa + provedor funcional de **Pasta Sincronizada Local** (escreve/lê pacote JSON E2EE em diretório escolhido pelo usuário, compatível com Google Drive Desktop, OneDrive, Dropbox e Syncthing sem exigir `CLIENT_ID` de OAuth) + slot pronto na arquitetura para **Google Drive OAuth 2.0 PKCE** e **WebDAV/S3**.
 - **Atomic commits:** Commits pequenos, convencionais e atômicos com testes verdes.
 
 ## Review Focus
