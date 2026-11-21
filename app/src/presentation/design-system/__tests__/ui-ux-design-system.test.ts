@@ -105,6 +105,26 @@ describe('Plan 10: UI/UX Pro Max Design System & Multi-Platform Shell', () => {
       const tokensCss = readFileSync(resolve(__dirname, '../tokens.css'), 'utf-8');
       expect(tokensCss).toMatch(/html\s*\{[^}]*font-size:\s*calc\(100%\s*\*\s*var\(--app-font-scale,\s*1\)\)/);
     });
+
+    it('defines increasing Tailwind --spacing values for compact, comfortable, and spacious data-density in tokens.css (Issue #7)', () => {
+      const tokensCss = readFileSync(resolve(__dirname, '../tokens.css'), 'utf-8');
+
+      const extractSpacingRem = (density: 'compact' | 'comfortable' | 'spacious'): number => {
+        const blockRegex = new RegExp(
+          `\\[data-density="${density}"\\]\\s*\\{[^}]*--spacing:\\s*([0-9.]+)rem\\s*;`,
+        );
+        const match = tokensCss.match(blockRegex);
+        expect(match, `Expected [data-density="${density}"] to define --spacing in rem`).not.toBeNull();
+        return Number.parseFloat(match![1]);
+      };
+
+      const compact = extractSpacingRem('compact');
+      const comfortable = extractSpacingRem('comfortable');
+      const spacious = extractSpacingRem('spacious');
+
+      expect(compact).toBeLessThan(comfortable);
+      expect(comfortable).toBeLessThan(spacious);
+    });
   });
 
   describe('2. SemanticStatusBadge & Triple Semantic Coding', () => {
