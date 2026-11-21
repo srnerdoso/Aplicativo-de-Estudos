@@ -27,6 +27,43 @@ pub struct RagContextChunkInput {
     pub excerpt: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDeclarationInput {
+    pub name: String,
+    pub description: String,
+    pub parameters_schema: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCallPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub args: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolResultPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub result: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolTurnInput {
+    #[serde(default)]
+    pub calls: Vec<ToolCallPayload>,
+    #[serde(default)]
+    pub results: Vec<ToolResultPayload>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerateContentRequest {
@@ -37,6 +74,10 @@ pub struct GenerateContentRequest {
     pub history: Vec<ChatTurnInput>,
     #[serde(default)]
     pub rag_context: Vec<RagContextChunkInput>,
+    #[serde(default)]
+    pub tool_declarations: Vec<ToolDeclarationInput>,
+    #[serde(default)]
+    pub tool_turns: Vec<ToolTurnInput>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -44,6 +85,8 @@ pub struct GenerateContentRequest {
 pub struct GenerateContentResponse {
     pub text: String,
     pub model_id: String,
+    #[serde(default)]
+    pub tool_calls: Vec<ToolCallPayload>,
 }
 
 pub type GenerateFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
@@ -129,6 +172,39 @@ pub fn build_generate_payload(request: &GenerateContentRequest) -> Value {
         "parts": [{ "text": request.user_prompt.trim() }]
     }));
 
+    for turn in &request.tool_turns {
+        if !turn.calls.is_empty() {
+            contents.push(json!({
+                "role": "model",
+                "parts": turn
+                    .calls
+                    .iter()
+                    .map(|c| json!({
+                        "functionCall": {
+                            "name": c.name,
+                            "args": c.args
+                        }
+                    }))
+                    .collect::<Vec<_>>()
+            }));
+        }
+        if !turn.results.is_empty() {
+            contents.push(json!({
+                "role": "user",
+                "parts": turn
+                    .results
+                    .iter()
+                    .map(|r| json!({
+                        "functionResponse": {
+                            "name": r.name,
+                            "response": r.result
+                        }
+                    }))
+                    .collect::<Vec<_>>()
+            }));
+        }
+    }
+
     let mut payload = json!({
         "contents": contents
     });
@@ -137,6 +213,20 @@ pub fn build_generate_payload(request: &GenerateContentRequest) -> Value {
         payload["systemInstruction"] = json!({
             "parts": [{ "text": system_parts.join("\n\n") }]
         });
+    }
+
+    if !request.tool_declarations.is_empty() {
+        payload["tools"] = json!([{
+            "functionDeclarations": request
+                .tool_declarations
+                .iter()
+                .map(|t| json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters_schema
+                }))
+                .collect::<Vec<_>>()
+        }]);
     }
 
     payload
@@ -172,13 +262,25 @@ struct RawContent {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawPart {
-    text: Option<String>,
+struct RawFunctionCall {
+    name: String,
+    #[serde(default)]
+    args: Value,
 }
 
-/// Parses the JSON response from Gemini `generateContent`, extracting `candidates[0].content.parts[].text`
-/// and returning clear Portuguese errors for safety blocks or empty responses.
-pub fn parse_generate_response(json_str: &str) -> Result<String, String> {
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPart {
+    text: Option<String>,
+    function_call: Option<RawFunctionCall>,
+}
+
+/// Parses the JSON response from Gemini `generateContent`, extracting both text parts
+/// and `functionCall` tool calls from `candidates[0].content.parts[]`.
+/// Returns clear Portuguese errors for safety blocks or completely empty responses.
+pub fn parse_generate_response_parts(
+    json_str: &str,
+) -> Result<(String, Vec<ToolCallPayload>), String> {
     let parsed: RawGenerateResponse = serde_json::from_str(json_str)
         .map_err(|e| format!("Resposta JSON inválida retornada pela API Gemini: {}", e))?;
 
@@ -207,16 +309,37 @@ pub fn parse_generate_response(json_str: &str) -> Result<String, String> {
         );
     }
 
-    let text: String = candidate
-        .content
-        .map(|c| {
-            c.parts
-                .into_iter()
-                .filter_map(|p| p.text)
-                .collect::<Vec<_>>()
-                .join("")
-        })
-        .unwrap_or_default();
+    let mut text_parts = Vec::new();
+    let mut tool_calls = Vec::new();
+
+    if let Some(content) = candidate.content {
+        for part in content.parts {
+            if let Some(t) = part.text {
+                text_parts.push(t);
+            }
+            if let Some(fc) = part.function_call {
+                tool_calls.push(ToolCallPayload {
+                    call_id: None,
+                    name: fc.name,
+                    args: fc.args,
+                });
+            }
+        }
+    }
+
+    let text = text_parts.join("");
+
+    if text.trim().is_empty() && tool_calls.is_empty() {
+        return Err("A API Gemini não retornou texto na resposta.".to_string());
+    }
+
+    Ok((text, tool_calls))
+}
+
+/// Parses the JSON response from Gemini `generateContent`, extracting `candidates[0].content.parts[].text`
+/// and returning clear Portuguese errors for safety blocks or empty responses.
+pub fn parse_generate_response(json_str: &str) -> Result<String, String> {
+    let (text, _tool_calls) = parse_generate_response_parts(json_str)?;
 
     if text.trim().is_empty() {
         return Err("A API Gemini não retornou texto na resposta.".to_string());
@@ -250,12 +373,13 @@ pub async fn generate_with_vault(
         .await
         .map_err(|err| sanitize_secret(&err, &api_key))?;
 
-    let text = parse_generate_response(&raw_body)
+    let (text, tool_calls) = parse_generate_response_parts(&raw_body)
         .map_err(|err| sanitize_secret(&err, &api_key))?;
 
     Ok(GenerateContentResponse {
         text,
         model_id: request.model_id.trim().to_string(),
+        tool_calls,
     })
 }
 
@@ -400,6 +524,8 @@ mod tests {
                 excerpt: "Qualquer juiz pode declarar inconstitucionalidade no caso concreto."
                     .to_string(),
             }],
+            tool_declarations: vec![],
+            tool_turns: vec![],
         };
 
         let payload = build_generate_payload(&req);
@@ -470,6 +596,8 @@ mod tests {
                 user_prompt: "Oi".to_string(),
                 history: vec![],
                 rag_context: vec![],
+                tool_declarations: vec![],
+                tool_turns: vec![],
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
@@ -500,6 +628,8 @@ mod tests {
                 user_prompt: "Oi".to_string(),
                 history: vec![],
                 rag_context: vec![],
+                tool_declarations: vec![],
+                tool_turns: vec![],
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
@@ -507,6 +637,184 @@ mod tests {
                 .expect_err("transport error must propagate");
             assert!(!err.contains(secret_key));
             assert!(err.contains("[REDACTED_API_KEY]"));
+        });
+    }
+
+    #[test]
+    fn build_generate_payload_serializes_function_declarations_and_tool_turns() {
+        let req = GenerateContentRequest {
+            model_id: "gemini-2.5-flash".to_string(),
+            system_instruction: "Orquestrador de estudos.".to_string(),
+            user_prompt: "Busque questões de Direito Administrativo.".to_string(),
+            history: vec![],
+            rag_context: vec![],
+            tool_declarations: vec![ToolDeclarationInput {
+                name: "search_questions".to_string(),
+                description: "Busca questões no banco local.".to_string(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string" }
+                    },
+                    "required": ["query"]
+                }),
+            }],
+            tool_turns: vec![ToolTurnInput {
+                calls: vec![ToolCallPayload {
+                    call_id: Some("call-1".to_string()),
+                    name: "search_questions".to_string(),
+                    args: json!({ "query": "atos administrativos" }),
+                }],
+                results: vec![ToolResultPayload {
+                    call_id: Some("call-1".to_string()),
+                    name: "search_questions".to_string(),
+                    result: json!({ "count": 2, "items": ["Q1", "Q2"] }),
+                }],
+            }],
+        };
+
+        let payload = build_generate_payload(&req);
+
+        let decls = payload["tools"][0]["functionDeclarations"]
+            .as_array()
+            .expect("functionDeclarations array");
+        assert_eq!(decls.len(), 1);
+        assert_eq!(decls[0]["name"], "search_questions");
+        assert_eq!(decls[0]["description"], "Busca questões no banco local.");
+        assert_eq!(decls[0]["parameters"]["type"], "object");
+
+        let contents = payload["contents"].as_array().expect("contents array");
+        assert_eq!(contents.len(), 3);
+        assert_eq!(contents[0]["role"], "user");
+        assert_eq!(
+            contents[0]["parts"][0]["text"],
+            "Busque questões de Direito Administrativo."
+        );
+        assert_eq!(contents[1]["role"], "model");
+        assert_eq!(
+            contents[1]["parts"][0]["functionCall"]["name"],
+            "search_questions"
+        );
+        assert_eq!(
+            contents[1]["parts"][0]["functionCall"]["args"]["query"],
+            "atos administrativos"
+        );
+        assert_eq!(contents[2]["role"], "user");
+        assert_eq!(
+            contents[2]["parts"][0]["functionResponse"]["name"],
+            "search_questions"
+        );
+        assert_eq!(
+            contents[2]["parts"][0]["functionResponse"]["response"]["count"],
+            2
+        );
+    }
+
+    #[test]
+    fn parse_generate_response_parts_handles_function_call_without_and_with_text() {
+        let only_call_json = r#"{
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "functionCall": {
+                                    "name": "list_weak_points",
+                                    "args": { "limit": 5 }
+                                }
+                            }
+                        ]
+                    },
+                    "finishReason": "STOP"
+                }
+            ]
+        }"#;
+
+        let (text, calls) =
+            parse_generate_response_parts(only_call_json).expect("functionCall without text");
+        assert!(text.is_empty());
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].call_id, None);
+        assert_eq!(calls[0].name, "list_weak_points");
+        assert_eq!(calls[0].args, json!({ "limit": 5 }));
+
+        // Backwards-compatible parser still requires non-empty text
+        assert!(parse_generate_response(only_call_json).is_err());
+
+        let text_and_call_json = r#"{
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            { "text": "Vou consultar seus pontos fracos." },
+                            {
+                                "functionCall": {
+                                    "name": "list_weak_points",
+                                    "args": { "limit": 3 }
+                                }
+                            }
+                        ]
+                    },
+                    "finishReason": "STOP"
+                }
+            ]
+        }"#;
+
+        let (text2, calls2) =
+            parse_generate_response_parts(text_and_call_json).expect("text + functionCall");
+        assert_eq!(text2, "Vou consultar seus pontos fracos.");
+        assert_eq!(calls2.len(), 1);
+        assert_eq!(calls2[0].name, "list_weak_points");
+        assert_eq!(calls2[0].args, json!({ "limit": 3 }));
+    }
+
+    #[test]
+    fn generate_with_vault_returns_tool_calls_from_response() {
+        run_async(async {
+            let vault: Arc<dyn SecretVault> = Arc::new(InMemorySecretVault::new());
+            vault
+                .set_secret(GEMINI_API_KEY_REF, "AIzaSyValidTestKey123456")
+                .expect("set secret");
+
+            let transport = MockTransport {
+                result: Ok(r#"{
+                    "candidates": [{
+                        "content": {
+                            "parts": [{
+                                "functionCall": {
+                                    "name": "search_rag",
+                                    "args": { "topic": "controle difuso" }
+                                }
+                            }]
+                        },
+                        "finishReason": "STOP"
+                    }]
+                }"#
+                .to_string()),
+            };
+
+            let req = GenerateContentRequest {
+                model_id: "gemini-2.5-flash".to_string(),
+                system_instruction: "Tutor".to_string(),
+                user_prompt: "Pesquise nos meus PDFs sobre controle difuso.".to_string(),
+                history: vec![],
+                rag_context: vec![],
+                tool_declarations: vec![ToolDeclarationInput {
+                    name: "search_rag".to_string(),
+                    description: "Pesquisa no índice RAG local.".to_string(),
+                    parameters_schema: json!({ "type": "object" }),
+                }],
+                tool_turns: vec![],
+            };
+
+            let resp = generate_with_vault(&vault, &req, &transport)
+                .await
+                .expect("generate_with_vault should succeed with tool_calls");
+            assert_eq!(resp.model_id, "gemini-2.5-flash");
+            assert!(resp.text.is_empty());
+            assert_eq!(resp.tool_calls.len(), 1);
+            assert_eq!(resp.tool_calls[0].name, "search_rag");
+            assert_eq!(resp.tool_calls[0].args, json!({ "topic": "controle difuso" }));
         });
     }
 }
