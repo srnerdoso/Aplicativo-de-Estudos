@@ -89,6 +89,7 @@ export interface StagedOperation {
   readonly status: StagedOperationStatus;
   readonly createdAt: string;
   readonly resolvedAt?: string | null;
+  readonly messageId?: string | null;
 }
 
 export interface SkillManifest {
@@ -292,6 +293,7 @@ export class Conversation extends AggregateRoot<string> {
     summary: string;
     payloadJson: string;
     createdAt?: string;
+    messageId?: string | null;
   }): void {
     const op: StagedOperation = {
       operationId: input.operationId,
@@ -301,6 +303,7 @@ export class Conversation extends AggregateRoot<string> {
       status: 'pending_review',
       createdAt: input.createdAt || new Date().toISOString(),
       resolvedAt: null,
+      ...(input.messageId ? { messageId: input.messageId } : {}),
     };
     this._stagedOperations.push(op);
   }

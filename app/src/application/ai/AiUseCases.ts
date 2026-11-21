@@ -143,6 +143,7 @@ export interface GenerateDraftInput {
   operationId: string;
   summary: string;
   questionDataJson: string;
+  messageId?: string;
 }
 
 export interface GenerateSimulationDraftInput {
@@ -150,6 +151,7 @@ export interface GenerateSimulationDraftInput {
   operationId: string;
   summary: string;
   simulationDataJson: string;
+  messageId?: string;
 }
 
 export type OnApproveStagedOperationPort = (operation: StagedOperation) => Promise<void>;
@@ -239,6 +241,12 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
 
 const MAX_TOOL_CALL_ITERATIONS = 4;
 const SPOILER_RESTRICTED_TOOLS = new Set(['search_questions', 'get_question']);
+let messageIdSequence = 0;
+
+function createUniqueMessageId(suffix: 'u' | 'a'): string {
+  messageIdSequence += 1;
+  return `msg-${Date.now()}-${messageIdSequence}-${suffix}`;
+}
 
 export class AiApplicationService {
   constructor(
@@ -297,6 +305,7 @@ export class AiApplicationService {
     let aiReply = '';
     const stagedOperations: StagedOperation[] = [];
     const toolsUsed = new Set<string>();
+    const assistantMessageId = createUniqueMessageId('a');
 
     if (this.aiProvider.generateWithTools) {
       const allowedSet = new Set<string>(ToolExecutionGuard.ALLOWED_TOOLS);
@@ -354,6 +363,7 @@ export class AiApplicationService {
               operationId,
               summary: rawSummary,
               questionDataJson: JSON.stringify(args),
+              messageId: assistantMessageId,
             });
             stagedOperations.push(staged);
             turnResults.push({
@@ -380,6 +390,7 @@ export class AiApplicationService {
               operationId,
               summary: rawSummary,
               simulationDataJson: JSON.stringify(args),
+              messageId: assistantMessageId,
             });
             stagedOperations.push(staged);
             turnResults.push({
@@ -445,13 +456,13 @@ export class AiApplicationService {
 
       const now = new Date().toISOString();
       const userMsg: ChatMessage = {
-        id: `msg-${Date.now()}-u`,
+        id: createUniqueMessageId('u'),
         role: 'user',
         content: input.userMessage,
         timestamp: now,
       };
       const assistantMsg: ChatMessage = {
-        id: `msg-${Date.now()}-a`,
+        id: assistantMessageId,
         role: 'assistant',
         content: aiReply,
         timestamp: new Date().toISOString(),
@@ -486,6 +497,7 @@ export class AiApplicationService {
         summary: input.summary,
         payloadJson: input.questionDataJson,
         createdAt: new Date().toISOString(),
+        messageId: input.messageId ?? null,
       });
 
       await this.convRepo.save(conv, txId);
@@ -518,6 +530,7 @@ export class AiApplicationService {
         summary: input.summary,
         payloadJson: input.simulationDataJson,
         createdAt: new Date().toISOString(),
+        messageId: input.messageId ?? null,
       });
 
       await this.convRepo.save(conv, txId);

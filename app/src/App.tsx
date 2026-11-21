@@ -8,10 +8,9 @@ import { ThemeEngine, AccessibilityPreferences } from './presentation/design-sys
 import { SemanticStatusBadge } from './presentation/design-system/SemanticStatusBadge';
 import { RagChunksViewerModal } from './presentation/components/RagChunksViewerModal';
 import { RagIndexingToast } from './presentation/components/RagIndexingToast';
-import { MarkdownMessage } from './presentation/components/MarkdownMessage';
 import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
+import { TutorChatPanel } from './presentation/components/TutorChatPanel';
 import { SimulationsPanel } from './presentation/components/SimulationsPanel';
-import { StagedOperationsPanel } from './presentation/components/StagedOperationsPanel';
 import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQuestionsPanel';
 
 // Composition Root & Stores
@@ -935,22 +934,109 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
 
       case 'ai_tutor':
         return (
-          <section aria-labelledby="tutor-heading" className="space-y-6">
-            <header className="border-b pb-4 flex flex-wrap justify-between items-center gap-3" style={{ borderColor: 'var(--border-subtle)' }}>
+          <section aria-labelledby="tutor-heading" className="space-y-4">
+            <header
+              className="border-b pb-4 flex flex-wrap justify-between items-center gap-3"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
               <div>
                 <h2 id="tutor-heading" className="text-2xl font-bold tracking-tight">Tutor Pedagógico IA & Skills</h2>
-                <p className="text-sm opacity-75 mt-1">Proteção Anti-Spoiler AI-03 e Staged Operations AI-05 (BC-05)</p>
+                <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
+                  Proteção Anti-Spoiler AI-03 e Staged Operations AI-05 (BC-05)
+                </p>
               </div>
-              {spoilerProtectionActive && (
-                <SemanticStatusBadge kind="anti_spoiler_active" />
-              )}
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {spoilerProtectionActive && (
+                  <SemanticStatusBadge kind="anti_spoiler_active" />
+                )}
+
+                <div
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: 'var(--text-muted)' }}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                  <select
+                    id="tutor-conversation-select"
+                    aria-label="Selecionar conversa salva"
+                    value={activeConversationId ?? ''}
+                    disabled={isLoadingConversations || isAiProcessing}
+                    onChange={(e) => {
+                      const selectedId = e.target.value;
+                      if (selectedId) {
+                        supportingStore.getState().selectConversation(selectedId).catch(() => {});
+                      } else {
+                        supportingStore.getState().startNewConversation();
+                      }
+                    }}
+                    className="bg-transparent border-0 text-xs font-medium focus:outline-none cursor-pointer pr-1 max-w-[220px]"
+                    style={{ backgroundColor: 'transparent', color: 'var(--text-primary)' }}
+                  >
+                    <option value="">
+                      {isLoadingConversations
+                        ? 'Carregando conversas...'
+                        : conversations.length === 0
+                          ? 'Assistência Pedagógica'
+                          : 'Nova conversa...'}
+                    </option>
+                    {conversations.map((conv) => (
+                      <option key={conv.id} value={conv.id}>
+                        {conv.title} ({conv.messages.length} msg)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isAiProcessing}
+                  onClick={() => supportingStore.getState().startNewConversation()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors hover:opacity-90"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span>Nova conversa</span>
+                </button>
+              </div>
             </header>
 
             <div
               role="tablist"
               aria-label="Seções do Tutor Pedagógico IA"
-              className="flex items-center gap-2 border-b pb-2"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              className="flex items-center gap-2"
             >
               <button
                 id="tutor-tab-chat"
@@ -959,7 +1045,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 aria-selected={tutorTab === 'chat'}
                 aria-controls="tutor-panel-chat"
                 onClick={() => setTutorTab('chat')}
-                className="px-4 py-2 rounded-md text-sm font-semibold border cursor-pointer transition-colors"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors"
                 style={
                   tutorTab === 'chat'
                     ? {
@@ -986,7 +1072,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   setTutorTab('skills');
                   supportingStore.getState().loadSkills().catch(() => {});
                 }}
-                className="px-4 py-2 rounded-md text-sm font-semibold border cursor-pointer transition-colors"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors"
                 style={
                   tutorTab === 'skills'
                     ? {
@@ -1018,102 +1104,22 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 />
               </div>
             ) : (
-            <div id="tutor-panel-chat" role="tabpanel" aria-labelledby="tutor-tab-chat" className="space-y-3">
-              <div
-                className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border"
-                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-              >
-                <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-                  <label htmlFor="tutor-conversation-select" className="text-xs font-semibold uppercase opacity-75 whitespace-nowrap">
-                    Histórico ({conversations.length})
-                  </label>
-                  <select
-                    id="tutor-conversation-select"
-                    aria-label="Selecionar conversa salva"
-                    value={activeConversationId ?? ''}
-                    disabled={isLoadingConversations || isAiProcessing}
-                    onChange={(e) => {
-                      const selectedId = e.target.value;
-                      if (selectedId) {
-                        supportingStore.getState().selectConversation(selectedId).catch(() => {});
-                      } else {
-                        supportingStore.getState().startNewConversation();
-                      }
-                    }}
-                    className="flex-1 px-2.5 py-1.5 rounded-md border text-xs bg-transparent"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <option value="">
-                      {isLoadingConversations
-                        ? 'Carregando conversas...'
-                        : conversations.length === 0
-                          ? 'Nenhuma conversa salva'
-                          : 'Nova conversa...'}
-                    </option>
-                    {conversations.map((conv) => (
-                      <option key={conv.id} value={conv.id}>
-                        {conv.title} ({conv.messages.length} msg)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  disabled={isAiProcessing}
-                  onClick={() => supportingStore.getState().startNewConversation()}
-                  className="px-3 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  Nova conversa
-                </button>
-              </div>
-
-              <div className="p-4 rounded-xl border h-96 overflow-y-auto space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
-                {chatMessages.length === 0 ? (
-                  <p className="text-sm opacity-60 text-center pt-20">Inicie uma conversa pedagógica com o Tutor IA.</p>
-                ) : (
-                  chatMessages.map((msg, i) => (
-                    <div key={i} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
-                      <div
-                        className={`px-3.5 py-2 rounded-xl text-sm ${
-                          msg.role === 'user' ? 'max-w-lg whitespace-pre-wrap' : 'max-w-2xl'
-                        }`}
-                        style={{
-                          backgroundColor: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--bg-elevated)',
-                          color: msg.role === 'user' ? 'var(--accent-primary-fg)' : 'var(--text-primary)',
-                        }}
-                      >
-                        {msg.role === 'user' ? (
-                          msg.content
-                        ) : (
-                          <MarkdownMessage content={msg.content} />
-                        )}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {aiError && (
-                <div
-                  role="alert"
-                  className="px-3.5 py-2.5 rounded-lg border text-xs"
-                  style={{
-                    borderColor: 'var(--status-danger)',
-                    color: 'var(--status-danger)',
-                    backgroundColor: 'var(--bg-elevated)',
-                  }}
-                >
-                  {aiError}
-                  {!hasConfiguredAiKey && ' — Configure sua chave de API Gemini em Sync & Ajustes.'}
-                </div>
-              )}
-
-              {stagedOperations.length > 0 && (
-                <StagedOperationsPanel
-                  operations={stagedOperations}
+              <div id="tutor-panel-chat" role="tabpanel" aria-labelledby="tutor-tab-chat">
+                <TutorChatPanel
+                  messages={chatMessages}
+                  stagedOperations={stagedOperations}
+                  input={chatInput}
                   isProcessing={isAiProcessing}
-                  onApprove={async (opId) => {
+                  error={aiError}
+                  hasConfiguredAiKey={hasConfiguredAiKey}
+                  onInputChange={setChatInput}
+                  onSendMessage={async (message) => {
+                    setChatInput('');
+                    await supportingStore.getState().sendAiMessage(message);
+                  }}
+                  onNewConversation={() => supportingStore.getState().startNewConversation()}
+                  onOpenMaterials={() => setActiveSection('materials_rag')}
+                  onApproveStagedOperation={async (opId) => {
                     await supportingStore.getState().resolveStagedOperation(opId, 'approved');
                     await Promise.all([
                       coreStore.getState().loadSimulations(),
@@ -1121,44 +1127,11 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                       coreStore.getState().loadDisciplines(),
                     ]);
                   }}
-                  onReject={async (opId) => {
+                  onRejectStagedOperation={async (opId) => {
                     await supportingStore.getState().resolveStagedOperation(opId, 'rejected');
                   }}
                 />
-              )}
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Tire uma dúvida conceitual..."
-                  value={chatInput}
-                  disabled={isAiProcessing}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && chatInput.trim() && !isAiProcessing) {
-                      supportingStore.getState().sendAiMessage(chatInput.trim()).catch(() => {});
-                      setChatInput('');
-                    }
-                  }}
-                  className="flex-1 px-3 py-2 rounded-md border text-sm disabled:opacity-60"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-                <button
-                  type="button"
-                  disabled={isAiProcessing || !chatInput.trim()}
-                  onClick={() => {
-                    if (chatInput.trim() && !isAiProcessing) {
-                      supportingStore.getState().sendAiMessage(chatInput.trim()).catch(() => {});
-                      setChatInput('');
-                    }
-                  }}
-                  className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
-                >
-                  {isAiProcessing ? 'Pensando...' : 'Enviar'}
-                </button>
               </div>
-            </div>
             )}
           </section>
         );

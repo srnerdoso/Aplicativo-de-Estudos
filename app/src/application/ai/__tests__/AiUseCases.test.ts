@@ -334,4 +334,75 @@ describe('AiApplicationService — Agnostic Tool Calling & Question Staging (Iss
     expect(declaredNames).not.toContain('search_questions');
     expect(declaredNames).not.toContain('get_question');
   });
+
+  it('links each staged operation messageId to the exact assistant message created in that turn across multiple turns', async () => {
+    const generateWithTools = vi
+      .fn<(prompt: string, options?: AiProviderGenerateOptions) => Promise<AiProviderResponse>>()
+      // Turno 1: gera 1 rascunho de questão + resposta
+      .mockResolvedValueOnce({
+        text: '',
+        toolCalls: [
+          {
+            callId: 'c-turn-1',
+            name: 'create_draft_question',
+            args: {
+              id: 'q-turn-1',
+              statement: 'Questão do primeiro turno',
+              kind: 'open_ended',
+              difficulty: 'easy',
+              referenceAnswer: 'Resposta 1',
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ text: 'Aqui está a questão do turno 1.', toolCalls: [] })
+      // Turno 2: gera 1 rascunho de simulado + resposta
+      .mockResolvedValueOnce({
+        text: '',
+        toolCalls: [
+          {
+            callId: 'c-turn-2',
+            name: 'create_draft_simulation',
+            args: {
+              id: 'sim-turn-2',
+              title: 'Simulado do segundo turno',
+              mode: 'criteria',
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ text: 'Aqui está o simulado do turno 2.', toolCalls: [] });
+
+    const provider: IAiProviderPort = {
+      generateResponse: async () => 'fallback',
+      generateWithTools,
+    };
+
+    const root = createTestingCompositionRoot({
+      deviceId: 'dev-staged-message-link',
+      aiProvider: provider,
+    });
+    await root.aiApp.startConversation('conv-staged-msg-link', 'Vínculo por mensagem');
+
+    const res1 = await root.aiApp.sendMessage({
+      conversationId: 'conv-staged-msg-link',
+      userMessage: 'Gere uma questão.',
+    });
+    const res2 = await root.aiApp.sendMessage({
+      conversationId: 'conv-staged-msg-link',
+      userMessage: 'Agora gere um simulado.',
+    });
+
+    const conv = await root.aiApp.getConversation('conv-staged-msg-link');
+    expect(conv).not.toBeNull();
+    const assistantMessages = conv!.messages.filter((m) => m.role === 'assistant');
+    expect(assistantMessages).toHaveLength(2);
+    expect(assistantMessages[0].id).not.toBe(assistantMessages[1].id);
+
+    expect(res1.stagedOperations).toHaveLength(1);
+    expect(res2.stagedOperations).toHaveLength(1);
+    expect(conv!.stagedOperations).toHaveLength(2);
+    expect(conv!.stagedOperations[0].messageId).toBe(assistantMessages[0].id);
+    expect(conv!.stagedOperations[1].messageId).toBe(assistantMessages[1].id);
+  });
 });
