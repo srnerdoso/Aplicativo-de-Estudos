@@ -9,6 +9,7 @@
 
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   /* Layer 2: Semantic Colors - Light Theme */
   --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
@@ -31,6 +32,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   /* Layer 2: Semantic Colors - Dark Theme */
   --bg-canvas: #090d16;
   --bg-surface: #111827;
@@ -53,6 +55,7 @@
 }
 
 [data-theme="high_contrast"] {
+  color-scheme: dark;
   /* Layer 2: Semantic Colors - High Contrast (WCAG AAA >= 7:1) */
   --bg-canvas: #000000;
   --bg-surface: #0a0a0a;
@@ -115,4 +118,25 @@ html {
   font-family: var(--app-font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.05em;
+}
+
+/* Native Form Controls Theme Parity (Windows WebView2 / Chromium) */
+select {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+select option:checked {
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-fg);
+}
+
+select option:disabled {
+  color: var(--text-muted);
 }

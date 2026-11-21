@@ -1014,8 +1014,12 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                       value={selectedSyncProvider}
                       disabled={syncConnection.connected || isSyncing}
                       onChange={(e) => setSelectedSyncProvider(e.target.value as SyncProviderId)}
-                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
-                      style={{ borderColor: 'var(--border-subtle)' }}
+                      className="w-full px-3 py-2 rounded-md border text-sm"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        color: 'var(--text-primary)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
                     >
                       {SYNC_PROVIDERS.map((provider) => (
                         <option key={provider.id} value={provider.id}>
@@ -1183,8 +1187,12 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                         onChange={(e) =>
                           supportingStore.getState().setAiApiTier(e.target.value === 'paid' ? 'paid' : 'free')
                         }
-                        className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
-                        style={{ borderColor: 'var(--border-subtle)' }}
+                        className="w-full px-3 py-2 rounded-md border text-sm"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-primary)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
                       >
                         <option value="free">Gratuito (Modelos Free)</option>
                         <option value="paid">Pago (Modelos Free + Paid)</option>
@@ -1200,8 +1208,12 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                         value={globalAiModel}
                         disabled={!hasConfiguredAiKey}
                         onChange={(e) => supportingStore.getState().setGlobalAiModel(e.target.value)}
-                        className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
-                        style={{ borderColor: 'var(--border-subtle)' }}
+                        className="w-full px-3 py-2 rounded-md border text-sm"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-primary)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
                       >
                         {availableAiModels.map((model) => (
                           <option key={model.id} value={model.id}>
