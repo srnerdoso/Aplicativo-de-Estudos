@@ -12,6 +12,7 @@ import { MarkdownMessage } from './presentation/components/MarkdownMessage';
 import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
 import { SimulationsPanel } from './presentation/components/SimulationsPanel';
 import { StagedOperationsPanel } from './presentation/components/StagedOperationsPanel';
+import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQuestionsPanel';
 
 // Composition Root & Stores
 import {
@@ -160,6 +161,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const currentQuestionIndex = useStore(coreStore, (s: CoreStudyState) => s.currentQuestionIndex);
   const simulations = useStore(coreStore, (s: CoreStudyState) => s.simulations);
   const disciplines = useStore(coreStore, (s: CoreStudyState) => s.disciplines);
+  const selectedDisciplineId = useStore(coreStore, (s: CoreStudyState) => s.selectedDisciplineId);
   const questions = useStore(coreStore, (s: CoreStudyState) => s.questions);
   const weakPoints = useStore(coreStore, (s: CoreStudyState) => s.weakPoints);
   const dashboardSummary = useStore(coreStore, (s: CoreStudyState) => s.dashboardSummary);
@@ -309,7 +311,6 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   }, [activeSection, activeAttempt, currentOptionCount, handleSimulationKeyAction]);
 
   // Local helper states for inputs
-  const [newDiscName, setNewDiscName] = useState('');
   const [ragQuery, setRagQuery] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [materialTitle, setMaterialTitle] = useState('');
@@ -465,45 +466,17 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               <p className="text-sm opacity-75 mt-1">Gestão hierárquica e classificação de tópicos (BC-01)</p>
             </header>
 
-            <div className="flex gap-2 items-center">
-              <input
-                type="text"
-                placeholder="Nome da nova disciplina..."
-                value={newDiscName}
-                onChange={(e) => setNewDiscName(e.target.value)}
-                className="px-3 py-2 rounded-md border text-sm flex-1 max-w-sm"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  if (newDiscName.trim()) {
-                    await coreStore.getState().createDiscipline(`disc-${Date.now()}`, newDiscName.trim());
-                    setNewDiscName('');
-                  }
-                }}
-                className="px-4 py-2 rounded-md text-sm font-medium cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
-              >
-                Adicionar Disciplina
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-base font-semibold">Disciplinas ({disciplines.length})</h3>
-              <ul className="divide-y rounded-lg border" style={{ borderColor: 'var(--border-subtle)' }}>
-                {disciplines.length === 0 ? (
-                  <li className="p-4 text-sm opacity-60">Nenhuma disciplina cadastrada.</li>
-                ) : (
-                  disciplines.map((d) => (
-                    <li key={d.id} className="p-3 flex items-center justify-between">
-                      <span className="font-medium text-sm">{d.name}</span>
-                      <span className="text-xs opacity-60 font-mono">{d.id}</span>
-                    </li>
-                  ))
-                )}
-              </ul>
-            </div>
+            <KnowledgeQuestionsPanel
+              disciplines={disciplines}
+              questions={questions}
+              selectedDisciplineId={selectedDisciplineId}
+              onSelectDiscipline={(disciplineId) => coreStore.getState().selectDiscipline(disciplineId)}
+              onCreateDiscipline={(id, name) => coreStore.getState().createDiscipline(id, name)}
+              onCreateQuestion={(input) => coreStore.getState().createQuestion(input)}
+              onMoveQuestionToDiscipline={(questionId, targetDisciplineId) =>
+                coreStore.getState().moveQuestionToDiscipline(questionId, targetDisciplineId)
+              }
+            />
           </section>
         );
 
