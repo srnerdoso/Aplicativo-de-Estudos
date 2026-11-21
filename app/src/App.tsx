@@ -22,6 +22,10 @@ import {
   SYNC_PROVIDERS,
   SyncProviderId,
 } from './infrastructure/sync/SyncProviderRegistry';
+import {
+  IFolderPickerPort,
+  TauriFolderPicker,
+} from './infrastructure/sync/TauriFolderPicker';
 
 // Presenters & Controllers
 import { AccessibleAnalyticsPresenter } from './presentation/features/analytics/AccessibleAnalyticsPresenter';
@@ -30,16 +34,107 @@ import {
   SimulationKeyAction,
 } from './presentation/features/simulations/SimulationKeyboardController';
 
+export async function pickSyncFolderPath(
+  picker: IFolderPickerPort,
+  currentPath: string,
+): Promise<string> {
+  const picked = await picker.pickDirectory({
+    title: 'Selecionar pasta de sincronização do StudyApp',
+    defaultPath: currentPath.trim() || undefined,
+  });
+  if (typeof picked === 'string' && picked.trim().length > 0) {
+    return picked;
+  }
+  return currentPath;
+}
+
+export interface SyncTargetFieldProps {
+  readonly providerId: SyncProviderId;
+  readonly value: string;
+  readonly placeholder: string;
+  readonly disabled: boolean;
+  readonly isNativePickerSupported: boolean;
+  readonly onChange: (value: string) => void;
+  readonly onPickFolder: () => void;
+}
+
+export function SyncTargetField({
+  providerId,
+  value,
+  placeholder,
+  disabled,
+  isNativePickerSupported,
+  onChange,
+  onPickFolder,
+}: SyncTargetFieldProps) {
+  if (providerId === 'local_folder') {
+    const canPickNatively = !disabled && isNativePickerSupported;
+    return (
+      <div className="space-y-1.5">
+        <div className="flex gap-2">
+          <input
+            id="sync-target-input"
+            type="text"
+            value={value}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value)}
+            onClick={() => {
+              if (canPickNatively && !value.trim()) {
+                onPickFolder();
+              }
+            }}
+            placeholder={placeholder}
+            className="flex-1 px-3 py-2 rounded-md border text-sm bg-transparent"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          />
+          <button
+            type="button"
+            onClick={onPickFolder}
+            disabled={!canPickNatively}
+            className="px-3 py-2 rounded-md text-sm font-semibold border whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            Selecionar Pasta
+          </button>
+        </div>
+        {!isNativePickerSupported && (
+          <p className="text-xs opacity-70">
+            Seletor nativo disponível no aplicativo desktop. Informe o caminho manualmente neste navegador.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <input
+      id="sync-target-input"
+      type="text"
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+      style={{ borderColor: 'var(--border-subtle)' }}
+    />
+  );
+}
+
 export interface AppProps {
   readonly compositionRoot?: StudyAppCompositionRoot;
   readonly initialSection?: string;
+  readonly folderPicker?: IFolderPickerPort;
 }
 
-export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps = {}) {
+export function App({ compositionRoot, initialSection = 'dashboard', folderPicker }: AppProps = {}) {
   // 1. Root & Stores Dependency Injection
   const root = useMemo(
     () => compositionRoot || createRuntimeCompositionRoot('app-runtime-device'),
     [compositionRoot]
+  );
+  const resolvedFolderPicker = useMemo(
+    () => folderPicker ?? new TauriFolderPicker(),
+    [folderPicker]
   );
   const coreStore = useMemo(() => createCoreStudyStore(root), [root]);
   const supportingStore = useMemo(() => createSupportingFlowsStore(root), [root]);
@@ -206,8 +301,22 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const [syncTargetInput, setSyncTargetInput] = useState<string>(
     () => syncConnection.targetLabel ?? ''
   );
+  const [folderPickerError, setFolderPickerError] = useState<string | null>(null);
 
   const selectedSyncDescriptor = getSyncProviderDescriptor(selectedSyncProvider);
+
+  const handlePickSyncFolder = async () => {
+    if (syncConnection.connected || isSyncing) return;
+    setFolderPickerError(null);
+    try {
+      const nextPath = await pickSyncFolderPath(resolvedFolderPicker, syncTargetInput);
+      if (nextPath !== syncTargetInput) {
+        setSyncTargetInput(nextPath);
+      }
+    } catch {
+      setFolderPickerError('Não foi possível abrir o seletor nativo de pastas. Informe o caminho manualmente.');
+    }
+  };
 
   const handleConnectSyncProvider = (e: FormEvent) => {
     e.preventDefault();
@@ -1035,16 +1144,25 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                     <label htmlFor="sync-target-input" className="block text-xs font-semibold uppercase opacity-75">
                       Destino / Conta
                     </label>
-                    <input
-                      id="sync-target-input"
-                      type="text"
+                    <SyncTargetField
+                      providerId={selectedSyncProvider}
                       value={syncConnection.connected ? (syncConnection.targetLabel ?? '') : syncTargetInput}
-                      disabled={syncConnection.connected || isSyncing}
-                      onChange={(e) => setSyncTargetInput(e.target.value)}
                       placeholder={selectedSyncDescriptor?.targetPlaceholder ?? 'Informe a pasta ou conta de sincronização'}
-                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
-                      style={{ borderColor: 'var(--border-subtle)' }}
+                      disabled={syncConnection.connected || isSyncing}
+                      isNativePickerSupported={resolvedFolderPicker.isSupported()}
+                      onChange={(val) => {
+                        setFolderPickerError(null);
+                        setSyncTargetInput(val);
+                      }}
+                      onPickFolder={() => {
+                        void handlePickSyncFolder();
+                      }}
                     />
+                    {folderPickerError && (
+                      <p className="text-xs text-red-500" role="alert">
+                        {folderPickerError}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
