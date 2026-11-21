@@ -49,7 +49,53 @@ export interface RegisterSkillInput {
   description: string;
   manifest: SkillManifest;
   isBuiltin?: boolean;
+  enabled?: boolean;
 }
+
+export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuiltin'>> = [
+  {
+    id: 'skill-builtin-tutor-socratico',
+    slug: 'tutor-socratico',
+    name: 'Tutor Socrático',
+    description:
+      'Conduz o aluno por perguntas orientadoras e dicas progressivas sem revelar gabaritos durante simulados ativos.',
+    manifest: {
+      version: '1.0.0',
+      targetAgent: 'tutor',
+      systemPromptTemplate:
+        'Atue como tutor socrático: faça perguntas curtas que estimulem o raciocínio do estudante e nunca entregue a alternativa correta enquanto houver simulado em andamento.',
+      allowedTools: ['search_documents', 'get_question'],
+    },
+  },
+  {
+    id: 'skill-builtin-explicador-rag',
+    slug: 'explicador-rag',
+    name: 'Explicador com Fontes RAG',
+    description:
+      'Responde dúvidas conceituais fundamentando cada explicação em trechos citados dos materiais de estudo indexados localmente.',
+    manifest: {
+      version: '1.0.0',
+      targetAgent: 'tutor',
+      systemPromptTemplate:
+        'Fundamente toda explicação nos materiais locais recuperados via RAG, citando o título do material e a seção correspondente sempre que disponível.',
+      allowedTools: ['read_pdf', 'search_documents'],
+    },
+  },
+  {
+    id: 'skill-builtin-analista-pontos-fracos',
+    slug: 'analista-pontos-fracos',
+    name: 'Analista de Pontos Fracos',
+    description:
+      'Analisa o histórico de desempenho e sugere foco de revisão nos assuntos com maior taxa de erro e menor retenção.',
+    manifest: {
+      version: '1.0.0',
+      targetAgent: 'performance_analyst',
+      systemPromptTemplate:
+        'Use os dados determinísticos de desempenho do aluno para priorizar lacunas de aprendizagem e propor ações objetivas de revisão.',
+      allowedTools: ['get_performance', 'search_questions'],
+    },
+  },
+];
 
 export class AiApplicationService {
   constructor(
@@ -184,23 +230,89 @@ export class AiApplicationService {
     });
   }
 
+  public async listSkills(): Promise<Skill[]> {
+    return this.skillRepo.listAll();
+  }
+
+  public async ensureBuiltinSkills(): Promise<Skill[]> {
+    return this.uow.execute(async (txId) => {
+      for (const seed of BUILTIN_SKILLS_SEED) {
+        const existing = await this.skillRepo.findBySlug(seed.slug, txId);
+        if (existing) continue;
+
+        const nowIso = new Date().toISOString();
+        const meta = SyncMetadata.createInitial(
+          this.clock.now().toString(),
+          `hash-skill-${seed.slug}`,
+          nowIso,
+        );
+        const skill = Skill.create({
+          id: seed.id,
+          slug: seed.slug,
+          name: seed.name,
+          description: seed.description,
+          manifest: seed.manifest,
+          isBuiltin: true,
+          syncMetadata: meta,
+          enabled: true,
+        });
+        await this.skillRepo.save(skill, txId);
+      }
+
+      return this.skillRepo.listAll(txId);
+    });
+  }
+
+  public async toggleSkillEnabled(skillId: string, enabled: boolean): Promise<Skill> {
+    return this.uow.execute(async (txId) => {
+      const skill = await this.skillRepo.findById(skillId, txId);
+      if (!skill) {
+        throw new InvariantViolationException('AI-07', `Skill "${skillId}" não encontrada.`);
+      }
+      skill.setEnabled(enabled);
+      await this.skillRepo.save(skill, txId);
+      return skill;
+    });
+  }
+
   public async registerSkill(input: RegisterSkillInput): Promise<Skill> {
     return this.uow.execute(async (txId) => {
+      const normalizedSlug = input.slug.trim().toLowerCase();
+      if (!normalizedSlug) {
+        throw new InvariantViolationException('AI-07', 'Skill slug cannot be empty');
+      }
+
+      const existingBySlug = await this.skillRepo.findBySlug(normalizedSlug, txId);
+      if (existingBySlug) {
+        throw new InvariantViolationException(
+          'AI-07',
+          `Já existe uma skill registrada com o slug "${normalizedSlug}".`,
+        );
+      }
+      const allSkills = await this.skillRepo.listAll(txId);
+      if (allSkills.some((s) => s.slug.trim().toLowerCase() === normalizedSlug)) {
+        throw new InvariantViolationException(
+          'AI-07',
+          `Já existe uma skill registrada com o slug "${normalizedSlug}".`,
+        );
+      }
+
       const nowIso = new Date().toISOString();
       const meta = SyncMetadata.createInitial(
         this.clock.now().toString(),
-        `hash-skill-${input.slug}`,
+        `hash-skill-${normalizedSlug}`,
         nowIso,
       );
 
       const skill = Skill.create({
         id: input.id,
-        slug: input.slug,
+        slug: normalizedSlug,
         name: input.name,
         description: input.description,
         manifest: input.manifest,
         isBuiltin: Boolean(input.isBuiltin),
         syncMetadata: meta,
+        enabled: input.enabled ?? true,
       });
 
       await this.skillRepo.save(skill, txId);
