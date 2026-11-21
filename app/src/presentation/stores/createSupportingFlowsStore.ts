@@ -9,7 +9,12 @@ import {
   IDocumentExtractorPort,
   TauriDocumentExtractor,
 } from '../../infrastructure/rag/TauriDocumentExtractor';
-import { ChatMessage, StagedOperation } from '../../domain/ai/AiDomainModels';
+import {
+  ChatMessage,
+  Skill,
+  SpecialistAgentRole,
+  StagedOperation,
+} from '../../domain/ai/AiDomainModels';
 import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
 import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
 import { PullReconcileResult } from '../../application/sync/SyncUseCases';
@@ -113,10 +118,23 @@ export interface SupportingFlowsState {
   isAiProcessing: boolean;
   spoilerProtectionActive: boolean;
   aiError: string | null;
+  skills: ReadonlyArray<Skill>;
+  isLoadingSkills: boolean;
+  skillsError: string | null;
   startAiConversation: (id?: string, title?: string) => Promise<string>;
   sendAiMessage: (message: string, contextQuestionId?: string) => Promise<void>;
   generateQuestionDraft: (summary: string, questionDataJson: string) => Promise<StagedOperation>;
   resolveStagedOperation: (operationId: string, decision: 'approved' | 'rejected') => Promise<void>;
+  loadSkills: () => Promise<void>;
+  toggleSkillEnabled: (skillId: string, enabled: boolean) => Promise<void>;
+  registerSkill: (input: {
+    name: string;
+    slug: string;
+    description: string;
+    targetAgent: SpecialistAgentRole;
+    systemPromptTemplate: string;
+    allowedTools: ReadonlyArray<string>;
+  }) => Promise<void>;
 
   // --- BC-06: Ciclo de Vida, Lixeira & Deduplicação ---
   activeTrashBatchId: string | null;
@@ -475,6 +493,59 @@ export function createSupportingFlowsStore(
         throw err;
       } finally {
         set({ isAiProcessing: false });
+      }
+    },
+
+    skills: [],
+    isLoadingSkills: false,
+    skillsError: null,
+
+    loadSkills: async () => {
+      set({ isLoadingSkills: true, skillsError: null });
+      try {
+        const list = await root.aiApp.ensureBuiltinSkills();
+        set({ skills: list });
+      } catch (err: unknown) {
+        set({ skillsError: err instanceof Error ? err.message : String(err) });
+      } finally {
+        set({ isLoadingSkills: false });
+      }
+    },
+
+    toggleSkillEnabled: async (skillId, enabled) => {
+      set({ skillsError: null });
+      try {
+        await root.aiApp.toggleSkillEnabled(skillId, enabled);
+        const list = await root.aiApp.listSkills();
+        set({ skills: list });
+      } catch (err: unknown) {
+        set({ skillsError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
+    },
+
+    registerSkill: async (input) => {
+      set({ skillsError: null });
+      try {
+        const id = `skill-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        await root.aiApp.registerSkill({
+          id,
+          slug: input.slug,
+          name: input.name,
+          description: input.description,
+          manifest: {
+            version: '1.0.0',
+            targetAgent: input.targetAgent,
+            systemPromptTemplate: input.systemPromptTemplate,
+            allowedTools: [...input.allowedTools],
+          },
+          isBuiltin: false,
+        });
+        const list = await root.aiApp.listSkills();
+        set({ skills: list });
+      } catch (err: unknown) {
+        set({ skillsError: err instanceof Error ? err.message : String(err) });
+        throw err;
       }
     },
 
