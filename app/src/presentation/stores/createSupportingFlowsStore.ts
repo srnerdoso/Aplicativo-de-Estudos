@@ -11,6 +11,7 @@ import {
 } from '../../infrastructure/rag/TauriDocumentExtractor';
 import {
   ChatMessage,
+  Conversation,
   Skill,
   SpecialistAgentRole,
   StagedOperation,
@@ -124,6 +125,8 @@ export interface SupportingFlowsState {
   closeMaterialChunksViewer: () => void;
 
   // --- BC-05: IA Tutor, Anti-Spoiler & Staging ---
+  conversations: Conversation[];
+  isLoadingConversations: boolean;
   activeConversationId: string | null;
   chatMessages: ChatMessage[];
   stagedOperations: StagedOperation[];
@@ -133,6 +136,9 @@ export interface SupportingFlowsState {
   skills: ReadonlyArray<Skill>;
   isLoadingSkills: boolean;
   skillsError: string | null;
+  loadConversations: () => Promise<void>;
+  selectConversation: (conversationId: string) => Promise<void>;
+  startNewConversation: () => void;
   startAiConversation: (id?: string, title?: string) => Promise<string>;
   sendAiMessage: (message: string, contextQuestionId?: string) => Promise<void>;
   generateQuestionDraft: (summary: string, questionDataJson: string) => Promise<StagedOperation>;
@@ -449,6 +455,8 @@ export function createSupportingFlowsStore(
       }),
 
     // BC-05 State
+    conversations: [],
+    isLoadingConversations: false,
     activeConversationId: null,
     chatMessages: [],
     stagedOperations: [],
@@ -456,12 +464,81 @@ export function createSupportingFlowsStore(
     spoilerProtectionActive: false,
     aiError: null,
 
+    loadConversations: async () => {
+      set({ isLoadingConversations: true, aiError: null });
+      try {
+        const list = await root.aiApp.listConversations();
+        const currentActiveId = get().activeConversationId;
+        if (!currentActiveId && list.length > 0) {
+          const latest = list[0];
+          set({
+            conversations: list,
+            activeConversationId: latest.id,
+            chatMessages: [...latest.messages],
+            stagedOperations: [...latest.stagedOperations],
+          });
+        } else if (currentActiveId) {
+          const active = list.find((c) => c.id === currentActiveId);
+          set({
+            conversations: list,
+            ...(active
+              ? {
+                  chatMessages: [...active.messages],
+                  stagedOperations: [...active.stagedOperations],
+                }
+              : {}),
+          });
+        } else {
+          set({ conversations: list });
+        }
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+      } finally {
+        set({ isLoadingConversations: false });
+      }
+    },
+
+    selectConversation: async (conversationId) => {
+      set({ aiError: null });
+      try {
+        const conv = await root.aiApp.getConversation(conversationId);
+        if (!conv) {
+          set({ aiError: `Conversa "${conversationId}" não encontrada.` });
+          return;
+        }
+        set({
+          activeConversationId: conv.id,
+          chatMessages: [...conv.messages],
+          stagedOperations: [...conv.stagedOperations],
+          spoilerProtectionActive: false,
+        });
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
+    startNewConversation: () => {
+      set({
+        activeConversationId: null,
+        chatMessages: [],
+        stagedOperations: [],
+        spoilerProtectionActive: false,
+        aiError: null,
+      });
+    },
+
     startAiConversation: async (id, title = 'Assistência Pedagógica') => {
       const convId = id || `conv-${Date.now()}`;
       set({ isAiProcessing: true, aiError: null });
       try {
         const conv = await root.aiApp.startConversation(convId, title);
+        const list = await root.aiApp.listConversations();
+        const nextConversations =
+          list.length > 0
+            ? list
+            : [conv, ...get().conversations.filter((c) => c.id !== conv.id)];
         set({
+          conversations: nextConversations,
           activeConversationId: conv.id,
           chatMessages: [...conv.messages],
           stagedOperations: [...conv.stagedOperations],
@@ -519,7 +596,15 @@ export function createSupportingFlowsStore(
         });
 
         const conv = await root.repositories.conversation.findById(convId);
+        const list = await root.aiApp.listConversations();
+        const nextConversations =
+          list.length > 0
+            ? list
+            : conv
+              ? [conv, ...get().conversations.filter((c) => c.id !== conv.id)]
+              : get().conversations;
         set({
+          conversations: nextConversations,
           chatMessages: conv ? [...conv.messages] : [],
           spoilerProtectionActive: result.spoilerProtectionActive,
         });

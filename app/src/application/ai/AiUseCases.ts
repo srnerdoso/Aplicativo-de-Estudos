@@ -120,6 +120,14 @@ export class AiApplicationService {
     });
   }
 
+  public async listConversations(): Promise<Conversation[]> {
+    return this.convRepo.listAll();
+  }
+
+  public async getConversation(conversationId: string): Promise<Conversation | null> {
+    return this.convRepo.findById(conversationId);
+  }
+
   public async sendMessage(input: SendMessageInput): Promise<SendMessageResult> {
     let spoilerProtectionActive = false;
     let systemInstruction = 'Você é um assistente pedagógico especializado.';

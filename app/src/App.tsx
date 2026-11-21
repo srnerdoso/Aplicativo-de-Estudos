@@ -172,6 +172,9 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const inspectedMaterialChunks = useStore(supportingStore, (s: SupportingFlowsState) => s.inspectedMaterialChunks);
   const isLoadingMaterialChunks = useStore(supportingStore, (s: SupportingFlowsState) => s.isLoadingMaterialChunks);
   const inspectedChunksError = useStore(supportingStore, (s: SupportingFlowsState) => s.inspectedChunksError);
+  const conversations = useStore(supportingStore, (s: SupportingFlowsState) => s.conversations);
+  const isLoadingConversations = useStore(supportingStore, (s: SupportingFlowsState) => s.isLoadingConversations);
+  const activeConversationId = useStore(supportingStore, (s: SupportingFlowsState) => s.activeConversationId);
   const chatMessages = useStore(supportingStore, (s: SupportingFlowsState) => s.chatMessages);
   const stagedOperations = useStore(supportingStore, (s: SupportingFlowsState) => s.stagedOperations);
   const isAiProcessing = useStore(supportingStore, (s: SupportingFlowsState) => s.isAiProcessing);
@@ -202,6 +205,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
     supportingStore.getState().hydrateCredentialStatus().catch(() => {});
     supportingStore.getState().loadStudyMaterials().catch(() => {});
     supportingStore.getState().loadSkills().catch(() => {});
+    supportingStore.getState().loadConversations().catch(() => {});
   }, [coreStore, supportingStore]);
 
   // 5. ThemeEngine Synchronization
@@ -1026,6 +1030,55 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               </div>
             ) : (
             <div id="tutor-panel-chat" role="tabpanel" aria-labelledby="tutor-tab-chat" className="space-y-3">
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
+              >
+                <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                  <label htmlFor="tutor-conversation-select" className="text-xs font-semibold uppercase opacity-75 whitespace-nowrap">
+                    Histórico ({conversations.length})
+                  </label>
+                  <select
+                    id="tutor-conversation-select"
+                    aria-label="Selecionar conversa salva"
+                    value={activeConversationId ?? ''}
+                    disabled={isLoadingConversations || isAiProcessing}
+                    onChange={(e) => {
+                      const selectedId = e.target.value;
+                      if (selectedId) {
+                        supportingStore.getState().selectConversation(selectedId).catch(() => {});
+                      } else {
+                        supportingStore.getState().startNewConversation();
+                      }
+                    }}
+                    className="flex-1 px-2.5 py-1.5 rounded-md border text-xs bg-transparent"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <option value="">
+                      {isLoadingConversations
+                        ? 'Carregando conversas...'
+                        : conversations.length === 0
+                          ? 'Nenhuma conversa salva'
+                          : 'Nova conversa...'}
+                    </option>
+                    {conversations.map((conv) => (
+                      <option key={conv.id} value={conv.id}>
+                        {conv.title} ({conv.messages.length} msg)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  disabled={isAiProcessing}
+                  onClick={() => supportingStore.getState().startNewConversation()}
+                  className="px-3 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Nova conversa
+                </button>
+              </div>
+
               <div className="p-4 rounded-xl border h-96 overflow-y-auto space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
                 {chatMessages.length === 0 ? (
                   <p className="text-sm opacity-60 text-center pt-20">Inicie uma conversa pedagógica com o Tutor IA.</p>
