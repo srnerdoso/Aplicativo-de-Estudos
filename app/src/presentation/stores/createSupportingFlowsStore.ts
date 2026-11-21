@@ -1,5 +1,9 @@
 import { createStore } from 'zustand/vanilla';
-import { RAGReference, StudyMaterialFormat } from '../../domain/rag/StudyMaterialModels';
+import { RAGReference, StudyMaterial, StudyMaterialFormat } from '../../domain/rag/StudyMaterialModels';
+import {
+  IDocumentExtractorPort,
+  TauriDocumentExtractor,
+} from '../../infrastructure/rag/TauriDocumentExtractor';
 import { ChatMessage, StagedOperation } from '../../domain/ai/AiDomainModels';
 import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
 import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
@@ -72,17 +76,22 @@ export type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'stale' | 'error
 
 export interface SupportingFlowsState {
   // --- BC-04: RAG Local & Citações ---
+  studyMaterials: StudyMaterial[];
   ragCitations: RAGReference[];
   isSearchingRag: boolean;
   isIndexingMaterial: boolean;
+  ragSuccessMessage: string | null;
   ragError: string | null;
+  loadStudyMaterials: () => Promise<void>;
   indexStudyMaterial: (input: {
     id: string;
     title: string;
     extractedText: string;
     format?: StudyMaterialFormat;
     filePath?: string;
+    fileSizeBytes?: number;
   }) => Promise<void>;
+  indexStudyMaterialFile: (file: File, customTitle?: string) => Promise<void>;
   searchMaterials: (query: string, topK?: number) => Promise<void>;
   clearCitations: () => void;
 
@@ -141,10 +150,30 @@ export interface SupportingFlowsState {
   setGlobalAiModel: (modelId: string) => void;
 }
 
+function computeContentFingerprint(text: string): string {
+  // Deterministic FNV-1a 64-bit-like hex fingerprint for synchronous content deduplication
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `sha256-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}-${text.length}`;
+}
+
+function stripFileExtension(fileName: string): string {
+  const idx = fileName.lastIndexOf('.');
+  return idx > 0 ? fileName.slice(0, idx) : fileName;
+}
+
 export function createSupportingFlowsStore(
   root: StudyAppCompositionRoot,
   settingsStorage: LocalDeviceSettingsStoragePort = new BrowserLocalDeviceSettingsStorage(),
-  syncConnectionStorage: SyncConnectionStoragePort = new BrowserSyncConnectionStorage()
+  syncConnectionStorage: SyncConnectionStoragePort = new BrowserSyncConnectionStorage(),
+  documentExtractor: IDocumentExtractorPort = new TauriDocumentExtractor(),
 ) {
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
@@ -156,23 +185,80 @@ export function createSupportingFlowsStore(
 
   return createStore<SupportingFlowsState>((set, get) => ({
     // BC-04 State
+    studyMaterials: [],
     ragCitations: [],
     isSearchingRag: false,
     isIndexingMaterial: false,
+    ragSuccessMessage: null,
     ragError: null,
 
-    indexStudyMaterial: async (input) => {
-      set({ isIndexingMaterial: true, ragError: null });
+    loadStudyMaterials: async () => {
       try {
-        await root.ragApp.registerAndIndexMaterial({
+        const list = await root.repositories.studyMaterial.listAll(false);
+        set({ studyMaterials: list });
+      } catch (err: unknown) {
+        set({ ragError: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
+    indexStudyMaterial: async (input) => {
+      set({ isIndexingMaterial: true, ragError: null, ragSuccessMessage: null });
+      try {
+        const trimmedTitle = input.title.trim();
+        const trimmedText = input.extractedText.trim();
+        if (!trimmedTitle) {
+          throw new Error('Informe um título para o material antes de indexar.');
+        }
+        if (!trimmedText) {
+          throw new Error('Informe o conteúdo textual ou selecione um arquivo válido.');
+        }
+
+        const contentSha256 = computeContentFingerprint(trimmedText);
+        const saved = await root.ragApp.registerAndIndexMaterial({
           id: input.id,
-          title: input.title,
+          title: trimmedTitle,
           format: input.format || 'md',
-          filePath: input.filePath || `materials/${input.id}.md`,
-          contentSha256: `sha256-${input.id}-${input.extractedText.length}`,
-          fileSizeBytes: input.extractedText.length,
+          filePath: input.filePath || `materials/${input.id}.${input.format || 'md'}`,
+          contentSha256,
+          fileSizeBytes: input.fileSizeBytes ?? new TextEncoder().encode(trimmedText).byteLength,
           associations: [],
-          extractedText: input.extractedText,
+          extractedText: trimmedText,
+        });
+
+        const list = await root.repositories.studyMaterial.listAll(false);
+        const wasDuplicate = saved.id !== input.id;
+        set({
+          studyMaterials: list,
+          ragSuccessMessage: wasDuplicate
+            ? `Material já estava indexado como "${saved.title}".`
+            : `Material "${saved.title}" indexado com sucesso.`,
+        });
+      } catch (err: unknown) {
+        set({ ragError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isIndexingMaterial: false });
+      }
+    },
+
+    indexStudyMaterialFile: async (file, customTitle) => {
+      set({ isIndexingMaterial: true, ragError: null, ragSuccessMessage: null });
+      try {
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        const extracted = await documentExtractor.extractFromFile({
+          name: file.name,
+          bytes,
+        });
+
+        const title = (customTitle?.trim() || stripFileExtension(file.name)).trim();
+        await get().indexStudyMaterial({
+          id: `mat-${Date.now()}`,
+          title,
+          format: extracted.format,
+          filePath: `materials/${file.name}`,
+          fileSizeBytes: bytes.byteLength || extracted.charCount,
+          extractedText: extracted.extractedText,
         });
       } catch (err: unknown) {
         set({ ragError: err instanceof Error ? err.message : String(err) });
