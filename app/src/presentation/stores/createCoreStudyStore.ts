@@ -10,6 +10,7 @@ import {
 } from '../../application/knowledge/KnowledgeApplicationService';
 import {
   QuestionApplicationService,
+  QuestionCreationInput,
   QuestionDto,
 } from '../../application/question/QuestionApplicationService';
 import {
@@ -56,6 +57,8 @@ export interface CoreStudyState {
   // Questions Slice (BC-01)
   questions: QuestionDto[];
   loadQuestions: (disciplineId?: string) => Promise<void>;
+  createQuestion: (input: QuestionCreationInput) => Promise<QuestionDto>;
+  moveQuestionToDiscipline: (questionId: string, targetDisciplineId: string) => Promise<QuestionDto>;
 
   // Simulation & Attempt Slice (BC-02)
   simulations: SimulationDto[];
@@ -150,6 +153,25 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
         questions = Array.isArray(res) ? res : res.items || [];
       }
       set({ questions });
+    },
+
+    createQuestion: async (input: QuestionCreationInput) => {
+      const created = await deps.questionApp.createQuestion(input);
+      set((state) => ({
+        questions: [created, ...state.questions.filter((q) => q.id !== created.id)],
+      }));
+      return created;
+    },
+
+    moveQuestionToDiscipline: async (questionId: string, targetDisciplineId: string) => {
+      const updated = await deps.questionApp.moveQuestionToDiscipline({
+        questionId,
+        disciplineId: targetDisciplineId,
+      });
+      set((state) => ({
+        questions: state.questions.map((q) => (q.id === updated.id ? updated : q)),
+      }));
+      return updated;
     },
 
     // BC-02 Simulation & Attempt Actions

@@ -285,4 +285,83 @@ describe('QuestionApplicationService Use Cases (UC-04, UC-05, UC-06, UC-07, UC-0
     expect(inRepo).toBeNull();
     expect(receivedEvents.length).toBe(0);
   });
+
+  it('TC-QU-09: UC-09 reclassifyQuestion updates classifications inside UnitOfWork', async () => {
+    const { service } = setup();
+
+    await service.createQuestion({
+      id: 'q-reclass-uc09',
+      statement: 'Questão para reclassificar via UC-09',
+      difficulty: 'medium',
+      kind: 'single_choice',
+      options: [
+        { id: 'a', text: 'Alternativa A' },
+        { id: 'b', text: 'Alternativa B' },
+      ],
+      correctOptionId: 'a',
+      classifications: [{ disciplineId: 'disc-orig', subjectId: 'subj-1', isPrimary: true }],
+    });
+
+    const updated = await service.reclassifyQuestion({
+      questionId: 'q-reclass-uc09',
+      classifications: [
+        { disciplineId: 'disc-dest', subjectId: 'subj-2', subtopicId: null, isPrimary: true },
+        { disciplineId: 'disc-sec', subjectId: null, subtopicId: null, isPrimary: false },
+      ],
+    });
+
+    expect(updated.classifications).toHaveLength(2);
+    expect(updated.classifications[0]).toEqual({
+      disciplineId: 'disc-dest',
+      subjectId: 'subj-2',
+      subtopicId: null,
+      isPrimary: true,
+    });
+    expect(updated.classifications[1].disciplineId).toBe('disc-sec');
+    expect(updated.classifications[1].isPrimary).toBe(false);
+  });
+
+  it('TC-QU-10: moveQuestionToDiscipline moves question so queryQuestions filters only by new discipline', async () => {
+    const { service } = setup();
+
+    await service.createQuestion({
+      id: 'q-move-disc',
+      statement: 'Questão que muda de disciplina',
+      difficulty: 'easy',
+      kind: 'single_choice',
+      options: [
+        { id: 'a', text: 'Sim' },
+        { id: 'b', text: 'Não' },
+      ],
+      correctOptionId: 'a',
+      classifications: [{ disciplineId: 'disc-a', isPrimary: true }],
+    });
+
+    const moved = await service.moveQuestionToDiscipline({
+      questionId: 'q-move-disc',
+      disciplineId: 'disc-b',
+    });
+
+    expect(moved.classifications).toEqual([
+      {
+        disciplineId: 'disc-b',
+        subjectId: null,
+        subtopicId: null,
+        isPrimary: true,
+      },
+    ]);
+
+    const inDiscA = await service.queryQuestions({ disciplineIds: ['disc-a'] });
+    const inDiscB = await service.queryQuestions({ disciplineIds: ['disc-b'] });
+
+    expect(inDiscA.items.map((q) => q.id)).not.toContain('q-move-disc');
+    expect(inDiscB.items.map((q) => q.id)).toContain('q-move-disc');
+
+    await expect(
+      service.moveQuestionToDiscipline({
+        questionId: 'q-move-disc',
+        disciplineId: '   ',
+      })
+    ).rejects.toThrow(InvariantViolationException);
+  });
 });

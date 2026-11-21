@@ -397,4 +397,148 @@ describe('BC-01 Question Domain & Invariants (Q-01..Q-11)', () => {
       }).toThrow();
     });
   });
+
+  describe('UC-09: Reclassify Question (Q-03, Q-06, Q-10)', () => {
+    it('reclassifies an ACTIVE question and preserves existing snapshots', () => {
+      const q = Question.createPublished({
+        id: 'q-reclass-1',
+        statement: 'Questão para reclassificação',
+        content: validSingleChoiceContent(),
+        difficulty: 'medium',
+        classifications: [makeClassification(true)],
+        syncMetadata: makeSync(),
+      });
+      const snapshotBefore = q.toSnapshot();
+
+      const nextClassification = new ThematicClassification({
+        disciplineId: 'disc-dir-const',
+        subjectId: null,
+        subtopicId: null,
+        isPrimary: true,
+      });
+      const nextSync = q.syncMetadata.advance(clock.now().toString(), 'hash-reclass');
+      q.reclassify([nextClassification], nextSync);
+
+      expect(q.classifications).toHaveLength(1);
+      expect(q.classifications[0].disciplineId).toBe('disc-dir-const');
+      expect(q.classifications[0].isPrimary).toBe(true);
+      expect(q.syncMetadata).toBe(nextSync);
+      expect(snapshotBefore.classifications[0].disciplineId).toBe('disc-dir-adm');
+    });
+
+    it('rejects reclassify on trashed question (Q-10)', () => {
+      const q = Question.createPublished({
+        id: 'q-reclass-trash',
+        statement: 'Questão na lixeira',
+        content: validSingleChoiceContent(),
+        difficulty: 'easy',
+        classifications: [makeClassification(true)],
+        syncMetadata: makeSync(),
+      });
+      q.moveToTrash(new Date().toISOString(), 'batch-1', makeSync());
+
+      expect(() =>
+        q.reclassify(
+          [
+            new ThematicClassification({
+              disciplineId: 'disc-dir-const',
+              subjectId: null,
+              subtopicId: null,
+              isPrimary: true,
+            }),
+          ],
+          makeSync()
+        )
+      ).toThrow(InvariantViolationException);
+    });
+
+    it('rejects empty classifications (Q-06) or missing primary (Q-03) on ACTIVE question', () => {
+      const q = Question.createPublished({
+        id: 'q-reclass-active-req',
+        statement: 'Questão ativa',
+        content: validSingleChoiceContent(),
+        difficulty: 'medium',
+        classifications: [makeClassification(true)],
+        syncMetadata: makeSync(),
+      });
+
+      expect(() => q.reclassify([], makeSync())).toThrow(InvariantViolationException);
+
+      expect(() =>
+        q.reclassify(
+          [
+            new ThematicClassification({
+              disciplineId: 'disc-dir-const',
+              subjectId: null,
+              subtopicId: null,
+              isPrimary: false,
+            }),
+          ],
+          makeSync()
+        )
+      ).toThrow(InvariantViolationException);
+    });
+
+    it('rejects multiple primary classifications (Q-03)', () => {
+      const q = Question.createPublished({
+        id: 'q-reclass-multi-primary',
+        statement: 'Questão múltiplas primárias',
+        content: validSingleChoiceContent(),
+        difficulty: 'hard',
+        classifications: [makeClassification(true)],
+        syncMetadata: makeSync(),
+      });
+
+      expect(() =>
+        q.reclassify(
+          [
+            new ThematicClassification({
+              disciplineId: 'disc-1',
+              subjectId: null,
+              subtopicId: null,
+              isPrimary: true,
+            }),
+            new ThematicClassification({
+              disciplineId: 'disc-2',
+              subjectId: null,
+              subtopicId: null,
+              isPrimary: true,
+            }),
+          ],
+          makeSync()
+        )
+      ).toThrow(InvariantViolationException);
+    });
+
+    it('rejects exact duplicate classifications (Q-03)', () => {
+      const q = Question.createPublished({
+        id: 'q-reclass-dup',
+        statement: 'Questão classificação duplicada',
+        content: validSingleChoiceContent(),
+        difficulty: 'medium',
+        classifications: [makeClassification(true)],
+        syncMetadata: makeSync(),
+      });
+
+      expect(() =>
+        q.reclassify(
+          [
+            new ThematicClassification({
+              disciplineId: 'disc-1',
+              subjectId: 'subj-1',
+              subtopicId: null,
+              isPrimary: true,
+            }),
+            new ThematicClassification({
+              disciplineId: 'disc-1',
+              subjectId: 'subj-1',
+              subtopicId: null,
+              isPrimary: false,
+            }),
+          ],
+          makeSync()
+        )
+      ).toThrow(InvariantViolationException);
+    });
+  });
 });

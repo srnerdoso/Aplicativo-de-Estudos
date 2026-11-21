@@ -478,6 +478,55 @@ export class Question extends AggregateRoot<string> {
     this._syncMetadata = nextSync;
   }
 
+  /**
+   * UC-09: Reclassify question thematic classifications (Q-03, Q-06, Q-10).
+   * Does NOT mutate any existing QuestionSnapshot (Guardrail 4).
+   */
+  public reclassify(
+    classifications: ReadonlyArray<ThematicClassification>,
+    nextSync: SyncMetadata
+  ): void {
+    this.assertNotTrashed('reclassify');
+
+    const primaryCount = classifications.filter((c) => c.isPrimary).length;
+    if (primaryCount > 1) {
+      throw new InvariantViolationException(
+        'Q-03',
+        'Question cannot have more than 1 primary thematic classification.'
+      );
+    }
+
+    const seenKeys = new Set<string>();
+    for (const c of classifications) {
+      const key = `${c.disciplineId}::${c.subjectId ?? ''}::${c.subtopicId ?? ''}`;
+      if (seenKeys.has(key)) {
+        throw new InvariantViolationException(
+          'Q-03',
+          `Duplicate thematic classification for discipline "${c.disciplineId}".`
+        );
+      }
+      seenKeys.add(key);
+    }
+
+    if (this._status === 'ACTIVE') {
+      if (classifications.length === 0) {
+        throw new InvariantViolationException(
+          'Q-06',
+          'Active question must have at least 1 thematic classification.'
+        );
+      }
+      if (primaryCount === 0) {
+        throw new InvariantViolationException(
+          'Q-03',
+          'Active question must have at least 1 primary thematic classification.'
+        );
+      }
+    }
+
+    this._classifications = [...classifications];
+    this._syncMetadata = nextSync;
+  }
+
   public moveToTrash(deletedAt: string, batchId: string, nextSync: SyncMetadata): void {
     this._lifecycle = this._lifecycle.moveToTrash(deletedAt, batchId);
     this._syncMetadata = nextSync;

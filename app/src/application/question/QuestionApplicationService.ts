@@ -503,6 +503,59 @@ export class QuestionApplicationService {
   }
 
   /**
+   * UC-09: Reclassify Question Thematic Classifications
+   */
+  public async reclassifyQuestion(input: {
+    questionId: string;
+    classifications: ClassificationInput[];
+  }): Promise<QuestionDto> {
+    return this.uow.execute(async (txId) => {
+      const question = await this.questionRepo.findById(input.questionId);
+      if (!question) {
+        throw new Error(`Question not found: ${input.questionId}`);
+      }
+
+      const classifications = QuestionApplicationService.normalizeClassifications(input.classifications);
+      const nextSync = this.advanceSync(question.syncMetadata);
+
+      question.reclassify(classifications, nextSync);
+
+      await this.questionRepo.save(question, txId);
+      this.uow.collectEventsFrom(question);
+
+      return this.mapQuestionToDto(question);
+    });
+  }
+
+  /**
+   * Convenience use case: Move Question to another Discipline (delegates to UC-09)
+   */
+  public async moveQuestionToDiscipline(input: {
+    questionId: string;
+    disciplineId: string;
+  }): Promise<QuestionDto> {
+    const trimmedDisciplineId = input.disciplineId ? input.disciplineId.trim() : '';
+    if (trimmedDisciplineId.length === 0) {
+      throw new InvariantViolationException(
+        'Q-03',
+        'Target disciplineId cannot be empty when moving a question.'
+      );
+    }
+
+    return this.reclassifyQuestion({
+      questionId: input.questionId,
+      classifications: [
+        {
+          disciplineId: trimmedDisciplineId,
+          subjectId: null,
+          subtopicId: null,
+          isPrimary: true,
+        },
+      ],
+    });
+  }
+
+  /**
    * UC-10: Get Question Snapshot by ID & Version (Guardrail 4)
    */
   public async getQuestionSnapshot(input: {
