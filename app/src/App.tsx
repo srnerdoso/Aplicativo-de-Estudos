@@ -75,7 +75,8 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
     coreStore.getState().loadQuestions().catch(() => {});
     coreStore.getState().loadWeakPoints().catch(() => {});
     coreStore.getState().loadDashboardSummary().catch(() => {});
-  }, [coreStore]);
+    supportingStore.getState().hydrateCredentialStatus().catch(() => {});
+  }, [coreStore, supportingStore]);
 
   // 5. ThemeEngine Synchronization
   useEffect(() => {

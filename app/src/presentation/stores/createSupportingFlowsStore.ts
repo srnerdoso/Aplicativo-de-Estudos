@@ -122,6 +122,7 @@ export interface SupportingFlowsState {
   modelCatalogFetchedAt: number | null;
   modelCatalogWarning: string | null;
   refreshAiModelCatalog: (forceRefresh?: boolean) => Promise<void>;
+  hydrateCredentialStatus: (provider?: string) => Promise<boolean>;
   saveAiApiKey: (rawApiKey: string, provider?: string) => Promise<void>;
   removeAiApiKey: (provider?: string) => Promise<void>;
   setAiApiTier: (tier: AiApiTier) => void;
@@ -434,6 +435,26 @@ export function createSupportingFlowsStore(
       current.updatePreferences(prefs);
       settingsStorage.save(current);
       set({ deviceSettings: current });
+    },
+
+    hydrateCredentialStatus: async (provider = 'gemini') => {
+      try {
+        const vaultRef =
+          provider === 'gemini'
+            ? CredentialVaultRef.forGemini()
+            : CredentialVaultRef.create(provider, `keychain://studyapp/${provider}-api-key`);
+        const hasKey = await credentialVault.hasConfiguredCredential(vaultRef);
+        set({
+          hasConfiguredAiKey: hasKey,
+          activeAiProvider: provider,
+          credentialError: null,
+        });
+        return hasKey;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ credentialError: message });
+        return false;
+      }
     },
 
     saveAiApiKey: async (rawApiKey, provider = 'gemini') => {
