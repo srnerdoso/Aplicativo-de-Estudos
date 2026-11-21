@@ -56,8 +56,12 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const weakPoints = useStore(coreStore, (s: CoreStudyState) => s.weakPoints);
   const dashboardSummary = useStore(coreStore, (s: CoreStudyState) => s.dashboardSummary);
 
+  const studyMaterials = useStore(supportingStore, (s: SupportingFlowsState) => s.studyMaterials);
   const ragCitations = useStore(supportingStore, (s: SupportingFlowsState) => s.ragCitations);
   const isSearchingRag = useStore(supportingStore, (s: SupportingFlowsState) => s.isSearchingRag);
+  const isIndexingMaterial = useStore(supportingStore, (s: SupportingFlowsState) => s.isIndexingMaterial);
+  const ragSuccessMessage = useStore(supportingStore, (s: SupportingFlowsState) => s.ragSuccessMessage);
+  const ragError = useStore(supportingStore, (s: SupportingFlowsState) => s.ragError);
   const chatMessages = useStore(supportingStore, (s: SupportingFlowsState) => s.chatMessages);
   const stagedOperations = useStore(supportingStore, (s: SupportingFlowsState) => s.stagedOperations);
   const spoilerProtectionActive = useStore(supportingStore, (s: SupportingFlowsState) => s.spoilerProtectionActive);
@@ -76,6 +80,7 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
     coreStore.getState().loadWeakPoints().catch(() => {});
     coreStore.getState().loadDashboardSummary().catch(() => {});
     supportingStore.getState().hydrateCredentialStatus().catch(() => {});
+    supportingStore.getState().loadStudyMaterials().catch(() => {});
   }, [coreStore, supportingStore]);
 
   // 5. ThemeEngine Synchronization
@@ -179,6 +184,7 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
   const [chatInput, setChatInput] = useState('');
   const [materialTitle, setMaterialTitle] = useState('');
   const [materialContent, setMaterialContent] = useState('');
+  const [selectedMaterialFile, setSelectedMaterialFile] = useState<File | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState<string | null>(null);
@@ -534,14 +540,52 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
       case 'materials_rag':
         return (
           <section aria-labelledby="rag-heading" className="space-y-6">
-            <header className="border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
-              <h2 id="rag-heading" className="text-2xl font-bold tracking-tight">Materiais de Estudo & RAG Local</h2>
-              <p className="text-sm opacity-75 mt-1">Busca híbrida local e fusão RRF k=60 (BC-04)</p>
+            <header className="border-b pb-4 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div>
+                <h2 id="rag-heading" className="text-2xl font-bold tracking-tight">Materiais de Estudo & RAG Local</h2>
+                <p className="text-sm opacity-75 mt-1">Busca local FTS5 e fusão RRF k=60 (BC-04)</p>
+              </div>
+              <span
+                className="px-2.5 py-1 rounded-full text-xs font-semibold border"
+                style={{
+                  borderColor: 'var(--accent-primary)',
+                  color: 'var(--accent-primary)',
+                }}
+                title="Motor de recuperação lexical FTS5 em modo de testes (não permanente)"
+              >
+                FTS5 RAG · Experimental / Em teste
+              </span>
             </header>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-4 rounded-xl border space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
                 <h3 className="font-semibold text-sm">Indexar Novo Material</h3>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="rag-file-upload" className="block text-xs font-medium opacity-80">
+                    Enviar arquivo (.pdf, .docx, .md, .txt)
+                  </label>
+                  <input
+                    id="rag-file-upload"
+                    type="file"
+                    accept=".pdf,.docx,.md,.txt"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      setSelectedMaterialFile(file);
+                      if (file && !materialTitle.trim()) {
+                        const dotIdx = file.name.lastIndexOf('.');
+                        setMaterialTitle(dotIdx > 0 ? file.name.slice(0, dotIdx) : file.name);
+                      }
+                    }}
+                    className="w-full text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:cursor-pointer"
+                  />
+                  {selectedMaterialFile && (
+                    <p className="text-xs opacity-75">
+                      Arquivo selecionado: <span className="font-semibold">{selectedMaterialFile.name}</span> ({Math.max(1, Math.round(selectedMaterialFile.size / 1024))} KB)
+                    </p>
+                  )}
+                </div>
+
                 <input
                   type="text"
                   placeholder="Título do material..."
@@ -551,35 +595,65 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                   style={{ borderColor: 'var(--border-subtle)' }}
                 />
                 <textarea
-                  placeholder="Conteúdo textual..."
+                  placeholder="Ou cole o conteúdo textual diretamente..."
                   rows={4}
                   value={materialContent}
                   onChange={(e) => setMaterialContent(e.target.value)}
                   className="w-full px-3 py-2 rounded-md border text-sm"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 />
+
+                {ragSuccessMessage && (
+                  <p role="status" className="text-xs px-3 py-2 rounded-md border" style={{ borderColor: 'var(--accent-primary)' }}>
+                    {ragSuccessMessage}
+                  </p>
+                )}
+                {ragError && (
+                  <p role="alert" className="text-xs px-3 py-2 rounded-md border text-red-600" style={{ borderColor: 'currentColor' }}>
+                    {ragError}
+                  </p>
+                )}
+
                 <button
                   type="button"
+                  disabled={
+                    isIndexingMaterial ||
+                    (!selectedMaterialFile && (!materialTitle.trim() || !materialContent.trim()))
+                  }
                   onClick={async () => {
-                    if (materialTitle && materialContent) {
-                      await supportingStore.getState().indexStudyMaterial({
-                        id: `mat-${Date.now()}`,
-                        title: materialTitle,
-                        extractedText: materialContent,
-                      });
-                      setMaterialTitle('');
-                      setMaterialContent('');
+                    try {
+                      if (selectedMaterialFile) {
+                        await supportingStore
+                          .getState()
+                          .indexStudyMaterialFile(selectedMaterialFile, materialTitle || undefined);
+                        setSelectedMaterialFile(null);
+                        setMaterialTitle('');
+                        setMaterialContent('');
+                      } else if (materialTitle.trim() && materialContent.trim()) {
+                        await supportingStore.getState().indexStudyMaterial({
+                          id: `mat-${Date.now()}`,
+                          title: materialTitle,
+                          extractedText: materialContent,
+                        });
+                        setMaterialTitle('');
+                        setMaterialContent('');
+                      }
+                    } catch {
+                      // Erro exibido via ragError na UI
                     }
                   }}
-                  className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
                 >
-                  Indexar Material
+                  {isIndexingMaterial ? 'Indexando...' : 'Indexar Material'}
                 </button>
               </div>
 
               <div className="p-4 rounded-xl border space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
-                <h3 className="font-semibold text-sm">Pesquisa Híbrida RAG</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-semibold text-sm">Pesquisa Híbrida RAG</h3>
+                  <span className="text-[10px] font-mono opacity-70">FTS5 (Experimental / Em teste)</span>
+                </div>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -591,9 +665,9 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                   />
                   <button
                     type="button"
-                    onClick={() => supportingStore.getState().searchMaterials(ragQuery)}
-                    disabled={isSearchingRag}
-                    className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer"
+                    onClick={() => supportingStore.getState().searchMaterials(ragQuery).catch(() => {})}
+                    disabled={isSearchingRag || !ragQuery.trim()}
+                    className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50"
                     style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
                   >
                     {isSearchingRag ? 'Buscando...' : 'Pesquisar'}
@@ -613,6 +687,32 @@ export function App({ compositionRoot, initialSection = 'dashboard' }: AppProps 
                   ))}
                 </div>
               </div>
+            </div>
+
+            <div className="p-4 rounded-xl border space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <h3 className="font-semibold text-sm">Materiais Indexados ({studyMaterials.length})</h3>
+              {studyMaterials.length === 0 ? (
+                <p className="text-xs opacity-60">Nenhum material indexado ainda. Envie um arquivo ou cole um texto acima.</p>
+              ) : (
+                <ul className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                  {studyMaterials.map((mat) => (
+                    <li key={mat.id} className="py-2 flex items-center justify-between gap-2 text-sm">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{mat.title}</p>
+                        <p className="text-xs opacity-60">{mat.filePath}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase border" style={{ borderColor: 'var(--border-subtle)' }}>
+                          {mat.format}
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+                          {mat.indexingStatus}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </section>
         );
