@@ -93,16 +93,19 @@ html {
 
 /* Density Variants */
 [data-density="compact"] {
+  --spacing: 0.2rem;
   --app-density-pad: 0.5rem;
   --app-density-gap: 0.625rem;
 }
 
 [data-density="comfortable"] {
+  --spacing: 0.25rem;
   --app-density-pad: 0.75rem;
   --app-density-gap: 1rem;
 }
 
 [data-density="spacious"] {
+  --spacing: 0.3125rem;
   --app-density-pad: 1.125rem;
   --app-density-gap: 1.5rem;
 }
