@@ -9,7 +9,12 @@ import {
   AiToolExecutorPort,
   OnApproveStagedOperationPort,
 } from '../../application/ai/AiUseCases';
+import {
+  ApproveStagedSimulationUseCase,
+  StagedSimulationWithNewQuestionsPayload,
+} from '../../application/ai/ApproveStagedSimulationUseCase';
 import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
+import { ISimulationRepository } from '../../domain/simulation/ISimulationRepository';
 import { QuestionType } from '../../domain/question/QuestionSnapshot';
 import { DifficultyLevelType } from '../../domain/shared/DifficultyLevel';
 import { LifecycleApplicationService } from '../../application/lifecycle/LifecycleUseCases';
@@ -119,18 +124,20 @@ function createStagedOperationApprover(
   simulationApp: SimulationApplicationService,
   questionApp: QuestionApplicationService,
   knowledgeApp: KnowledgeApplicationService,
+  approveStagedSimulation?: ApproveStagedSimulationUseCase,
 ): OnApproveStagedOperationPort {
   return async (operation) => {
     if (operation.kind === 'create_draft_simulation') {
-      const payload = JSON.parse(operation.payloadJson) as {
-        id?: string;
-        title: string;
-        description?: string;
-        mode?: 'manual' | 'criteria' | 'recovery';
-        questionIds?: string[];
-        criteria?: { nodeRefIds: string[]; difficulties?: string[]; count?: number };
-        timeLimitSeconds?: number | null;
-      };
+      const payload = JSON.parse(operation.payloadJson) as StagedSimulationWithNewQuestionsPayload;
+
+      if (
+        approveStagedSimulation &&
+        Array.isArray(payload.newQuestions) &&
+        payload.newQuestions.length > 0
+      ) {
+        await approveStagedSimulation.execute(payload);
+        return;
+      }
 
       const mode =
         payload.mode ??
@@ -461,13 +468,20 @@ export function createStudyAppCompositionRoot(
   );
 
   const ragApp = new RagApplicationService(uow, studyMaterialRepo, derivedRagIndexRepo, clock);
+  const approveStagedSimUseCase = new ApproveStagedSimulationUseCase(
+    uow,
+    questionRepo,
+    simulationRepo,
+    () => knowledgeApp.listDisciplines({ includeTrashed: false }).then((list) => list.map((d) => d.id)),
+    clock,
+  );
   const rawAiApp = new AiApplicationService(
     uow,
     skillRepo,
     conversationRepo,
     effectiveAiProvider,
     clock,
-    createStagedOperationApprover(baseSimulationApp, rawQuestionApp, knowledgeApp),
+    createStagedOperationApprover(baseSimulationApp, rawQuestionApp, knowledgeApp, approveStagedSimUseCase),
     createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
 
@@ -591,13 +605,20 @@ export function createProductionCompositionRoot(
   const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, uow);
   const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, root.repositories.recoveryTracker, root.eventBus);
   const ragApp = new RagApplicationService(uow, studyMaterialRepo, ragIndexRepo, root.clock);
+  const sqliteApproveStagedSimUseCase = new ApproveStagedSimulationUseCase(
+    uow,
+    questionRepo,
+    simRepo,
+    () => knowledgeApp.listDisciplines({ includeTrashed: false }).then((list) => list.map((d) => d.id)),
+    root.clock,
+  );
   const aiApp = new AiApplicationService(
     uow,
     skillRepo,
     convRepo,
     aiProvider,
     root.clock,
-    createStagedOperationApprover(simulationApp, rawQuestionApp, knowledgeApp),
+    createStagedOperationApprover(simulationApp, rawQuestionApp, knowledgeApp, sqliteApproveStagedSimUseCase),
     createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
 
