@@ -47,11 +47,20 @@ export class AntiSpoilerPolicy {
     requestedQuestionId?: string | null;
     statement: string;
     officialAnswerExplanation?: string | null;
+    displayedOptions?: ReadonlyArray<{ readonly label: string; readonly text: string }>;
   }): SafePromptContext {
     const isQuestionInActiveAttempt =
       input.hasActiveAttempt &&
       Boolean(input.requestedQuestionId) &&
       input.activeAttemptQuestionIds.includes(input.requestedQuestionId!);
+
+    const formattedOptions =
+      input.displayedOptions && input.displayedOptions.length > 0
+        ? `\nAlternativas exibidas:\n${input.displayedOptions
+            .map((opt) => `${opt.label}) ${opt.text}`)
+            .join('\n')}`
+        : '';
+    const promptStatement = `${input.statement}${formattedOptions}`;
 
     if (isQuestionInActiveAttempt) {
       return {
@@ -59,7 +68,7 @@ export class AntiSpoilerPolicy {
         includedExplanation: null,
         systemInstruction:
           'PROIBIDO revelar o gabarito ou alternativa correta. O aluno está respondendo a esta questão em uma tentativa ativa de simulado. Forneça apenas esclarecimentos conceituais e guie o raciocínio sem resolver a questão.',
-        promptStatement: input.statement,
+        promptStatement,
       };
     }
 
@@ -68,7 +77,7 @@ export class AntiSpoilerPolicy {
       includedExplanation: input.officialAnswerExplanation ?? null,
       systemInstruction:
         'Você é um assistente pedagógico. Esclareça dúvidas conceituais, explique o gabarito detalhadamente e cite a doutrina/jurisprudência aplicável.',
-      promptStatement: input.statement,
+      promptStatement,
     };
   }
 }

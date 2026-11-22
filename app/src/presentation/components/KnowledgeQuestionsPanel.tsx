@@ -115,6 +115,8 @@ export function KnowledgeQuestionsPanel({
     C: '',
     D: '',
   });
+  const [pinnedOptions, setPinnedOptions] = useState<Record<string, boolean>>({});
+  const [shuffleLocked, setShuffleLocked] = useState<boolean>(false);
   const [correctOptionId, setCorrectOptionId] = useState<string>('A');
   const [correctOptionIds, setCorrectOptionIds] = useState<string[]>(['A']);
   const [trueFalseValue, setTrueFalseValue] = useState<boolean>(true);
@@ -240,6 +242,7 @@ export function KnowledgeQuestionsPanel({
       const filledOptions = OPTION_KEYS.map((key) => ({
         id: key,
         text: (optionTexts[key] ?? '').trim(),
+        ...(pinnedOptions[key] ? { pinned: true } : {}),
       })).filter((opt) => opt.text.length > 0);
 
       if (filledOptions.length < 2) {
@@ -248,6 +251,9 @@ export function KnowledgeQuestionsPanel({
       }
 
       baseInput.options = filledOptions;
+      if (shuffleLocked) {
+        baseInput.shuffleLocked = true;
+      }
 
       if (questionKind === 'single_choice') {
         if (!filledOptions.some((opt) => opt.id === correctOptionId)) {
@@ -580,12 +586,28 @@ export function KnowledgeQuestionsPanel({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {OPTION_KEYS.map((key) => (
                   <div key={key} className="space-y-1">
-                    <label
-                      htmlFor={`kq-option-${key}`}
-                      className="block text-xs font-medium opacity-80"
-                    >
-                      Alternativa {key}
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor={`kq-option-${key}`}
+                        className="block text-xs font-medium opacity-80"
+                      >
+                        Alternativa {key}
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[11px] opacity-75 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(pinnedOptions[key])}
+                          onChange={(e) =>
+                            setPinnedOptions((prev) => ({
+                              ...prev,
+                              [key]: e.target.checked,
+                            }))
+                          }
+                          disabled={isCreatingQuestion}
+                        />
+                        <span>Fixar posição</span>
+                      </label>
+                    </div>
                     <input
                       id={`kq-option-${key}`}
                       type="text"
@@ -601,6 +623,16 @@ export function KnowledgeQuestionsPanel({
                   </div>
                 ))}
               </div>
+
+              <label className="inline-flex items-center gap-2 text-xs opacity-85 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shuffleLocked}
+                  onChange={(e) => setShuffleLocked(e.target.checked)}
+                  disabled={isCreatingQuestion}
+                />
+                <span>Manter ordem fixa das alternativas (não embaralhar)</span>
+              </label>
 
               {questionKind === 'single_choice' ? (
                 <div className="max-w-xs space-y-1">

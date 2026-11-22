@@ -150,3 +150,58 @@ export class BackupRestorePolicy {
     }
   }
 }
+
+export interface ImportedQuestionOption {
+  readonly id: string;
+  readonly text: string;
+  readonly explanation?: string;
+  readonly pinned?: boolean;
+}
+
+export interface ImportedQuestionRecord {
+  readonly statement: string;
+  readonly kind: string;
+  readonly difficulty: string;
+  readonly explanation?: string;
+  readonly options?: ReadonlyArray<ImportedQuestionOption>;
+  readonly shuffleLocked?: boolean;
+  readonly correctOptionId?: string;
+  readonly correctOptionIds?: ReadonlyArray<string>;
+}
+
+export function parseQuestionImportRecord(raw: Record<string, unknown>): ImportedQuestionRecord {
+  const statement = typeof raw.statement === 'string' ? raw.statement.trim() : '';
+  const kind = typeof raw.kind === 'string' ? raw.kind.trim() : 'single_choice';
+  const difficulty = typeof raw.difficulty === 'string' ? raw.difficulty.trim() : 'medium';
+  const explanation = typeof raw.explanation === 'string' ? raw.explanation.trim() : undefined;
+  const shuffleLocked = raw.shuffleLocked === true ? true : undefined;
+
+  let options: ImportedQuestionOption[] | undefined;
+  if (Array.isArray(raw.options)) {
+    options = raw.options
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        id: typeof item.id === 'string' ? item.id.trim() : '',
+        text: typeof item.text === 'string' ? item.text.trim() : '',
+        ...(typeof item.explanation === 'string' ? { explanation: item.explanation.trim() } : {}),
+        ...(item.pinned === true ? { pinned: true } : {}),
+      }));
+  }
+
+  const correctOptionId =
+    typeof raw.correctOptionId === 'string' ? raw.correctOptionId.trim() : undefined;
+  const correctOptionIds = Array.isArray(raw.correctOptionIds)
+    ? raw.correctOptionIds.filter((v): v is string => typeof v === 'string').map((v) => v.trim())
+    : undefined;
+
+  return {
+    statement,
+    kind,
+    difficulty,
+    ...(explanation ? { explanation } : {}),
+    ...(options ? { options } : {}),
+    ...(shuffleLocked ? { shuffleLocked } : {}),
+    ...(correctOptionId ? { correctOptionId } : {}),
+    ...(correctOptionIds ? { correctOptionIds } : {}),
+  };
+}

@@ -569,12 +569,25 @@ export function createSupportingFlowsStore(
 
         if (activeAttempt) {
           const snapshot = activeAttempt.snapshots.find((s) => s.questionId === contextQuestionId);
+          const orderedOpts = snapshot
+            ? typeof snapshot.getOrderedOptions === 'function'
+              ? snapshot.getOrderedOptions()
+              : snapshot.options ?? []
+            : [];
+          const displayedOptions =
+            orderedOpts.length > 0
+              ? orderedOpts.map((opt, idx) => ({
+                  label: idx < 26 ? String.fromCharCode(65 + idx) : String(idx + 1),
+                  text: opt.text,
+                }))
+              : undefined;
           attemptContext = {
             hasActiveAttempt: true,
             activeAttemptQuestionIds: activeAttempt.snapshots.map((s) => s.questionId),
             requestedQuestionId: contextQuestionId ?? null,
             statement: snapshot?.statement || 'Simulado em andamento',
             officialAnswerExplanation: snapshot?.explanation ?? null,
+            displayedOptions,
           };
         }
 
