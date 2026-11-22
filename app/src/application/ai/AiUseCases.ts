@@ -358,6 +358,14 @@ export class AiApplicationService {
     return candidate > currentRevision ? candidate : `${currentRevision}~${candidate}`;
   }
 
+  private collectConversationEvents(conv: Conversation): void {
+    if (typeof this.uow.collectEventsFrom === 'function') {
+      this.uow.collectEventsFrom(conv);
+    } else if (typeof this.uow.addDomainEvents === 'function') {
+      this.uow.addDomainEvents(conv.pullDomainEvents());
+    }
+  }
+
   public async startConversation(
     id: string,
     title: string = DEFAULT_CONVERSATION_TITLE,
@@ -621,7 +629,7 @@ export class AiApplicationService {
           spoilerProtectionActive,
         });
         conv.rename(provisionalTitle, 'auto', updatedMeta);
-        this.uow.collectEventsFrom(conv);
+        this.collectConversationEvents(conv);
       } else {
         conv.touchSyncMetadata(updatedMeta);
       }
@@ -653,7 +661,7 @@ export class AiApplicationService {
         now,
       );
       conv.rename(newTitle, 'user', updatedMeta);
-      this.uow.collectEventsFrom(conv);
+      this.collectConversationEvents(conv);
       await this.convRepo.save(conv, txId);
       return conv;
     });
@@ -713,7 +721,7 @@ export class AiApplicationService {
         if (!changed) {
           return null;
         }
-        this.uow.collectEventsFrom(latest);
+        this.collectConversationEvents(latest);
         await this.convRepo.save(latest, txId);
         return latest.title;
       });
