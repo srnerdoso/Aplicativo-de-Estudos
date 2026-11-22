@@ -218,6 +218,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const activeConversationId = useStore(supportingStore, (s: SupportingFlowsState) => s.activeConversationId);
   const chatMessages = useStore(supportingStore, (s: SupportingFlowsState) => s.chatMessages);
   const stagedOperations = useStore(supportingStore, (s: SupportingFlowsState) => s.stagedOperations);
+  const aiActivitySteps = useStore(supportingStore, (s: SupportingFlowsState) => s.aiActivitySteps);
   const isAiProcessing = useStore(supportingStore, (s: SupportingFlowsState) => s.isAiProcessing);
   const aiError = useStore(supportingStore, (s: SupportingFlowsState) => s.aiError);
   const spoilerProtectionActive = useStore(supportingStore, (s: SupportingFlowsState) => s.spoilerProtectionActive);
@@ -1098,6 +1099,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 <TutorChatPanel
                   messages={chatMessages}
                   stagedOperations={stagedOperations}
+                  activitySteps={aiActivitySteps}
                   input={chatInput}
                   isProcessing={isAiProcessing}
                   error={aiError}

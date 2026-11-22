@@ -1,11 +1,13 @@
 import React, { FormEvent, useEffect, useRef } from 'react';
 import { ChatMessage, StagedOperation } from '../../domain/ai/AiDomainModels';
+import { AgentActivityStep, formatToolActivityLabel } from '../../application/ai/AiUseCases';
 import { MarkdownMessage } from './MarkdownMessage';
 import { StagedOperationsPanel } from './StagedOperationsPanel';
 
 export interface TutorChatPanelProps {
   readonly messages: ReadonlyArray<ChatMessage>;
   readonly stagedOperations: ReadonlyArray<StagedOperation>;
+  readonly activitySteps?: ReadonlyArray<AgentActivityStep>;
   readonly input: string;
   readonly isProcessing?: boolean;
   readonly error?: string | null;
@@ -127,6 +129,7 @@ function mapStagedOperationsToMessages(
 export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   messages,
   stagedOperations,
+  activitySteps = [],
   input,
   isProcessing = false,
   error = null,
@@ -139,13 +142,21 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   onRejectStagedOperation,
 }) => {
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
+  const lastActivityStep = activitySteps[activitySteps.length - 1];
 
   useEffect(() => {
     const anchor = scrollAnchorRef.current;
     if (anchor && typeof anchor.scrollIntoView === 'function') {
       anchor.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [messages.length, stagedOperations.length, isProcessing]);
+  }, [
+    messages.length,
+    stagedOperations.length,
+    isProcessing,
+    activitySteps.length,
+    lastActivityStep?.id,
+    lastActivityStep?.status,
+  ]);
 
   const { operationsByMessageIndex, unlinkedOperations } = mapStagedOperationsToMessages(
     messages,
@@ -168,7 +179,10 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         aria-label="Mensagens da conversa com o Tutor IA"
         className="flex-1 min-h-0 overflow-y-auto space-y-5 pr-2 pb-4"
       >
-        {messages.length === 0 && stagedOperations.length === 0 ? (
+        {messages.length === 0 &&
+        stagedOperations.length === 0 &&
+        !isProcessing &&
+        activitySteps.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12 space-y-3">
             <TutorAvatar />
             <div className="space-y-1 max-w-md">
@@ -215,6 +229,42 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
                     }}
                   >
                     <MarkdownMessage content={msg.content} />
+                    {msg.toolsUsed && msg.toolsUsed.length > 0 && (
+                      <details
+                        className="rounded-xl border px-3 py-2 text-xs"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-elevated)',
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        <summary className="cursor-pointer select-none font-medium">
+                          {msg.toolsUsed.length}{' '}
+                          {msg.toolsUsed.length === 1
+                            ? 'ferramenta utilizada'
+                            : 'ferramentas utilizadas'}
+                        </summary>
+                        <ul className="mt-2 space-y-1">
+                          {msg.toolsUsed.map((toolName) => (
+                            <li
+                              key={toolName}
+                              className="flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span>{formatToolActivityLabel(toolName, 'done')}</span>
+                              <code
+                                className="px-1.5 py-0.5 rounded font-mono text-[10px]"
+                                style={{
+                                  backgroundColor: 'var(--bg-surface)',
+                                  color: 'var(--text-secondary)',
+                                }}
+                              >
+                                {toolName}
+                              </code>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                     {messageOperations.length > 0 && (
                       <StagedOperationsPanel
                         embedded
@@ -255,14 +305,85 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
               <div className="flex items-start gap-3" aria-live="polite">
                 <TutorAvatar />
                 <div
-                  className="rounded-2xl border px-4 py-3 text-xs font-medium"
+                  className="rounded-2xl border px-4 py-3 text-xs font-medium max-w-2xl flex-1 min-w-0"
                   style={{
                     backgroundColor: 'var(--bg-surface)',
                     borderColor: 'var(--border-subtle)',
                     color: 'var(--text-muted)',
                   }}
                 >
-                  Pensando...
+                  {activitySteps.length === 0 ? (
+                    'Pensando...'
+                  ) : (
+                    <ul className="space-y-1.5" aria-label="Progresso do Tutor IA">
+                      {activitySteps.map((step) => {
+                        const statusColor =
+                          step.status === 'done'
+                            ? 'var(--status-success)'
+                            : step.status === 'error'
+                              ? 'var(--status-danger)'
+                              : 'var(--accent-primary)';
+                        return (
+                          <li
+                            key={step.id}
+                            className="flex items-center gap-2 text-xs leading-snug"
+                            style={{
+                              color:
+                                step.status === 'running'
+                                  ? 'var(--text-primary)'
+                                  : 'var(--text-muted)',
+                            }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex items-center justify-center w-3.5 h-3.5 shrink-0"
+                              style={{ color: statusColor }}
+                            >
+                              {step.status === 'running' ? (
+                                <svg
+                                  className="w-3.5 h-3.5 animate-spin"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.4"
+                                  strokeLinecap="round"
+                                >
+                                  <path d="M12 2a10 10 0 0 1 10 10" />
+                                </svg>
+                              ) : step.status === 'done' ? (
+                                <svg
+                                  className="w-3.5 h-3.5"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.6"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              ) : (
+                                <svg
+                                  className="w-3.5 h-3.5"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.4"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <circle cx="12" cy="12" r="10" />
+                                  <line x1="12" y1="8" x2="12" y2="12" />
+                                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                                </svg>
+                              )}
+                            </span>
+                            <span className="truncate">{step.label}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
               </div>
             )}
