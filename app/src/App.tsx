@@ -11,6 +11,8 @@ import { RagIndexingToast } from './presentation/components/RagIndexingToast';
 import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
 import { TutorChatPanel } from './presentation/components/TutorChatPanel';
 import { SimulationsPanel } from './presentation/components/SimulationsPanel';
+import { SimulationQuestionOptions } from './presentation/components/SimulationQuestionOptions';
+import { AttemptResultView } from './presentation/components/AttemptResultView';
 import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQuestionsPanel';
 
 // Composition Root & Stores
@@ -18,7 +20,11 @@ import {
   StudyAppCompositionRoot,
   createRuntimeCompositionRoot,
 } from './infrastructure/composition/CompositionRoot';
-import { createCoreStudyStore, CoreStudyState } from './presentation/stores/createCoreStudyStore';
+import {
+  createCoreStudyStore,
+  CoreStudyState,
+  resolveAttemptResponse,
+} from './presentation/stores/createCoreStudyStore';
 import {
   createSupportingFlowsStore,
   SupportingFlowsState,
@@ -157,6 +163,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
 
   const activeAttempt = useStore(coreStore, (s: CoreStudyState) => s.activeAttempt);
   const activeAttempts = useStore(coreStore, (s: CoreStudyState) => s.activeAttempts);
+  const lastFinishedAttempt = useStore(coreStore, (s: CoreStudyState) => s.lastFinishedAttempt);
   const currentQuestionIndex = useStore(coreStore, (s: CoreStudyState) => s.currentQuestionIndex);
   const simulations = useStore(coreStore, (s: CoreStudyState) => s.simulations);
   const disciplines = useStore(coreStore, (s: CoreStudyState) => s.disciplines);
@@ -282,6 +289,17 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
         if (snap.questionType === 'true_false') {
           const val = action.optionIndex === 0;
           coreStore.getState().submitAnswer(snap.questionId, { kind: 'true_false', value: val });
+        } else if (snap.questionType === 'multiple_choice' && snap.options[action.optionIndex]) {
+          const targetId = snap.options[action.optionIndex].id;
+          const existing = resolveAttemptResponse(activeAttempt, snap.questionId)?.submittedAnswer;
+          const currentIds = existing?.kind === 'multiple_choice' ? existing.selectedOptionIds : [];
+          const nextIds = currentIds.includes(targetId)
+            ? currentIds.filter((id) => id !== targetId)
+            : [...currentIds, targetId];
+          coreStore.getState().submitAnswer(snap.questionId, {
+            kind: 'multiple_choice',
+            selectedOptionIds: nextIds,
+          });
         } else if (snap.options[action.optionIndex]) {
           coreStore.getState().submitAnswer(snap.questionId, {
             kind: 'single_choice',
@@ -554,46 +572,24 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   })}
                 </nav>
 
-                {currentSnapshot && (
-                  <div className="space-y-4">
-                    <p className="text-base font-medium leading-relaxed">{currentSnapshot.statement}</p>
-                    <div className="space-y-2">
-                      {currentSnapshot.questionType === 'true_false' ? (
-                        <div className="flex gap-3">
-                          <button
-                            type="button"
-                            onClick={() => coreStore.getState().submitAnswer(currentSnapshot.questionId, { kind: 'true_false', value: true })}
-                            className="px-4 py-2 rounded-lg border font-semibold text-sm cursor-pointer hover:bg-slate-500/10"
-                            style={{ borderColor: 'var(--border-strong)' }}
-                          >
-                            [1 / A] Certo (Verdadeiro)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => coreStore.getState().submitAnswer(currentSnapshot.questionId, { kind: 'true_false', value: false })}
-                            className="px-4 py-2 rounded-lg border font-semibold text-sm cursor-pointer hover:bg-slate-500/10"
-                            style={{ borderColor: 'var(--border-strong)' }}
-                          >
-                            [2 / B] Errado (Falso)
-                          </button>
-                        </div>
-                      ) : (
-                        currentSnapshot.options.map((opt, idx) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => coreStore.getState().submitAnswer(currentSnapshot.questionId, { kind: 'single_choice', selectedOptionId: opt.id })}
-                            className="w-full text-left p-3 rounded-lg border text-sm font-medium cursor-pointer hover:bg-slate-500/10"
-                            style={{ borderColor: 'var(--border-subtle)' }}
-                          >
-                            <span className="font-bold mr-2">[{idx + 1}]</span>
-                            {opt.text}
-                          </button>
-                        ))
-                      )}
+                {currentSnapshot && (() => {
+                  const activeSimulation = simulations.find((s) => s.id === activeAttempt.simulationId);
+                  const currentResponse = resolveAttemptResponse(activeAttempt, currentSnapshot.questionId);
+                  return (
+                    <div className="space-y-4">
+                      <p className="text-base font-medium leading-relaxed">{currentSnapshot.statement}</p>
+                      <SimulationQuestionOptions
+                        snapshot={currentSnapshot}
+                        response={currentResponse}
+                        correctionTiming={activeSimulation?.correctionTiming}
+                        disabled={activeAttempt.status !== 'in_progress'}
+                        onSubmitAnswer={(ans) =>
+                          coreStore.getState().submitAnswer(currentSnapshot.questionId, ans)
+                        }
+                      />
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="flex justify-between pt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   <div className="flex gap-2">
@@ -615,14 +611,25 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                     >
                       Próxima → (ArrowRight)
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => coreStore.getState().toggleFlagReview()}
-                      className="px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      Marcar Revisão (M)
-                    </button>
+                    {(() => {
+                      const currentIsFlagged = currentSnapshot
+                        ? resolveAttemptResponse(activeAttempt, currentSnapshot.questionId)?.flaggedForReview === true
+                        : false;
+                      return (
+                        <button
+                          type="button"
+                          aria-pressed={currentIsFlagged}
+                          onClick={() => coreStore.getState().toggleFlagReview()}
+                          className="px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer transition-all"
+                          style={{
+                            borderColor: currentIsFlagged ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                            backgroundColor: currentIsFlagged ? 'var(--bg-elevated)' : 'transparent',
+                          }}
+                        >
+                          {currentIsFlagged ? 'Marcada para Revisão (M)' : 'Marcar Revisão (M)'}
+                        </button>
+                      );
+                    })()}
                   </div>
                   <div className="flex gap-2">
                     <button
@@ -644,6 +651,14 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   </div>
                 </div>
               </div>
+            ) : lastFinishedAttempt ? (
+              <AttemptResultView
+                attempt={lastFinishedAttempt}
+                simulationTitle={simulations.find((s) => s.id === lastFinishedAttempt.simulationId)?.title}
+                onBackToSimulations={() => coreStore.getState().clearLastFinishedAttempt()}
+                onViewAnalytics={() => setActiveSection('analytics')}
+                onRetrySimulation={(simId) => coreStore.getState().startAttempt(simId)}
+              />
             ) : (
               <div className="p-8 text-center rounded-xl border border-dashed space-y-3" style={{ borderColor: 'var(--border-strong)' }}>
                 <p className="text-sm opacity-75">Nenhum simulado em andamento no momento.</p>

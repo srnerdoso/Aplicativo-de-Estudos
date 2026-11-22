@@ -20,6 +20,7 @@ import {
 import {
   AttemptApplicationService,
   AttemptDto,
+  QuestionResponseDto,
 } from '../../application/simulation/AttemptApplicationService';
 import { WeakPointRecord } from '../../domain/analytics/WeakPointModels';
 import { SubmittedAnswer } from '../../domain/simulation/QuestionResponse';
@@ -64,6 +65,7 @@ export interface CoreStudyState {
   simulations: SimulationDto[];
   activeAttempt: AttemptDto | null;
   activeAttempts: AttemptDto[];
+  lastFinishedAttempt: AttemptDto | null;
   currentQuestionIndex: number;
   loadSimulations: () => Promise<void>;
   loadActiveAttempts: () => Promise<void>;
@@ -77,6 +79,7 @@ export interface CoreStudyState {
   previousQuestion: () => void;
   goToQuestion: (index: number) => void;
   finishAttempt: (elapsedSeconds?: number) => Promise<void>;
+  clearLastFinishedAttempt: () => void;
   startAndFinishQuickAttempt: (
     attemptId: string,
     simulationId: string,
@@ -88,6 +91,25 @@ export interface CoreStudyState {
   dashboardSummary: DashboardSummaryDto | null;
   loadWeakPoints: () => Promise<void>;
   loadDashboardSummary: (periodDays?: number) => Promise<void>;
+}
+
+export function resolveAttemptResponse(
+  attempt: AttemptDto | null,
+  questionId: string
+): QuestionResponseDto | null {
+  if (!attempt || !attempt.responses) return null;
+  if (attempt.responses instanceof Map) {
+    return attempt.responses.get(questionId) ?? null;
+  }
+  const record = attempt.responses as unknown as Record<string, QuestionResponseDto | undefined>;
+  return record[questionId] ?? null;
+}
+
+export function resolveSubmittedAnswer(
+  attempt: AttemptDto | null,
+  questionId: string
+): SubmittedAnswer | null {
+  return resolveAttemptResponse(attempt, questionId)?.submittedAnswer ?? null;
 }
 
 export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
@@ -123,6 +145,7 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
     simulations: [],
     activeAttempt: null,
     activeAttempts: [],
+    lastFinishedAttempt: null,
     currentQuestionIndex: 0,
     weakPoints: [],
     dashboardSummary: null,
@@ -286,6 +309,7 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       set((state) => ({
         activeAttempt: attempt,
         activeAttempts: upsertActiveAttemptInList(state.activeAttempts, attempt),
+        lastFinishedAttempt: null,
         currentQuestionIndex: 0,
       }));
     },
@@ -346,17 +370,12 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       if (!active) throw new Error('No active attempt to submit answer to.');
 
       const runner = resolveAttemptApp();
-      let updated: AttemptDto;
-      try {
-        updated = await runner.submitAnswer({
-          attemptId: active.id,
-          questionId,
-          answer,
-          deltaTimeSeconds: deltaSeconds,
-        });
-      } catch {
-        updated = await runner.submitAnswer(active.id, questionId, answer, deltaSeconds);
-      }
+      const updated: AttemptDto = await runner.submitAnswer(
+        active.id,
+        questionId,
+        answer,
+        deltaSeconds
+      );
 
       set((state) => ({
         activeAttempt: updated,
@@ -430,18 +449,29 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       const runner = resolveAttemptApp();
       const seconds = elapsedSeconds ?? active.elapsedSeconds ?? 60;
 
-      try {
-        await runner.finishAttempt({ attemptId: active.id, elapsedSeconds: seconds });
-      } catch {
-        await runner.finishAttempt(active.id, seconds);
+      let finished: AttemptDto | null =
+        (await runner.finishAttempt(active.id, seconds)) ?? null;
+      if (!finished && typeof runner.getAttempt === 'function') {
+        finished = (await runner.getAttempt(active.id)) ?? null;
       }
 
       const updatedWeakPoints = await deps.analyticsApp.listWeakPoints();
+      const updatedSummary =
+        typeof deps.analyticsApp?.getDashboardSummary === 'function'
+          ? await deps.analyticsApp.getDashboardSummary()
+          : get().dashboardSummary;
+
       set((state) => ({
         activeAttempt: null,
         activeAttempts: state.activeAttempts.filter((a) => a.id !== active.id),
+        lastFinishedAttempt: finished,
         weakPoints: updatedWeakPoints,
+        dashboardSummary: updatedSummary,
       }));
+    },
+
+    clearLastFinishedAttempt: () => {
+      set({ lastFinishedAttempt: null });
     },
 
     startAndFinishQuickAttempt: async (attemptId, simulationId, answers) => {
