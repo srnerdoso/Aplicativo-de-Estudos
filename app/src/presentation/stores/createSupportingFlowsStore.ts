@@ -16,6 +16,7 @@ import {
   SpecialistAgentRole,
   StagedOperation,
 } from '../../domain/ai/AiDomainModels';
+import { AgentActivityStep } from '../../application/ai/AiUseCases';
 import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
 import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
 import { PullReconcileResult } from '../../application/sync/SyncUseCases';
@@ -136,6 +137,7 @@ export interface SupportingFlowsState {
   activeConversationId: string | null;
   chatMessages: ChatMessage[];
   stagedOperations: StagedOperation[];
+  aiActivitySteps: ReadonlyArray<AgentActivityStep>;
   isAiProcessing: boolean;
   spoilerProtectionActive: boolean;
   aiError: string | null;
@@ -229,6 +231,19 @@ function computeContentFingerprint(text: string): string {
 function stripFileExtension(fileName: string): string {
   const idx = fileName.lastIndexOf('.');
   return idx > 0 ? fileName.slice(0, idx) : fileName;
+}
+
+export function upsertAgentActivityStep(
+  steps: ReadonlyArray<AgentActivityStep>,
+  nextStep: AgentActivityStep,
+): AgentActivityStep[] {
+  const existingIndex = steps.findIndex((s) => s.id === nextStep.id);
+  if (existingIndex === -1) {
+    return [...steps, nextStep];
+  }
+  const updated = [...steps];
+  updated[existingIndex] = nextStep;
+  return updated;
 }
 
 export function createSupportingFlowsStore(
@@ -486,6 +501,7 @@ export function createSupportingFlowsStore(
     activeConversationId: null,
     chatMessages: [],
     stagedOperations: [],
+    aiActivitySteps: [],
     isAiProcessing: false,
     spoilerProtectionActive: false,
     aiError: null,
@@ -528,7 +544,7 @@ export function createSupportingFlowsStore(
     },
 
     selectConversation: async (conversationId) => {
-      set({ aiError: null });
+      set({ aiError: null, aiActivitySteps: [] });
       try {
         const conv = await root.aiApp.getConversation(conversationId);
         if (!conv) {
@@ -539,6 +555,7 @@ export function createSupportingFlowsStore(
           activeConversationId: conv.id,
           chatMessages: [...conv.messages],
           stagedOperations: [...conv.stagedOperations],
+          aiActivitySteps: [],
           spoilerProtectionActive: false,
         });
       } catch (err: unknown) {
@@ -551,6 +568,7 @@ export function createSupportingFlowsStore(
         activeConversationId: null,
         chatMessages: [],
         stagedOperations: [],
+        aiActivitySteps: [],
         spoilerProtectionActive: false,
         aiError: null,
       });
@@ -599,7 +617,27 @@ export function createSupportingFlowsStore(
         convId = await get().startAiConversation();
       }
 
-      set({ isAiProcessing: true, aiError: null });
+      const previousMessages = [...get().chatMessages];
+      const optimisticMessage: ChatMessage = {
+        id: `optimistic-${Date.now()}`,
+        role: 'user',
+        content: message,
+        timestamp: new Date().toISOString(),
+      };
+      const ragRunningStep: AgentActivityStep = {
+        id: 'rag-search',
+        kind: 'rag_search',
+        label: 'Buscando nos materiais RAG...',
+        status: 'running',
+        timestamp: new Date().toISOString(),
+      };
+
+      set({
+        isAiProcessing: true,
+        aiError: null,
+        chatMessages: [...previousMessages, optimisticMessage],
+        aiActivitySteps: [ragRunningStep],
+      });
       try {
         if (get().skills.length === 0 && typeof root.aiApp.ensureBuiltinSkills === 'function') {
           try {
@@ -646,9 +684,30 @@ export function createSupportingFlowsStore(
             headingPath: c.headingPath,
             excerpt: c.excerpt,
           }));
+          set((state) => ({
+            aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, {
+              id: 'rag-search',
+              kind: 'rag_search',
+              label:
+                ragContext.length > 0
+                  ? `Busca RAG concluída (${ragContext.length} trecho${ragContext.length > 1 ? 's' : ''})`
+                  : 'Busca RAG concluída (sem trechos relevantes)',
+              status: 'done',
+              timestamp: new Date().toISOString(),
+            }),
+          }));
         } catch (err: unknown) {
           logRagAutoSearchFailure(err);
           ragContext = [];
+          set((state) => ({
+            aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, {
+              id: 'rag-search',
+              kind: 'rag_search',
+              label: 'Busca RAG indisponível',
+              status: 'error',
+              timestamp: new Date().toISOString(),
+            }),
+          }));
         }
 
         const result = await root.aiApp.sendMessage({
@@ -657,6 +716,11 @@ export function createSupportingFlowsStore(
           modelId: get().globalAiModel,
           ragContext,
           attemptContext,
+          onStep: (step) => {
+            set((state) => ({
+              aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, step),
+            }));
+          },
         });
 
         const conv = await root.repositories.conversation.findById(convId);
@@ -701,10 +765,14 @@ export function createSupportingFlowsStore(
             });
         }
       } catch (err: unknown) {
-        set({ aiError: err instanceof Error ? err.message : String(err) });
+        set({
+          chatMessages: previousMessages,
+          aiActivitySteps: [],
+          aiError: err instanceof Error ? err.message : String(err),
+        });
         throw err;
       } finally {
-        set({ isAiProcessing: false });
+        set({ isAiProcessing: false, aiActivitySteps: [] });
       }
     },
 
