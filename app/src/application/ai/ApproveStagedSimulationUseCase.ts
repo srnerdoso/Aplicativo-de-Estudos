@@ -1,0 +1,186 @@
+import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
+import { Question } from '../../domain/question/Question';
+import { ThematicClassification } from '../../domain/question/ThematicClassification';
+import { ISimulationRepository } from '../../domain/simulation/ISimulationRepository';
+import { Simulation } from '../../domain/simulation/Simulation';
+import { DifficultyLevelVo } from '../../domain/shared/DifficultyLevel';
+import { InvariantViolationException } from '../../domain/shared/DomainException';
+import { HybridLogicalClock } from '../../domain/shared/HybridLogicalClock';
+import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
+import { SyncMetadata } from '../../domain/shared/SyncMetadata';
+import {
+  QuestionApplicationService,
+  QuestionCreationInput,
+} from '../question/QuestionApplicationService';
+
+export interface StagedNewQuestionInput extends Omit<QuestionCreationInput, 'isDraft'> {
+  disciplineId?: string;
+  subjectId?: string | null;
+  subtopicId?: string | null;
+}
+
+export interface StagedSimulationWithNewQuestionsPayload {
+  id?: string;
+  title: string;
+  description?: string;
+  mode?: 'manual' | 'criteria' | 'recovery';
+  questionIds?: string[];
+  newQuestions?: StagedNewQuestionInput[];
+  criteria?: { nodeRefIds: string[]; difficulties?: string[]; count?: number };
+  timeLimitSeconds?: number | null;
+}
+
+export class ApproveStagedSimulationUseCase {
+  constructor(
+    private readonly uow: IUnitOfWork,
+    private readonly questionRepo: IQuestionRepository,
+    private readonly simulationRepo: ISimulationRepository,
+    private readonly listActiveDisciplineIds: () => Promise<ReadonlyArray<string>>,
+    private readonly clock: HybridLogicalClock,
+  ) {}
+
+  public async execute(payload: StagedSimulationWithNewQuestionsPayload): Promise<{
+    simulationId: string;
+    createdQuestionIds: string[];
+  }> {
+    const newQuestions = Array.isArray(payload.newQuestions) ? payload.newQuestions : [];
+    const existingQuestionIds = Array.isArray(payload.questionIds) ? [...payload.questionIds] : [];
+
+    // Resolve default disciplineId outside UnitOfWork (read-only) if any newQuestion lacks one
+    const needsFallbackDiscipline = newQuestions.some(
+      (q) =>
+        (!q.disciplineId || !q.disciplineId.trim()) &&
+        (!Array.isArray(q.classifications) || q.classifications.length === 0),
+    );
+    let fallbackDisciplineId: string | null = null;
+    if (needsFallbackDiscipline) {
+      const activeDisciplines = await this.listActiveDisciplineIds();
+      fallbackDisciplineId = activeDisciplines[0] ?? null;
+    }
+
+    return this.uow.execute(async (txId) => {
+      // 1. Validate existing questionIds inside the same transaction (A-03)
+      for (const qId of existingQuestionIds) {
+        const existingQ = await this.questionRepo.findById(qId, txId);
+        if (!existingQ) {
+          throw new InvariantViolationException(
+            'A-03',
+            `Question ${qId} not found for manual simulation.`,
+          );
+        }
+        if (!existingQ.isEligibleForSimulation()) {
+          throw new InvariantViolationException(
+            'A-03',
+            `Question ${qId} is not eligible for simulation (must be published and not trashed).`,
+          );
+        }
+      }
+
+      // 2. Create and persist all newQuestions as published (ACTIVE, ai_staged) inside the same transaction
+      const createdQuestionIds: string[] = [];
+      const createdQuestions: Question[] = [];
+
+      for (let i = 0; i < newQuestions.length; i++) {
+        const item = newQuestions[i];
+        const qId =
+          item.id?.trim() ||
+          `q-ai-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 7)}`;
+
+        let classifications: ThematicClassification[] = [];
+        if (Array.isArray(item.classifications) && item.classifications.length > 0) {
+          classifications = QuestionApplicationService.normalizeClassifications(
+            item.classifications,
+          );
+        } else {
+          const discId = item.disciplineId?.trim() || fallbackDisciplineId;
+          if (!discId) {
+            throw new InvariantViolationException(
+              'Q-11',
+              'Cannot publish staged question without a valid disciplineId and no active discipline exists.',
+            );
+          }
+          classifications = [
+            new ThematicClassification({
+              disciplineId: discId,
+              subjectId: item.subjectId ?? null,
+              subtopicId: item.subtopicId ?? null,
+              isPrimary: true,
+            }),
+          ];
+        }
+
+        const content = QuestionApplicationService.buildContentFromInput(
+          {
+            kind: item.kind,
+            options: item.options,
+            correctOptionId: item.correctOptionId,
+            correctOptionIds: item.correctOptionIds,
+            items: item.items,
+            trueFalseValue: item.trueFalseValue,
+            assertion: item.assertion,
+            reason: item.reason,
+            relationType: item.relationType,
+            referenceAnswer: item.referenceAnswer,
+            expectedKeywords: item.expectedKeywords,
+            maxScore: item.maxScore,
+          },
+          item.statement,
+        );
+
+        const syncMetadata = SyncMetadata.createInitial(
+          this.clock.now().toString(),
+          `q-hash-${qId}`,
+        );
+
+        const question = Question.createPublished({
+          id: qId,
+          statement: item.statement,
+          statementFormat: item.statementFormat,
+          difficulty: DifficultyLevelVo.from(item.difficulty),
+          content,
+          explanation: item.explanation,
+          classifications,
+          originKind: 'ai_staged',
+          tags: item.tags,
+          syncMetadata,
+        });
+
+        await this.questionRepo.save(question, txId);
+        createdQuestions.push(question);
+        createdQuestionIds.push(question.id);
+      }
+
+      // 3. Create and persist Simulation referencing existing + newly created questions
+      const allQuestionIds = [...existingQuestionIds, ...createdQuestionIds];
+      const simId =
+        payload.id?.trim() ||
+        `sim-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const simSync = SyncMetadata.createInitial(
+        this.clock.now().toString(),
+        `sim-hash-${simId}`,
+      );
+
+      const simulation = Simulation.createManual({
+        id: simId,
+        title: payload.title,
+        description: payload.description,
+        questionIds: allQuestionIds,
+        timeLimitSeconds: payload.timeLimitSeconds,
+        syncMetadata: simSync,
+      });
+
+      await this.simulationRepo.save(simulation, txId);
+
+      // 4. Collect domain events from all aggregates (dispatched only after commit)
+      for (const q of createdQuestions) {
+        this.uow.collectEventsFrom(q);
+      }
+      this.uow.collectEventsFrom(simulation);
+
+      return {
+        simulationId: simulation.id,
+        createdQuestionIds,
+      };
+    });
+  }
+}

@@ -152,6 +152,10 @@ export interface SupportingFlowsState {
     operationId: string,
     decision: 'approved' | 'rejected',
   ) => Promise<StagedOperation | null>;
+  updateStagedOperationPayload: (
+    operationId: string,
+    nextPayloadJson: string,
+  ) => Promise<void>;
   loadSkills: () => Promise<void>;
   toggleSkillEnabled: (skillId: string, enabled: boolean) => Promise<void>;
   registerSkill: (input: {
@@ -581,6 +585,15 @@ export function createSupportingFlowsStore(
 
       set({ isAiProcessing: true, aiError: null });
       try {
+        if (get().skills.length === 0 && typeof root.aiApp.ensureBuiltinSkills === 'function') {
+          try {
+            const skills = await root.aiApp.ensureBuiltinSkills();
+            set({ skills });
+          } catch {
+            // ignore in partial mocks
+          }
+        }
+
         // Enforce AntiSpoilerPolicy via attempt context
         const activeAttempt = await root.attemptApp.getActiveAttempt();
         let attemptContext: any = undefined;
@@ -690,6 +703,23 @@ export function createSupportingFlowsStore(
         const nextStaged = conv ? [...conv.stagedOperations] : [];
         set({ stagedOperations: nextStaged });
         return resolved ?? nextStaged.find((op) => op.operationId === operationId) ?? null;
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isAiProcessing: false });
+      }
+    },
+
+    updateStagedOperationPayload: async (operationId, nextPayloadJson) => {
+      const convId = get().activeConversationId;
+      if (!convId) throw new Error('No active conversation to update staged operation');
+
+      set({ isAiProcessing: true, aiError: null });
+      try {
+        await root.aiApp.updateStagedOperationPayload(convId, operationId, nextPayloadJson);
+        const conv = await root.repositories.conversation.findById(convId);
+        set({ stagedOperations: conv ? [...conv.stagedOperations] : get().stagedOperations });
       } catch (err: unknown) {
         set({ aiError: err instanceof Error ? err.message : String(err) });
         throw err;

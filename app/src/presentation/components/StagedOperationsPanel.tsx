@@ -7,6 +7,7 @@ export interface StagedOperationsPanelProps {
   embedded?: boolean;
   onApprove: (operationId: string) => void | Promise<void>;
   onReject: (operationId: string) => void | Promise<void>;
+  onUpdatePayload?: (operationId: string, nextPayloadJson: string) => void | Promise<void>;
 }
 
 type AlternativeItem =
@@ -32,9 +33,49 @@ interface ParsedDraftSimulationPayload {
   mode?: string;
   questionCount?: number;
   questionIds?: string[];
+  newQuestions?: ParsedDraftQuestionPayload[];
   criteria?: { count?: number };
   timeLimitMinutes?: number | null;
   timeLimitSeconds?: number | null;
+}
+
+export function removeNewQuestionFromSimulationPayload(
+  payloadJson: string,
+  index: number,
+): string {
+  const parsed = safeParsePayload(payloadJson);
+  if (!parsed || !Array.isArray(parsed.newQuestions)) {
+    return payloadJson;
+  }
+  const nextNewQuestions = parsed.newQuestions.filter((_, i) => i !== index);
+  return JSON.stringify({
+    ...parsed,
+    newQuestions: nextNewQuestions,
+  });
+}
+
+export function updateNewQuestionStatementInSimulationPayload(
+  payloadJson: string,
+  index: number,
+  nextStatement: string,
+): string {
+  const parsed = safeParsePayload(payloadJson);
+  if (!parsed || !Array.isArray(parsed.newQuestions)) {
+    return payloadJson;
+  }
+  const nextNewQuestions = parsed.newQuestions.map((item, i) => {
+    if (i !== index || !item || typeof item !== 'object') {
+      return item;
+    }
+    return {
+      ...(item as Record<string, unknown>),
+      statement: nextStatement,
+    };
+  });
+  return JSON.stringify({
+    ...parsed,
+    newQuestions: nextNewQuestions,
+  });
 }
 
 function safeParsePayload(payloadJson: string): Record<string, unknown> | null {
@@ -267,7 +308,17 @@ function renderQuestionPreview(payload: ParsedDraftQuestionPayload) {
   );
 }
 
-function renderSimulationPreview(payload: ParsedDraftSimulationPayload) {
+function renderSimulationPreview(
+  payload: ParsedDraftSimulationPayload,
+  options?: {
+    operationId: string;
+    payloadJson: string;
+    canEdit: boolean;
+    isProcessing: boolean;
+    onUpdatePayload?: (operationId: string, nextPayloadJson: string) => void | Promise<void>;
+  },
+) {
+  const newQuestions = Array.isArray(payload.newQuestions) ? payload.newQuestions : [];
   const count =
     typeof payload.questionCount === 'number'
       ? payload.questionCount
@@ -287,7 +338,7 @@ function renderSimulationPreview(payload: ParsedDraftSimulationPayload) {
         : 'Sem limite';
 
   return (
-    <div className="space-y-2 text-xs">
+    <div className="space-y-2.5 text-xs">
       {payload.title && (
         <p className="text-sm font-medium leading-relaxed" style={{ color: 'var(--text-primary)' }}>
           {payload.title}
@@ -305,10 +356,103 @@ function renderSimulationPreview(payload: ParsedDraftSimulationPayload) {
             <strong>Questões:</strong> {count}
           </span>
         )}
+        {newQuestions.length > 0 && (
+          <span style={{ color: 'var(--accent-primary)' }}>
+            <strong>+ {newQuestions.length} questão(ões) inédita(s)</strong>
+          </span>
+        )}
         <span>
           <strong>Tempo limite:</strong> {formattedTimeLimit}
         </span>
       </div>
+
+      {newQuestions.length > 0 && (
+        <ul
+          aria-label="Questões inéditas propostas para este simulado"
+          className="space-y-2 pt-1"
+        >
+          {newQuestions.map((q, idx) => (
+            <li
+              key={`new-q-${idx}`}
+              className="p-2.5 rounded-lg border space-y-1.5"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p
+                  className="text-xs leading-relaxed flex-1"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <span className="font-semibold">#{idx + 1}</span>{' '}
+                  {q.statement || 'Enunciado não informado'}
+                </p>
+                {options?.canEdit && options.onUpdatePayload && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={options.isProcessing}
+                      aria-label={`Editar enunciado da questão ${idx + 1}`}
+                      onClick={() => {
+                        const next =
+                          typeof window !== 'undefined' && typeof window.prompt === 'function'
+                            ? window.prompt('Editar enunciado da questão:', q.statement ?? '')
+                            : null;
+                        if (next !== null && next.trim().length > 0) {
+                          const nextJson = updateNewQuestionStatementInSimulationPayload(
+                            options.payloadJson,
+                            idx,
+                            next.trim(),
+                          );
+                          void options.onUpdatePayload?.(options.operationId, nextJson);
+                        }
+                      }}
+                      className="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer disabled:opacity-50"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={options.isProcessing}
+                      aria-label={`Remover questão ${idx + 1}`}
+                      onClick={() => {
+                        const nextJson = removeNewQuestionFromSimulationPayload(
+                          options.payloadJson,
+                          idx,
+                        );
+                        void options.onUpdatePayload?.(options.operationId, nextJson);
+                      }}
+                      className="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer disabled:opacity-50"
+                      style={{
+                        borderColor: 'color-mix(in srgb, var(--status-danger) 50%, transparent)',
+                        color: 'var(--status-danger)',
+                      }}
+                    >
+                      Remover
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div
+                className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <span>
+                  <strong>Tipo:</strong> {formatQuestionKind(q.kind)}
+                </span>
+                <span>
+                  <strong>Dificuldade:</strong> {formatDifficulty(q.difficulty)}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -332,6 +476,7 @@ export const StagedOperationsPanel: React.FC<StagedOperationsPanelProps> = ({
   embedded = false,
   onApprove,
   onReject,
+  onUpdatePayload,
 }) => {
   if (operations.length === 0) {
     return null;
@@ -437,7 +582,13 @@ export const StagedOperationsPanel: React.FC<StagedOperationsPanelProps> = ({
                 renderQuestionPreview(parsed as ParsedDraftQuestionPayload)
               )}
               {parsed && op.kind === 'create_draft_simulation' && (
-                renderSimulationPreview(parsed as ParsedDraftSimulationPayload)
+                renderSimulationPreview(parsed as ParsedDraftSimulationPayload, {
+                  operationId: op.operationId,
+                  payloadJson: op.payloadJson,
+                  canEdit: isPending,
+                  isProcessing,
+                  onUpdatePayload,
+                })
               )}
 
               <div

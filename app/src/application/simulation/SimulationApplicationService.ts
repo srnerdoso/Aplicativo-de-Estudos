@@ -86,7 +86,7 @@ export class SimulationApplicationService {
 
       // Verify that all question IDs exist and are published/eligible (Q-11, A-03)
       for (const qId of input.questionIds) {
-        const q = await this.questionRepo.findById(qId);
+        const q = await this.questionRepo.findById(qId, txId);
         if (!q) {
           throw new InvariantViolationException(
             'A-03',
