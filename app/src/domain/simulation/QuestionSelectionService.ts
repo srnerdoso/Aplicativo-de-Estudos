@@ -1,4 +1,5 @@
 import { InvariantViolationException } from '../shared/DomainException';
+import { createSeededRandom } from '../shared/SeededPrng';
 import { Question } from '../question/Question';
 import { SelectionCriteria } from './SelectionCriteria';
 
@@ -87,9 +88,9 @@ export class QuestionSelectionService {
     // 8. Randomization or slice
     const selected = [...pool];
     if (criteria.randomize) {
-      // Deterministic pseudo-random if seed is given, else standard shuffle
+      const rng = criteria.seed ? createSeededRandom(criteria.seed) : Math.random;
       for (let i = selected.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(rng() * (i + 1));
         [selected[i], selected[j]] = [selected[j], selected[i]];
       }
     }
