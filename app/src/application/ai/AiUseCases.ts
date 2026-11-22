@@ -26,6 +26,96 @@ import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
 import { SyncMetadata } from '../../domain/shared/SyncMetadata';
 import { InvariantViolationException } from '../../domain/shared/DomainException';
 
+export type AgentActivityKind = 'rag_search' | 'thinking' | 'tool_call' | 'tool_result' | 'staging';
+export type AgentActivityStatus = 'running' | 'done' | 'error';
+
+export interface AgentActivityStep {
+  readonly id: string;
+  readonly kind: AgentActivityKind;
+  readonly label: string;
+  readonly toolName?: string;
+  readonly status: AgentActivityStatus;
+  readonly timestamp: string;
+}
+
+const TOOL_ACTIVITY_LABELS: Record<
+  string,
+  { running: string; done: string; error: string }
+> = {
+  search_questions: {
+    running: 'Buscando questões no banco local...',
+    done: 'Questões consultadas no banco local',
+    error: 'Erro ao buscar questões no banco local',
+  },
+  get_question: {
+    running: 'Consultando detalhes da questão...',
+    done: 'Detalhes da questão consultados',
+    error: 'Erro ao consultar detalhes da questão',
+  },
+  get_performance: {
+    running: 'Analisando seu desempenho e pontos fracos...',
+    done: 'Desempenho e pontos fracos analisados',
+    error: 'Erro ao analisar desempenho',
+  },
+  list_materials: {
+    running: 'Listando seus materiais de estudo...',
+    done: 'Materiais de estudo listados',
+    error: 'Erro ao listar materiais de estudo',
+  },
+  read_pdf: {
+    running: 'Lendo conteúdo do material (PDF)...',
+    done: 'Conteúdo do material (PDF) lido',
+    error: 'Erro ao ler conteúdo do material (PDF)',
+  },
+  search_documents: {
+    running: 'Pesquisando trechos nos materiais locais...',
+    done: 'Trechos relevantes encontrados nos materiais',
+    error: 'Erro ao pesquisar nos materiais locais',
+  },
+  create_draft_question: {
+    running: 'Preparando rascunho de questão...',
+    done: 'Rascunho de questão preparado para revisão',
+    error: 'Erro ao preparar rascunho de questão',
+  },
+  create_draft_simulation: {
+    running: 'Preparando rascunho de simulado...',
+    done: 'Rascunho de simulado preparado para revisão',
+    error: 'Erro ao preparar rascunho de simulado',
+  },
+};
+
+export function formatToolActivityLabel(
+  toolName: string,
+  phase: 'running' | 'done' | 'error',
+): string {
+  const entry = TOOL_ACTIVITY_LABELS[toolName];
+  if (entry) {
+    return entry[phase];
+  }
+  if (phase === 'running') {
+    return `Executando ferramenta ${toolName}...`;
+  }
+  if (phase === 'done') {
+    return `Ferramenta ${toolName} concluída`;
+  }
+  return `Erro ao executar ferramenta ${toolName}`;
+}
+
+function emitActivityStep(
+  onStep: ((step: AgentActivityStep) => void) | undefined,
+  step: Omit<AgentActivityStep, 'timestamp'>,
+): void {
+  if (!onStep) return;
+  try {
+    onStep({
+      ...step,
+      timestamp: new Date().toISOString(),
+    });
+  } catch {
+    // Observer errors must never abort AI execution or conversation persistence.
+  }
+}
+
 export interface SendMessageInput {
   conversationId: string;
   userMessage: string;
@@ -39,6 +129,7 @@ export interface SendMessageInput {
     statement: string;
     officialAnswerExplanation?: string | null;
   };
+  onStep?: (step: AgentActivityStep) => void;
 }
 
 export interface DraftQuestionPayload {
@@ -457,14 +548,42 @@ export class AiApplicationService {
       const toolTurns: AiToolTurn[] = [];
 
       for (let iteration = 0; iteration < MAX_TOOL_CALL_ITERATIONS; iteration++) {
-        const providerResponse = await this.aiProvider.generateWithTools(input.userMessage, {
-          systemInstruction,
-          ...(input.modelId ? { modelId: input.modelId } : {}),
-          ...(history.length > 0 ? { history } : {}),
-          ...(input.ragContext ? { ragContext: input.ragContext } : {}),
-          toolDeclarations,
-          ...(toolTurns.length > 0 ? { toolTurns } : {}),
+        const thinkingStepId = `thinking-${iteration}`;
+        const thinkingLabel =
+          iteration === 0 ? 'Analisando sua solicitação...' : 'Sintetizando resposta...';
+        emitActivityStep(input.onStep, {
+          id: thinkingStepId,
+          kind: 'thinking',
+          label: thinkingLabel,
+          status: 'running',
         });
+
+        let providerResponse;
+        try {
+          providerResponse = await this.aiProvider.generateWithTools(input.userMessage, {
+            systemInstruction,
+            ...(input.modelId ? { modelId: input.modelId } : {}),
+            ...(history.length > 0 ? { history } : {}),
+            ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+            toolDeclarations,
+            ...(toolTurns.length > 0 ? { toolTurns } : {}),
+          });
+          emitActivityStep(input.onStep, {
+            id: thinkingStepId,
+            kind: 'thinking',
+            label:
+              iteration === 0 ? 'Solicitação analisada' : 'Resposta sintetizada',
+            status: 'done',
+          });
+        } catch (err) {
+          emitActivityStep(input.onStep, {
+            id: thinkingStepId,
+            kind: 'thinking',
+            label: 'Erro ao consultar o modelo de IA',
+            status: 'error',
+          });
+          throw err;
+        }
 
         if (providerResponse.text && providerResponse.text.trim().length > 0) {
           aiReply = providerResponse.text;
@@ -478,97 +597,130 @@ export class AiApplicationService {
 
         for (let callIdx = 0; callIdx < providerResponse.toolCalls.length; callIdx++) {
           const call = providerResponse.toolCalls[callIdx];
-          ToolExecutionGuard.assertAllowedTools([call.name]);
-          if (spoilerProtectionActive && SPOILER_RESTRICTED_TOOLS.has(call.name)) {
-            throw new InvariantViolationException(
-              'AI-03',
-              `Tool '${call.name}' is blocked while anti-spoiler protection is active.`,
-            );
-          }
-          if (!effectiveAllowedSet.has(call.name)) {
-            throw new InvariantViolationException(
-              'AI-06',
-              `Tool '${call.name}' is not allowed by the currently active skills.`,
-            );
-          }
+          const toolStepId = `tool-${iteration}-${callIdx}-${call.name}`;
+          const toolKind: AgentActivityKind =
+            call.name === 'create_draft_question' || call.name === 'create_draft_simulation'
+              ? 'staging'
+              : 'tool_call';
 
-          toolsUsed.add(call.name);
-          const args = call.args ?? {};
+          emitActivityStep(input.onStep, {
+            id: toolStepId,
+            kind: toolKind,
+            label: formatToolActivityLabel(call.name, 'running'),
+            toolName: call.name,
+            status: 'running',
+          });
 
-          if (call.name === 'create_draft_question') {
-            const operationId = `op-q-${Date.now()}-${iteration}-${callIdx}`;
-            const rawSummary =
-              typeof args.summary === 'string' && args.summary.trim().length > 0
-                ? args.summary.trim()
-                : typeof args.statement === 'string' && args.statement.trim().length > 0
-                  ? `Questão em rascunho: ${args.statement.trim().slice(0, 80)}`
-                  : 'Rascunho de questão proposto pela IA';
-            const staged = await this.generateQuestionDraft({
-              conversationId: input.conversationId,
-              operationId,
-              summary: rawSummary,
-              questionDataJson: JSON.stringify(args),
-              messageId: assistantMessageId,
+          try {
+            ToolExecutionGuard.assertAllowedTools([call.name]);
+            if (spoilerProtectionActive && SPOILER_RESTRICTED_TOOLS.has(call.name)) {
+              throw new InvariantViolationException(
+                'AI-03',
+                `Tool '${call.name}' is blocked while anti-spoiler protection is active.`,
+              );
+            }
+            if (!effectiveAllowedSet.has(call.name)) {
+              throw new InvariantViolationException(
+                'AI-06',
+                `Tool '${call.name}' is not allowed by the currently active skills.`,
+              );
+            }
+
+            toolsUsed.add(call.name);
+            const args = call.args ?? {};
+
+            if (call.name === 'create_draft_question') {
+              const operationId = `op-q-${Date.now()}-${iteration}-${callIdx}`;
+              const rawSummary =
+                typeof args.summary === 'string' && args.summary.trim().length > 0
+                  ? args.summary.trim()
+                  : typeof args.statement === 'string' && args.statement.trim().length > 0
+                    ? `Questão em rascunho: ${args.statement.trim().slice(0, 80)}`
+                    : 'Rascunho de questão proposto pela IA';
+              const staged = await this.generateQuestionDraft({
+                conversationId: input.conversationId,
+                operationId,
+                summary: rawSummary,
+                questionDataJson: JSON.stringify(args),
+                messageId: assistantMessageId,
+              });
+              stagedOperations.push(staged);
+              turnResults.push({
+                callId: call.callId,
+                name: call.name,
+                result: {
+                  status: 'pending_review',
+                  operationId: staged.operationId,
+                  kind: staged.kind,
+                  summary: staged.summary,
+                  message: 'Questão salva em staging aguardando aprovação explícita do usuário.',
+                },
+              });
+            } else if (call.name === 'create_draft_simulation') {
+              SkillCompositionPolicy.assertSimulationPayloadAllowed(args, effectiveAllowedSet);
+              const operationId = `op-sim-${Date.now()}-${iteration}-${callIdx}`;
+              const rawSummary =
+                typeof args.summary === 'string' && args.summary.trim().length > 0
+                  ? args.summary.trim()
+                  : typeof args.title === 'string' && args.title.trim().length > 0
+                    ? `Simulado em rascunho: ${args.title.trim()}`
+                    : 'Rascunho de simulado proposto pela IA';
+              const staged = await this.generateSimulationDraft({
+                conversationId: input.conversationId,
+                operationId,
+                summary: rawSummary,
+                simulationDataJson: JSON.stringify(args),
+                messageId: assistantMessageId,
+              });
+              stagedOperations.push(staged);
+              turnResults.push({
+                callId: call.callId,
+                name: call.name,
+                result: {
+                  status: 'pending_review',
+                  operationId: staged.operationId,
+                  kind: staged.kind,
+                  summary: staged.summary,
+                  message: 'Simulado salvo em staging aguardando aprovação explícita do usuário.',
+                },
+              });
+            } else if (this.toolExecutor) {
+              const result = await this.toolExecutor(call.name, args, {
+                conversationId: input.conversationId,
+                spoilerProtectionActive,
+              });
+              turnResults.push({
+                callId: call.callId,
+                name: call.name,
+                result,
+              });
+            } else {
+              turnResults.push({
+                callId: call.callId,
+                name: call.name,
+                result: {
+                  status: 'unavailable',
+                  message: `Tool executor não configurado para '${call.name}'.`,
+                },
+              });
+            }
+
+            emitActivityStep(input.onStep, {
+              id: toolStepId,
+              kind: toolKind,
+              label: formatToolActivityLabel(call.name, 'done'),
+              toolName: call.name,
+              status: 'done',
             });
-            stagedOperations.push(staged);
-            turnResults.push({
-              callId: call.callId,
-              name: call.name,
-              result: {
-                status: 'pending_review',
-                operationId: staged.operationId,
-                kind: staged.kind,
-                summary: staged.summary,
-                message: 'Questão salva em staging aguardando aprovação explícita do usuário.',
-              },
+          } catch (err) {
+            emitActivityStep(input.onStep, {
+              id: toolStepId,
+              kind: toolKind,
+              label: formatToolActivityLabel(call.name, 'error'),
+              toolName: call.name,
+              status: 'error',
             });
-          } else if (call.name === 'create_draft_simulation') {
-            SkillCompositionPolicy.assertSimulationPayloadAllowed(args, effectiveAllowedSet);
-            const operationId = `op-sim-${Date.now()}-${iteration}-${callIdx}`;
-            const rawSummary =
-              typeof args.summary === 'string' && args.summary.trim().length > 0
-                ? args.summary.trim()
-                : typeof args.title === 'string' && args.title.trim().length > 0
-                  ? `Simulado em rascunho: ${args.title.trim()}`
-                  : 'Rascunho de simulado proposto pela IA';
-            const staged = await this.generateSimulationDraft({
-              conversationId: input.conversationId,
-              operationId,
-              summary: rawSummary,
-              simulationDataJson: JSON.stringify(args),
-              messageId: assistantMessageId,
-            });
-            stagedOperations.push(staged);
-            turnResults.push({
-              callId: call.callId,
-              name: call.name,
-              result: {
-                status: 'pending_review',
-                operationId: staged.operationId,
-                kind: staged.kind,
-                summary: staged.summary,
-                message: 'Simulado salvo em staging aguardando aprovação explícita do usuário.',
-              },
-            });
-          } else if (this.toolExecutor) {
-            const result = await this.toolExecutor(call.name, args, {
-              conversationId: input.conversationId,
-              spoilerProtectionActive,
-            });
-            turnResults.push({
-              callId: call.callId,
-              name: call.name,
-              result,
-            });
-          } else {
-            turnResults.push({
-              callId: call.callId,
-              name: call.name,
-              result: {
-                status: 'unavailable',
-                message: `Tool executor não configurado para '${call.name}'.`,
-              },
-            });
+            throw err;
           }
         }
 
@@ -583,12 +735,34 @@ export class AiApplicationService {
         aiReply = `Preparei ${stagedOperations.length} operação(ões) em rascunho aguardando sua aprovação explícita:\n${summaries}`;
       }
     } else {
-      aiReply = await this.aiProvider.generateResponse(input.userMessage, {
-        systemInstruction,
-        ...(input.modelId ? { modelId: input.modelId } : {}),
-        ...(history.length > 0 ? { history } : {}),
-        ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+      emitActivityStep(input.onStep, {
+        id: 'thinking-0',
+        kind: 'thinking',
+        label: 'Analisando sua solicitação...',
+        status: 'running',
       });
+      try {
+        aiReply = await this.aiProvider.generateResponse(input.userMessage, {
+          systemInstruction,
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(history.length > 0 ? { history } : {}),
+          ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+        });
+        emitActivityStep(input.onStep, {
+          id: 'thinking-0',
+          kind: 'thinking',
+          label: 'Resposta sintetizada',
+          status: 'done',
+        });
+      } catch (err) {
+        emitActivityStep(input.onStep, {
+          id: 'thinking-0',
+          kind: 'thinking',
+          label: 'Erro ao consultar o modelo de IA',
+          status: 'error',
+        });
+        throw err;
+      }
     }
 
     await this.uow.execute(async (txId) => {
