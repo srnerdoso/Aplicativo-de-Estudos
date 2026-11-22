@@ -101,6 +101,7 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
         difficulty: { type: 'string', enum: ['easy', 'medium', 'hard', 'very_hard'] },
         disciplineId: { type: 'string' },
         subjectId: { type: 'string' },
+        subtopicId: { type: 'string' },
         explanation: { type: 'string' },
         options: {
           type: 'array',
@@ -114,7 +115,24 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
           },
         },
         correctOptionId: { type: 'string' },
+        correctOptionIds: { type: 'array', items: { type: 'string' } },
+        trueFalseValue: { type: 'boolean' },
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              statement: { type: 'string' },
+              isTrue: { type: 'boolean' },
+              explanation: { type: 'string' },
+            },
+            required: ['id', 'statement', 'isTrue'],
+          },
+        },
         referenceAnswer: { type: 'string' },
+        expectedKeywords: { type: 'array', items: { type: 'string' } },
+        tags: { type: 'array', items: { type: 'string' } },
       },
       required: ['statement', 'kind', 'difficulty'],
     },
@@ -131,6 +149,15 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
         description: { type: 'string' },
         mode: { type: 'string', enum: ['manual', 'criteria', 'recovery'] },
         questionIds: { type: 'array', items: { type: 'string' } },
+        criteria: {
+          type: 'object',
+          properties: {
+            nodeRefIds: { type: 'array', items: { type: 'string' } },
+            difficulties: { type: 'array', items: { type: 'string' } },
+            count: { type: 'integer' },
+          },
+          required: ['nodeRefIds'],
+        },
         timeLimitSeconds: { type: 'integer' },
       },
       required: ['title'],

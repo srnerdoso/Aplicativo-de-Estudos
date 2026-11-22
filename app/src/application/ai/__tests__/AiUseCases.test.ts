@@ -13,7 +13,7 @@ import {
 import { createTestingCompositionRoot } from '../../../infrastructure/composition/CompositionRoot';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
-import { AiApplicationService } from '../AiUseCases';
+import { AiApplicationService, CANONICAL_AI_TOOLS } from '../AiUseCases';
 
 describe('AiApplicationService — Conversation History (Issue #23)', () => {
   function createHarness() {
@@ -404,5 +404,21 @@ describe('AiApplicationService — Agnostic Tool Calling & Question Staging (Iss
     expect(conv!.stagedOperations).toHaveLength(2);
     expect(conv!.stagedOperations[0].messageId).toBe(assistantMessages[0].id);
     expect(conv!.stagedOperations[1].messageId).toBe(assistantMessages[1].id);
+  });
+
+  it('declares complete provider-agnostic schemas for multiple_choice, true_false, open_ended and criteria simulations (#26)', () => {
+    const questionTool = CANONICAL_AI_TOOLS.find((t) => t.name === 'create_draft_question');
+    const simTool = CANONICAL_AI_TOOLS.find((t) => t.name === 'create_draft_simulation');
+
+    const qProps = questionTool?.parametersSchema.properties as Record<string, unknown>;
+    const simProps = simTool?.parametersSchema.properties as Record<string, unknown>;
+
+    expect(qProps).toHaveProperty('correctOptionIds');
+    expect(qProps).toHaveProperty('trueFalseValue');
+    expect(qProps).toHaveProperty('items');
+    expect(qProps).toHaveProperty('expectedKeywords');
+    expect(qProps).toHaveProperty('subtopicId');
+    expect(qProps).toHaveProperty('tags');
+    expect(simProps).toHaveProperty('criteria');
   });
 });
