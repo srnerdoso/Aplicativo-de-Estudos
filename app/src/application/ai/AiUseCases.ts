@@ -11,6 +11,7 @@ import {
   ChatMessage,
   Conversation,
   Skill,
+  SkillCompositionPolicy,
   SkillManifest,
   StagedOperation,
   ToolExecutionGuard,
@@ -24,6 +25,7 @@ export interface SendMessageInput {
   conversationId: string;
   userMessage: string;
   modelId?: string;
+  skillIds?: ReadonlyArray<string>;
   ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
   attemptContext?: {
     hasActiveAttempt: boolean;
@@ -33,6 +35,69 @@ export interface SendMessageInput {
     officialAnswerExplanation?: string | null;
   };
 }
+
+export interface DraftQuestionPayload {
+  summary?: string;
+  statement: string;
+  kind: 'single_choice' | 'multiple_choice' | 'true_false' | 'open_ended';
+  difficulty: 'easy' | 'medium' | 'hard' | 'very_hard';
+  disciplineId?: string;
+  subjectId?: string;
+  subtopicId?: string;
+  explanation?: string;
+  options?: Array<{ id: string; text: string }>;
+  correctOptionId?: string;
+  correctOptionIds?: string[];
+  trueFalseValue?: boolean;
+  items?: Array<{ id: string; statement: string; isTrue: boolean; explanation?: string }>;
+  referenceAnswer?: string;
+  expectedKeywords?: string[];
+  tags?: string[];
+}
+
+const DRAFT_QUESTION_SCHEMA_PROPERTIES: Record<string, unknown> = {
+  summary: { type: 'string' },
+  statement: { type: 'string' },
+  kind: {
+    type: 'string',
+    enum: ['single_choice', 'multiple_choice', 'true_false', 'open_ended'],
+  },
+  difficulty: { type: 'string', enum: ['easy', 'medium', 'hard', 'very_hard'] },
+  disciplineId: { type: 'string' },
+  subjectId: { type: 'string' },
+  subtopicId: { type: 'string' },
+  explanation: { type: 'string' },
+  options: {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        text: { type: 'string' },
+      },
+      required: ['id', 'text'],
+    },
+  },
+  correctOptionId: { type: 'string' },
+  correctOptionIds: { type: 'array', items: { type: 'string' } },
+  trueFalseValue: { type: 'boolean' },
+  items: {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        statement: { type: 'string' },
+        isTrue: { type: 'boolean' },
+        explanation: { type: 'string' },
+      },
+      required: ['id', 'statement', 'isTrue'],
+    },
+  },
+  referenceAnswer: { type: 'string' },
+  expectedKeywords: { type: 'array', items: { type: 'string' } },
+  tags: { type: 'array', items: { type: 'string' } },
+};
 
 export interface SendMessageResult {
   assistantReply: string;
@@ -119,56 +184,14 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
       'Propõe uma nova questão em rascunho (staging) aguardando aprovação explícita do usuário antes de ser salva no banco.',
     parametersSchema: {
       type: 'object',
-      properties: {
-        summary: { type: 'string' },
-        statement: { type: 'string' },
-        kind: {
-          type: 'string',
-          enum: ['single_choice', 'multiple_choice', 'true_false', 'open_ended'],
-        },
-        difficulty: { type: 'string', enum: ['easy', 'medium', 'hard', 'very_hard'] },
-        disciplineId: { type: 'string' },
-        subjectId: { type: 'string' },
-        subtopicId: { type: 'string' },
-        explanation: { type: 'string' },
-        options: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string' },
-              text: { type: 'string' },
-            },
-            required: ['id', 'text'],
-          },
-        },
-        correctOptionId: { type: 'string' },
-        correctOptionIds: { type: 'array', items: { type: 'string' } },
-        trueFalseValue: { type: 'boolean' },
-        items: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string' },
-              statement: { type: 'string' },
-              isTrue: { type: 'boolean' },
-              explanation: { type: 'string' },
-            },
-            required: ['id', 'statement', 'isTrue'],
-          },
-        },
-        referenceAnswer: { type: 'string' },
-        expectedKeywords: { type: 'array', items: { type: 'string' } },
-        tags: { type: 'array', items: { type: 'string' } },
-      },
+      properties: DRAFT_QUESTION_SCHEMA_PROPERTIES,
       required: ['statement', 'kind', 'difficulty'],
     },
   },
   {
     name: 'create_draft_simulation',
     description:
-      'Propõe um simulado em rascunho (staging) aguardando aprovação explícita do usuário antes de ser criado.',
+      'Propõe um simulado em rascunho (staging) aguardando aprovação explícita do usuário antes de ser criado. Quando create_draft_question também estiver ativa, aceita newQuestions para propor questões inéditas junto com o simulado.',
     parametersSchema: {
       type: 'object',
       properties: {
@@ -177,6 +200,14 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
         description: { type: 'string' },
         mode: { type: 'string', enum: ['manual', 'criteria', 'recovery'] },
         questionIds: { type: 'array', items: { type: 'string' } },
+        newQuestions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: DRAFT_QUESTION_SCHEMA_PROPERTIES,
+            required: ['statement', 'kind', 'difficulty'],
+          },
+        },
         criteria: {
           type: 'object',
           properties: {
@@ -338,13 +369,43 @@ export class AiApplicationService {
 
   public async sendMessage(input: SendMessageInput): Promise<SendMessageResult> {
     let spoilerProtectionActive = false;
-    let systemInstruction = 'Você é um assistente pedagógico especializado.';
+    let baseSystemInstruction = 'Você é um assistente pedagógico especializado.';
+    let antiSpoilerInstruction: string | undefined;
 
     if (input.attemptContext) {
       const safeContext = AntiSpoilerPolicy.buildSafePromptContext(input.attemptContext);
       spoilerProtectionActive = safeContext.spoilerProtectionActive;
-      systemInstruction = safeContext.systemInstruction;
+      if (spoilerProtectionActive) {
+        antiSpoilerInstruction = safeContext.systemInstruction;
+        baseSystemInstruction = '';
+      } else {
+        baseSystemInstruction = safeContext.systemInstruction;
+      }
     }
+
+    const allSkills = await this.skillRepo.listAll();
+    let systemInstruction: string;
+    let effectiveAllowedTools: ReadonlyArray<string>;
+
+    if (allSkills.length === 0 && !input.skillIds) {
+      systemInstruction = antiSpoilerInstruction ?? baseSystemInstruction;
+      effectiveAllowedTools = ToolExecutionGuard.ALLOWED_TOOLS.filter(
+        (tool) => !(spoilerProtectionActive && SPOILER_RESTRICTED_TOOLS.has(tool)),
+      );
+    } else {
+      const composed = SkillCompositionPolicy.compose({
+        baseSystemInstruction,
+        skills: allSkills,
+        requestedSkillIds: input.skillIds,
+        spoilerProtectionActive,
+        spoilerRestrictedTools: SPOILER_RESTRICTED_TOOLS,
+        antiSpoilerInstruction,
+      });
+      systemInstruction = composed.composedSystemInstruction;
+      effectiveAllowedTools = composed.effectiveAllowedTools;
+    }
+
+    const effectiveAllowedSet = new Set<string>(effectiveAllowedTools);
 
     const existingConv = await this.convRepo.findById(input.conversationId);
     const history = existingConv
@@ -363,9 +424,8 @@ export class AiApplicationService {
     const assistantMessageId = createUniqueMessageId('a');
 
     if (this.aiProvider.generateWithTools) {
-      const allowedSet = new Set<string>(ToolExecutionGuard.ALLOWED_TOOLS);
       const toolDeclarations = CANONICAL_AI_TOOLS.filter((decl) => {
-        if (!allowedSet.has(decl.name)) return false;
+        if (!effectiveAllowedSet.has(decl.name)) return false;
         if (spoilerProtectionActive && SPOILER_RESTRICTED_TOOLS.has(decl.name)) return false;
         return true;
       });
@@ -401,6 +461,12 @@ export class AiApplicationService {
               `Tool '${call.name}' is blocked while anti-spoiler protection is active.`,
             );
           }
+          if (!effectiveAllowedSet.has(call.name)) {
+            throw new InvariantViolationException(
+              'AI-06',
+              `Tool '${call.name}' is not allowed by the currently active skills.`,
+            );
+          }
 
           toolsUsed.add(call.name);
           const args = call.args ?? {};
@@ -433,6 +499,7 @@ export class AiApplicationService {
               },
             });
           } else if (call.name === 'create_draft_simulation') {
+            SkillCompositionPolicy.assertSimulationPayloadAllowed(args, effectiveAllowedSet);
             const operationId = `op-sim-${Date.now()}-${iteration}-${callIdx}`;
             const rawSummary =
               typeof args.summary === 'string' && args.summary.trim().length > 0

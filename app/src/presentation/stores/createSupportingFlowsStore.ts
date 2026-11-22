@@ -581,6 +581,15 @@ export function createSupportingFlowsStore(
 
       set({ isAiProcessing: true, aiError: null });
       try {
+        if (get().skills.length === 0 && typeof root.aiApp.ensureBuiltinSkills === 'function') {
+          try {
+            const skills = await root.aiApp.ensureBuiltinSkills();
+            set({ skills });
+          } catch {
+            // ignore in partial mocks
+          }
+        }
+
         // Enforce AntiSpoilerPolicy via attempt context
         const activeAttempt = await root.attemptApp.getActiveAttempt();
         let attemptContext: any = undefined;
