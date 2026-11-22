@@ -711,6 +711,24 @@ export class AiApplicationService {
     });
   }
 
+  public async updateStagedOperationPayload(
+    conversationId: string,
+    operationId: string,
+    nextPayloadJson: string,
+  ): Promise<void> {
+    await this.uow.execute(async (txId) => {
+      const conv = await this.convRepo.findById(conversationId, txId);
+      if (!conv) {
+        throw new InvariantViolationException(
+          'AI-01',
+          `Conversation ${conversationId} not found`,
+        );
+      }
+      conv.updateStagedOperationPayload(operationId, nextPayloadJson);
+      await this.convRepo.save(conv, txId);
+    });
+  }
+
   public async listSkills(): Promise<Skill[]> {
     return this.skillRepo.listAll();
   }

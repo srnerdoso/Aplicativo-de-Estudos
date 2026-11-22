@@ -428,6 +428,27 @@ export class Conversation extends AggregateRoot<string> {
     };
   }
 
+  public updateStagedOperationPayload(operationId: string, nextPayloadJson: string): void {
+    const idx = this._stagedOperations.findIndex((op) => op.operationId === operationId);
+    if (idx === -1) {
+      throw new InvariantViolationException(
+        'AI-05',
+        `StagedOperation ${operationId} not found in conversation`,
+      );
+    }
+    const current = this._stagedOperations[idx];
+    if (current.status !== 'pending_review') {
+      throw new InvariantViolationException(
+        'AI-05',
+        `Cannot edit StagedOperation ${operationId} because status is ${current.status}`,
+      );
+    }
+    this._stagedOperations[idx] = {
+      ...current,
+      payloadJson: nextPayloadJson,
+    };
+  }
+
   get title(): string {
     return this._title;
   }

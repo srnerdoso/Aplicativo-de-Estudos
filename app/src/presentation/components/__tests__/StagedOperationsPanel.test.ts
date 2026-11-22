@@ -2,7 +2,11 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { StagedOperation } from '../../../domain/ai/AiDomainModels';
-import { StagedOperationsPanel } from '../StagedOperationsPanel';
+import {
+  StagedOperationsPanel,
+  removeNewQuestionFromSimulationPayload,
+  updateNewQuestionStatementInSimulationPayload,
+} from '../StagedOperationsPanel';
 
 describe('StagedOperationsPanel', () => {
   it('renders accessible region and preview cards for pending question and simulation drafts', () => {
@@ -191,5 +195,77 @@ describe('StagedOperationsPanel', () => {
     );
 
     expect(html).toBe('');
+  });
+
+  it('renders newQuestions list with count, difficulty, and accessible remove/edit controls when onUpdatePayload is provided', () => {
+    const operations: StagedOperation[] = [
+      {
+        operationId: 'op-sim-newq',
+        kind: 'create_draft_simulation',
+        summary: 'Simulado Misto com Inéditas',
+        payloadJson: JSON.stringify({
+          title: 'Simulado Constitucional Misto',
+          mode: 'manual',
+          questionIds: ['q-1'],
+          newQuestions: [
+            {
+              statement: 'Questão inédita sobre controle concentrado',
+              kind: 'single_choice',
+              difficulty: 'medium',
+            },
+            {
+              statement: 'Questão inédita sobre direitos sociais',
+              kind: 'true_false',
+              difficulty: 'hard',
+            },
+          ],
+        }),
+        status: 'pending_review',
+        createdAt: '2026-11-22T12:00:00Z',
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      React.createElement(StagedOperationsPanel, {
+        operations,
+        onApprove: vi.fn(),
+        onReject: vi.fn(),
+        onUpdatePayload: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('+ 2 questão(ões) inédita(s)');
+    expect(html).toContain('Questão inédita sobre controle concentrado');
+    expect(html).toContain('Questão inédita sobre direitos sociais');
+    expect(html).toContain('Média');
+    expect(html).toContain('Difícil');
+    expect(html).toContain('aria-label="Remover questão 1"');
+    expect(html).toContain('aria-label="Editar enunciado da questão 1"');
+  });
+
+  it('pure payload helpers remove or update only the target newQuestion preserving other fields', () => {
+    const initial = JSON.stringify({
+      title: 'Simulado Misto',
+      questionIds: ['q-existing'],
+      newQuestions: [
+        { statement: 'Enunciado 1', kind: 'single_choice', difficulty: 'easy' },
+        { statement: 'Enunciado 2', kind: 'true_false', difficulty: 'hard' },
+      ],
+    });
+
+    const updated = JSON.parse(
+      updateNewQuestionStatementInSimulationPayload(initial, 1, 'Enunciado 2 revisado'),
+    );
+    expect(updated.title).toBe('Simulado Misto');
+    expect(updated.questionIds).toEqual(['q-existing']);
+    expect(updated.newQuestions).toHaveLength(2);
+    expect(updated.newQuestions[0].statement).toBe('Enunciado 1');
+    expect(updated.newQuestions[1].statement).toBe('Enunciado 2 revisado');
+
+    const removed = JSON.parse(removeNewQuestionFromSimulationPayload(initial, 0));
+    expect(removed.title).toBe('Simulado Misto');
+    expect(removed.questionIds).toEqual(['q-existing']);
+    expect(removed.newQuestions).toHaveLength(1);
+    expect(removed.newQuestions[0].statement).toBe('Enunciado 2');
   });
 });

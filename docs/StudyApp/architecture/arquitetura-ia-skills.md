@@ -56,7 +56,7 @@ classDiagram
 
     Skill *-- SkillManifest
     OrchestratorAgent --> ContextComposerService : compõe contexto mínimo (RN-11)
-    OrchestratorAgent --> Skill : aplica se active e autorizada
+    OrchestratorAgent --> Skill : compõe múltiplas Skills ativas via SkillCompositionPolicy
 ```
 
 ## 3. Fluxo de Orquestração Hub-and-Spoke e Guarda de Ferramentas
