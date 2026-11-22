@@ -6,6 +6,7 @@ import {
 import {
   DocumentChunk,
   HybridRrfFusionPolicy,
+  IndexingStatus,
   RAGReference,
   SemanticChunkingPolicy,
   StudyMaterial,
@@ -34,6 +35,44 @@ export interface ReplaceFileVersionInput {
   newContentSha256: string;
   newFileSizeBytes: number;
   newExtractedText: string;
+}
+
+export interface ActiveMaterialSummaryDto {
+  readonly materialId: string;
+  readonly title: string;
+  readonly format: StudyMaterialFormat;
+  readonly disciplineIds: ReadonlyArray<string>;
+  readonly indexingStatus: IndexingStatus;
+  readonly chunkCount: number;
+}
+
+export interface ReadMaterialContentInput {
+  readonly materialId?: string;
+  readonly titleQuery?: string;
+  readonly sectionPath?: string;
+  readonly chunkOffset?: number;
+  readonly limit?: number;
+  readonly maxChars?: number;
+}
+
+export interface ReadMaterialContentResult {
+  readonly status: 'ok' | 'not_found' | 'trashed' | 'not_indexed';
+  readonly message?: string;
+  readonly materialId?: string;
+  readonly title?: string;
+  readonly format?: StudyMaterialFormat;
+  readonly indexingStatus?: IndexingStatus;
+  readonly totalChunks: number;
+  readonly offset: number;
+  readonly returnedChunks: number;
+  readonly hasMore: boolean;
+  readonly nextOffset: number | null;
+  readonly chunks: ReadonlyArray<{
+    readonly chunkIndex: number;
+    readonly headingPath: string;
+    readonly pageNumber: number | null;
+    readonly contentText: string;
+  }>;
 }
 
 export class RagApplicationService {
@@ -225,6 +264,174 @@ export class RagApplicationService {
   public async listMaterialChunks(materialId: string): Promise<DocumentChunk[]> {
     const chunks = await this.indexRepo.listChunksForMaterial(materialId);
     return [...chunks].sort((a, b) => a.chunkIndex - b.chunkIndex);
+  }
+
+  public async listActiveMaterials(filter?: {
+    query?: string;
+    format?: string;
+    limit?: number;
+  }): Promise<ActiveMaterialSummaryDto[]> {
+    const all = await this.materialRepo.listAll(false);
+    const normalizedQuery = filter?.query?.trim().toLowerCase() ?? '';
+    const normalizedFormat = filter?.format?.trim().toLowerCase() ?? '';
+    const limit = Math.min(100, Math.max(1, Math.floor(filter?.limit ?? 50)));
+
+    const active = all.filter((m) => {
+      if (!m.lifecycle.isActive()) return false;
+      if (normalizedQuery && !m.title.toLowerCase().includes(normalizedQuery)) return false;
+      if (normalizedFormat && m.format.toLowerCase() !== normalizedFormat) return false;
+      return true;
+    });
+
+    const sliced = active.slice(0, limit);
+    const results: ActiveMaterialSummaryDto[] = [];
+
+    for (const mat of sliced) {
+      const chunks = await this.indexRepo.listChunksForMaterial(mat.id);
+      const currentVersionCount = chunks.filter((c) => c.materialVersion === mat.versionNumber).length;
+      const disciplineIds = Array.from(new Set(mat.associations.map((a) => a.disciplineId)));
+
+      results.push({
+        materialId: mat.id,
+        title: mat.title,
+        format: mat.format,
+        disciplineIds,
+        indexingStatus: mat.indexingStatus,
+        chunkCount: currentVersionCount,
+      });
+    }
+
+    return results;
+  }
+
+  public async readMaterialContent(
+    input: ReadMaterialContentInput,
+  ): Promise<ReadMaterialContentResult> {
+    let material: StudyMaterial | null = null;
+    const requestedId = input.materialId?.trim();
+    const requestedTitle = input.titleQuery?.trim().toLowerCase();
+
+    if (requestedId) {
+      material = await this.materialRepo.findById(requestedId);
+    } else if (requestedTitle) {
+      const all = await this.materialRepo.listAll(true);
+      const matches = all.filter((m) => m.title.toLowerCase().includes(requestedTitle));
+      material = matches.find((m) => m.lifecycle.isActive()) ?? matches[0] ?? null;
+    }
+
+    if (!material) {
+      return {
+        status: 'not_found',
+        message: requestedId
+          ? `Material '${requestedId}' não encontrado.`
+          : 'Nenhum material correspondente foi encontrado.',
+        totalChunks: 0,
+        offset: 0,
+        returnedChunks: 0,
+        hasMore: false,
+        nextOffset: null,
+        chunks: [],
+      };
+    }
+
+    if (!material.lifecycle.isActive()) {
+      return {
+        status: 'trashed',
+        message: `O material '${material.title}' está na lixeira e não pode ser lido.`,
+        materialId: material.id,
+        title: material.title,
+        format: material.format,
+        totalChunks: 0,
+        offset: 0,
+        returnedChunks: 0,
+        hasMore: false,
+        nextOffset: null,
+        chunks: [],
+      };
+    }
+
+    const allChunks = await this.indexRepo.listChunksForMaterial(material.id);
+    const currentChunks = allChunks
+      .filter((c) => c.materialVersion === material.versionNumber)
+      .sort((a, b) => a.chunkIndex - b.chunkIndex);
+
+    if (
+      material.indexingStatus === 'pending' ||
+      material.indexingStatus === 'failed' ||
+      currentChunks.length === 0
+    ) {
+      return {
+        status: 'not_indexed',
+        message: `O material '${material.title}' ainda não está indexado (status: ${material.indexingStatus}).`,
+        materialId: material.id,
+        title: material.title,
+        format: material.format,
+        indexingStatus: material.indexingStatus,
+        totalChunks: 0,
+        offset: 0,
+        returnedChunks: 0,
+        hasMore: false,
+        nextOffset: null,
+        chunks: [],
+      };
+    }
+
+    const normalizedSection = input.sectionPath?.trim().toLowerCase() ?? '';
+    const filteredChunks = normalizedSection
+      ? currentChunks.filter((c) => c.headingPath.toLowerCase().includes(normalizedSection))
+      : currentChunks;
+
+    const offset = Math.max(0, Math.floor(input.chunkOffset ?? 0));
+    const limit = Math.min(20, Math.max(1, Math.floor(input.limit ?? 8)));
+    const maxChars = Math.min(24_000, Math.max(1, Math.floor(input.maxChars ?? 12_000)));
+
+    const windowChunks = filteredChunks.slice(offset, offset + limit);
+    const selected: Array<{
+      readonly chunkIndex: number;
+      readonly headingPath: string;
+      readonly pageNumber: number | null;
+      readonly contentText: string;
+    }> = [];
+
+    let usedChars = 0;
+    for (const chunk of windowChunks) {
+      const nextLen = chunk.contentText.length;
+      if (usedChars + nextLen > maxChars) {
+        if (selected.length === 0) {
+          selected.push({
+            chunkIndex: chunk.chunkIndex,
+            headingPath: chunk.headingPath,
+            pageNumber: chunk.pageNumber,
+            contentText: chunk.contentText.slice(0, maxChars),
+          });
+        }
+        break;
+      }
+      selected.push({
+        chunkIndex: chunk.chunkIndex,
+        headingPath: chunk.headingPath,
+        pageNumber: chunk.pageNumber,
+        contentText: chunk.contentText,
+      });
+      usedChars += nextLen;
+    }
+
+    const hasMore = offset + selected.length < filteredChunks.length;
+    const nextOffset = hasMore ? offset + selected.length : null;
+
+    return {
+      status: 'ok',
+      materialId: material.id,
+      title: material.title,
+      format: material.format,
+      indexingStatus: material.indexingStatus,
+      totalChunks: filteredChunks.length,
+      offset,
+      returnedChunks: selected.length,
+      hasMore,
+      nextOffset,
+      chunks: selected,
+    };
   }
 
   public async searchExactText(
