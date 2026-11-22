@@ -3,6 +3,7 @@ import { Conversation, Skill } from '../../../../domain/ai/AiDomainModels';
 import { SyncMetadata } from '../../../../domain/shared/SyncMetadata';
 import type { ISqliteConnection } from '../../ISqliteConnection';
 import { SqliteConversationRepository, SqliteSkillRepository } from '../SqliteAiRepositories';
+import { InMemoryConversationRepository } from '../InMemoryAiRepositories';
 import { createTestingCompositionRoot } from '../../../composition/CompositionRoot';
 import { createSupportingFlowsStore } from '../../../../presentation/stores/createSupportingFlowsStore';
 
@@ -192,6 +193,77 @@ describe('SqliteAiRepositories', () => {
 
     await repo.delete('skill-1');
     expect(await repo.findById('skill-1')).toBeNull();
+  });
+
+  it('persists titleSource in context_bundle_json and reconstitutes legacy default rows', async () => {
+    const conn = new FakeSqliteConnection();
+    const repo = new SqliteConversationRepository(conn);
+    const meta1 = SyncMetadata.createInitial('rev-1', 'hash-1', '2026-11-22T10:00:00.000Z');
+    const meta2 = SyncMetadata.createInitial('rev-2', 'hash-2', '2026-11-22T11:00:00.000Z');
+
+    const autoConv = Conversation.create('c-auto', 'Controle difuso', meta1, 'auto');
+    const userConv = Conversation.create('c-user', 'Meu Estudo', meta2, 'user');
+
+    await repo.save(autoConv);
+    await repo.save(userConv);
+
+    expect(conn.conversations.get('c-auto')?.context_bundle_json).toBe(
+      JSON.stringify({ titleSource: 'auto' }),
+    );
+    expect(conn.conversations.get('c-user')?.context_bundle_json).toBe(
+      JSON.stringify({ titleSource: 'user' }),
+    );
+
+    const loadedAuto = await repo.findById('c-auto');
+    const loadedUser = await repo.findById('c-user');
+    expect(loadedAuto?.titleSource).toBe('auto');
+    expect(loadedUser?.titleSource).toBe('user');
+
+    // Legacy row with '{}' context_bundle_json and generic title
+    conn.conversations.set('c-legacy', {
+      id: 'c-legacy',
+      title: 'Assistência Pedagógica',
+      context_bundle_json: '{}',
+      messages_json: '[]',
+      staged_operations_json: '[]',
+      lifecycle_status: 'active',
+      deleted_at: null,
+      trash_batch_id: null,
+      sync_revision: 'rev-0',
+      sync_base_revision: null,
+      sync_content_hash: 'hash-0',
+      created_at: '2026-11-20T09:00:00.000Z',
+      updated_at: '2026-11-20T09:00:00.000Z',
+    });
+
+    const loadedLegacy = await repo.findById('c-legacy');
+    expect(loadedLegacy?.titleSource).toBe('default');
+  });
+
+  it('InMemoryConversationRepository.listAll() returns active conversations ordered by updatedAt DESC', async () => {
+    const repo = new InMemoryConversationRepository();
+    const older = Conversation.create(
+      'c-old',
+      'Antiga',
+      SyncMetadata.createInitial('rev-1', 'h1', '2026-11-20T10:00:00.000Z'),
+    );
+    const newer = Conversation.create(
+      'c-new',
+      'Recente',
+      SyncMetadata.createInitial('rev-2', 'h2', '2026-11-22T15:00:00.000Z'),
+    );
+    const middle = Conversation.create(
+      'c-mid',
+      'Intermediária',
+      SyncMetadata.createInitial('rev-3', 'h3', '2026-11-21T12:00:00.000Z'),
+    );
+
+    await repo.save(older);
+    await repo.save(newer);
+    await repo.save(middle);
+
+    const list = await repo.listAll();
+    expect(list.map((c) => c.id)).toEqual(['c-new', 'c-mid', 'c-old']);
   });
 });
 

@@ -97,6 +97,7 @@ export class InMemoryConversationRepository
   async listAll(): Promise<Conversation[]> {
     return [...this.items.values()]
       .filter((c) => c.lifecycle.isActive())
+      .sort((a, b) => b.syncMetadata.updatedAt.localeCompare(a.syncMetadata.updatedAt))
       .map((c) => this.clone(c));
   }
 

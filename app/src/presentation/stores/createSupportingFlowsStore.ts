@@ -146,6 +146,7 @@ export interface SupportingFlowsState {
   selectConversation: (conversationId: string) => Promise<void>;
   startNewConversation: () => void;
   startAiConversation: (id?: string, title?: string) => Promise<string>;
+  renameConversation: (conversationId: string, newTitle: string) => Promise<void>;
   sendAiMessage: (message: string, contextQuestionId?: string) => Promise<void>;
   generateQuestionDraft: (summary: string, questionDataJson: string) => Promise<StagedOperation>;
   resolveStagedOperation: (
@@ -492,6 +493,9 @@ export function createSupportingFlowsStore(
     loadConversations: async () => {
       set({ isLoadingConversations: true, aiError: null });
       try {
+        if (typeof root.aiApp.migrateLegacyConversationTitles === 'function') {
+          await root.aiApp.migrateLegacyConversationTitles();
+        }
         const list = await root.aiApp.listConversations();
         const currentActiveId = get().activeConversationId;
         if (!currentActiveId && list.length > 0) {
@@ -552,7 +556,7 @@ export function createSupportingFlowsStore(
       });
     },
 
-    startAiConversation: async (id, title = 'Assistência Pedagógica') => {
+    startAiConversation: async (id, title = 'Nova conversa') => {
       const convId = id || `conv-${Date.now()}`;
       set({ isAiProcessing: true, aiError: null });
       try {
@@ -574,6 +578,18 @@ export function createSupportingFlowsStore(
         throw err;
       } finally {
         set({ isAiProcessing: false });
+      }
+    },
+
+    renameConversation: async (conversationId, newTitle) => {
+      set({ aiError: null });
+      try {
+        await root.aiApp.renameConversation(conversationId, newTitle);
+        const list = await root.aiApp.listConversations();
+        set({ conversations: list });
+      } catch (err: unknown) {
+        set({ aiError: err instanceof Error ? err.message : String(err) });
+        throw err;
       }
     },
 
@@ -657,6 +673,33 @@ export function createSupportingFlowsStore(
           stagedOperations: conv ? [...conv.stagedOperations] : get().stagedOperations,
           spoilerProtectionActive: result.spoilerProtectionActive,
         });
+
+        if (
+          get().hasConfiguredAiKey &&
+          conv &&
+          conv.titleSource === 'auto' &&
+          conv.messages.filter((m) => m.role === 'user').length === 1 &&
+          !result.spoilerProtectionActive &&
+          typeof root.aiApp.refineConversationTitleWithAi === 'function'
+        ) {
+          void root.aiApp
+            .refineConversationTitleWithAi({
+              conversationId: convId,
+              firstUserMessage: message,
+              assistantReply: result.assistantReply,
+              modelId: get().globalAiModel,
+              spoilerProtectionActive: result.spoilerProtectionActive,
+            })
+            .then(async (refined) => {
+              if (refined) {
+                const refreshed = await root.aiApp.listConversations();
+                set({ conversations: refreshed });
+              }
+            })
+            .catch(() => {
+              // Best-effort refinement: keep provisional title without surfacing aiError
+            });
+        }
       } catch (err: unknown) {
         set({ aiError: err instanceof Error ? err.message : String(err) });
         throw err;

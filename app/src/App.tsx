@@ -10,6 +10,7 @@ import { RagChunksViewerModal } from './presentation/components/RagChunksViewerM
 import { RagIndexingToast } from './presentation/components/RagIndexingToast';
 import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
 import { TutorChatPanel } from './presentation/components/TutorChatPanel';
+import { ConversationHistoryBar } from './presentation/components/ConversationHistoryBar';
 import { SimulationsPanel } from './presentation/components/SimulationsPanel';
 import { SimulationQuestionOptions } from './presentation/components/SimulationQuestionOptions';
 import { AttemptResultView } from './presentation/components/AttemptResultView';
@@ -1004,85 +1005,21 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   <SemanticStatusBadge kind="anti_spoiler_active" />
                 )}
 
-                <div
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
+                <ConversationHistoryBar
+                  conversations={conversations}
+                  activeConversationId={activeConversationId}
+                  isLoadingConversations={isLoadingConversations}
+                  isAiProcessing={isAiProcessing}
+                  onSelectConversation={(selectedId) => {
+                    supportingStore.getState().selectConversation(selectedId).catch(() => {});
                   }}
-                >
-                  <svg
-                    aria-hidden="true"
-                    className="w-4 h-4 shrink-0"
-                    style={{ color: 'var(--text-muted)' }}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <circle cx="12" cy="12" r="10" />
-                    <polyline points="12 6 12 12 16 14" />
-                  </svg>
-                  <select
-                    id="tutor-conversation-select"
-                    aria-label="Selecionar conversa salva"
-                    value={activeConversationId ?? ''}
-                    disabled={isLoadingConversations || isAiProcessing}
-                    onChange={(e) => {
-                      const selectedId = e.target.value;
-                      if (selectedId) {
-                        supportingStore.getState().selectConversation(selectedId).catch(() => {});
-                      } else {
-                        supportingStore.getState().startNewConversation();
-                      }
-                    }}
-                    className="bg-transparent border-0 text-xs font-medium focus:outline-none cursor-pointer pr-1 max-w-[220px]"
-                    style={{ backgroundColor: 'transparent', color: 'var(--text-primary)' }}
-                  >
-                    <option value="">
-                      {isLoadingConversations
-                        ? 'Carregando conversas...'
-                        : conversations.length === 0
-                          ? 'Assistência Pedagógica'
-                          : 'Nova conversa...'}
-                    </option>
-                    {conversations.map((conv) => (
-                      <option key={conv.id} value={conv.id}>
-                        {conv.title} ({conv.messages.length} msg)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={isAiProcessing}
-                  onClick={() => supportingStore.getState().startNewConversation()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors hover:opacity-90"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
+                  onStartNewConversation={() => {
+                    supportingStore.getState().startNewConversation();
                   }}
-                >
-                  <svg
-                    aria-hidden="true"
-                    className="w-3.5 h-3.5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <line x1="12" y1="5" x2="12" y2="19" />
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                  </svg>
-                  <span>Nova conversa</span>
-                </button>
+                  onRenameConversation={async (conversationId, newTitle) => {
+                    await supportingStore.getState().renameConversation(conversationId, newTitle);
+                  }}
+                />
               </div>
             </header>
 

@@ -1,6 +1,8 @@
 import {
   ChatMessage,
   Conversation,
+  ConversationTitleSource,
+  DEFAULT_CONVERSATION_TITLES,
   Skill,
   SkillManifest,
   StagedOperation,
@@ -80,7 +82,7 @@ export class SqliteConversationRepository implements IConversationRepository {
       [
         conversation.id,
         conversation.title,
-        '{}',
+        JSON.stringify({ titleSource: conversation.titleSource }),
         JSON.stringify(conversation.messages),
         JSON.stringify(conversation.stagedOperations),
         lifecycleStatus,
@@ -133,6 +135,25 @@ export class SqliteConversationRepository implements IConversationRepository {
         ? LifecycleState.trashed(row.deleted_at || row.updated_at, row.trash_batch_id || '')
         : LifecycleState.active();
 
+    let titleSource: ConversationTitleSource | undefined;
+    try {
+      const parsed = JSON.parse(row.context_bundle_json || '{}') as {
+        titleSource?: unknown;
+      };
+      if (
+        parsed.titleSource === 'default' ||
+        parsed.titleSource === 'auto' ||
+        parsed.titleSource === 'user'
+      ) {
+        titleSource = parsed.titleSource;
+      }
+    } catch {
+      titleSource = undefined;
+    }
+    if (!titleSource) {
+      titleSource = DEFAULT_CONVERSATION_TITLES.has(row.title.trim()) ? 'default' : 'user';
+    }
+
     return Conversation.reconstitute({
       id: row.id,
       title: row.title,
@@ -140,6 +161,7 @@ export class SqliteConversationRepository implements IConversationRepository {
       stagedOperations,
       syncMetadata,
       lifecycle,
+      titleSource,
     });
   }
 }
