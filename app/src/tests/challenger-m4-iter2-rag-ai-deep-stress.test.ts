@@ -230,8 +230,9 @@ describe('CHALLENGER M4 ITERATION 2: Empirical Stress Harness for BC-04 & BC-05'
       expect(() => ToolExecutionGuard.assertAllowedTools(['read_pdf', 'delete_all'])).toThrow(/AI-06/);
     });
 
-    it('GUARD-02: ALLOWED_TOOLS list contains exactly the 7 specified tools', () => {
+    it('GUARD-02: ALLOWED_TOOLS list contains exactly the 8 specified tools', () => {
       const expected = [
+        'list_materials',
         'read_pdf',
         'search_documents',
         'get_question',
@@ -241,7 +242,7 @@ describe('CHALLENGER M4 ITERATION 2: Empirical Stress Harness for BC-04 & BC-05'
         'create_draft_simulation',
       ];
       expect([...ToolExecutionGuard.ALLOWED_TOOLS]).toEqual(expected);
-      expect(ToolExecutionGuard.ALLOWED_TOOLS).toHaveLength(7);
+      expect(ToolExecutionGuard.ALLOWED_TOOLS).toHaveLength(8);
     });
   });
 });
