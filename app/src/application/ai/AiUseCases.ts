@@ -16,6 +16,11 @@ import {
   StagedOperation,
   ToolExecutionGuard,
 } from '../../domain/ai/AiDomainModels';
+import {
+  DEFAULT_CONVERSATION_TITLE,
+  deriveProvisionalTitle,
+  sanitizeAiGeneratedTitle,
+} from '../../domain/ai/ConversationTitleGenerator';
 import { HybridLogicalClock } from '../../domain/shared/HybridLogicalClock';
 import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
 import { SyncMetadata } from '../../domain/shared/SyncMetadata';
@@ -348,7 +353,15 @@ export class AiApplicationService {
     private readonly toolExecutor?: AiToolExecutorPort,
   ) {}
 
-  public async startConversation(id: string, title: string): Promise<Conversation> {
+  private nextSyncRevision(currentRevision: string): string {
+    const candidate = this.clock.now().toString();
+    return candidate > currentRevision ? candidate : `${currentRevision}~${candidate}`;
+  }
+
+  public async startConversation(
+    id: string,
+    title: string = DEFAULT_CONVERSATION_TITLE,
+  ): Promise<Conversation> {
     return this.uow.execute(async (txId) => {
       const nowIso = new Date().toISOString();
       const meta = SyncMetadata.createInitial(
@@ -596,6 +609,23 @@ export class AiApplicationService {
 
       conv.addMessage(userMsg);
       conv.addMessage(assistantMsg);
+
+      const updatedMeta = conv.syncMetadata.advance(
+        this.nextSyncRevision(conv.syncMetadata.syncRevision),
+        `hash-conv-${conv.id}-${conv.messages.length}`,
+        now,
+      );
+
+      if (conv.titleSource === 'default') {
+        const provisionalTitle = deriveProvisionalTitle(input.userMessage, {
+          spoilerProtectionActive,
+        });
+        conv.rename(provisionalTitle, 'auto', updatedMeta);
+        this.uow.collectEventsFrom(conv);
+      } else {
+        conv.touchSyncMetadata(updatedMeta);
+      }
+
       await this.convRepo.save(conv, txId);
     });
 
@@ -604,6 +634,128 @@ export class AiApplicationService {
       spoilerProtectionActive,
       stagedOperations,
     };
+  }
+
+  public async renameConversation(conversationId: string, newTitle: string): Promise<Conversation> {
+    return this.uow.execute(async (txId) => {
+      const conv = await this.convRepo.findById(conversationId, txId);
+      if (!conv) {
+        throw new InvariantViolationException(
+          'AI-01',
+          `Conversation ${conversationId} not found`,
+        );
+      }
+
+      const now = new Date().toISOString();
+      const updatedMeta = conv.syncMetadata.advance(
+        this.nextSyncRevision(conv.syncMetadata.syncRevision),
+        `hash-conv-rename-${conv.id}-${now}`,
+        now,
+      );
+      conv.rename(newTitle, 'user', updatedMeta);
+      this.uow.collectEventsFrom(conv);
+      await this.convRepo.save(conv, txId);
+      return conv;
+    });
+  }
+
+  public async refineConversationTitleWithAi(input: {
+    conversationId: string;
+    firstUserMessage: string;
+    assistantReply: string;
+    modelId?: string;
+    spoilerProtectionActive?: boolean;
+  }): Promise<string | null> {
+    if (input.spoilerProtectionActive) {
+      return null;
+    }
+
+    try {
+      const current = await this.convRepo.findById(input.conversationId);
+      if (!current || current.titleSource === 'user') {
+        return null;
+      }
+
+      const prompt = [
+        'Gere um título curto (3 a 6 palavras, em português do Brasil) que resuma o tema desta conversa de estudos.',
+        'Retorne apenas o título, sem aspas, sem pontuação final e sem prefixos.',
+        `Pergunta do estudante: ${input.firstUserMessage.slice(0, 300)}`,
+        `Resumo da resposta: ${input.assistantReply.slice(0, 300)}`,
+      ].join('\n');
+
+      const rawTitle = await this.aiProvider.generateResponse(prompt, {
+        systemInstruction:
+          'Você gera títulos curtos e objetivos para sessões de estudo em português do Brasil.',
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+      });
+
+      const sanitized = sanitizeAiGeneratedTitle(rawTitle, {
+        spoilerProtectionActive: false,
+        fallbackTitle: current.title,
+      });
+
+      if (!sanitized || sanitized === current.title) {
+        return current.title;
+      }
+
+      return await this.uow.execute(async (txId) => {
+        const latest = await this.convRepo.findById(input.conversationId, txId);
+        if (!latest || latest.titleSource === 'user') {
+          return null;
+        }
+        const now = new Date().toISOString();
+        const updatedMeta = latest.syncMetadata.advance(
+          this.nextSyncRevision(latest.syncMetadata.syncRevision),
+          `hash-conv-refine-${latest.id}-${now}`,
+          now,
+        );
+        const changed = latest.rename(sanitized, 'auto', updatedMeta);
+        if (!changed) {
+          return null;
+        }
+        this.uow.collectEventsFrom(latest);
+        await this.convRepo.save(latest, txId);
+        return latest.title;
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  public async migrateLegacyConversationTitles(): Promise<number> {
+    const all = await this.convRepo.listAll();
+    let migratedCount = 0;
+
+    for (const candidate of all) {
+      if (candidate.titleSource !== 'default') {
+        continue;
+      }
+      const firstUserMessage = candidate.messages.find((m) => m.role === 'user');
+      if (!firstUserMessage) {
+        continue;
+      }
+
+      const derived = deriveProvisionalTitle(firstUserMessage.content);
+      await this.uow.execute(async (txId) => {
+        const latest = await this.convRepo.findById(candidate.id, txId);
+        if (!latest || latest.titleSource !== 'default') {
+          return;
+        }
+        const updatedMeta = latest.syncMetadata.advance(
+          this.nextSyncRevision(latest.syncMetadata.syncRevision),
+          `hash-conv-migrate-${latest.id}`,
+          latest.syncMetadata.updatedAt,
+        );
+        const changed = latest.rename(derived, 'auto', updatedMeta);
+        if (changed) {
+          this.uow.collectEventsFrom(latest);
+          await this.convRepo.save(latest, txId);
+          migratedCount += 1;
+        }
+      });
+    }
+
+    return migratedCount;
   }
 
   public async generateQuestionDraft(input: GenerateDraftInput): Promise<StagedOperation> {

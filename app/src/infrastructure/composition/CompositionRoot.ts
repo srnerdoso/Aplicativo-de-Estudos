@@ -356,7 +356,7 @@ function attachContextualTutor(
     }) => {
       const conv = await convRepo.findById(input.conversationId);
       if (!conv) {
-        await rawAiApp.startConversation(input.conversationId, 'Contextual Tutor Session');
+        await rawAiApp.startConversation(input.conversationId);
       }
 
       const activeAttempt = await attemptRepo.findActiveAttempt();
