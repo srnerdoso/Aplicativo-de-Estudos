@@ -12,6 +12,7 @@ import { TutorSkillsPanel } from './presentation/components/TutorSkillsPanel';
 import { TutorChatPanel } from './presentation/components/TutorChatPanel';
 import { SimulationsPanel } from './presentation/components/SimulationsPanel';
 import { SimulationQuestionOptions } from './presentation/components/SimulationQuestionOptions';
+import { AttemptResultView } from './presentation/components/AttemptResultView';
 import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQuestionsPanel';
 
 // Composition Root & Stores
@@ -162,6 +163,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
 
   const activeAttempt = useStore(coreStore, (s: CoreStudyState) => s.activeAttempt);
   const activeAttempts = useStore(coreStore, (s: CoreStudyState) => s.activeAttempts);
+  const lastFinishedAttempt = useStore(coreStore, (s: CoreStudyState) => s.lastFinishedAttempt);
   const currentQuestionIndex = useStore(coreStore, (s: CoreStudyState) => s.currentQuestionIndex);
   const simulations = useStore(coreStore, (s: CoreStudyState) => s.simulations);
   const disciplines = useStore(coreStore, (s: CoreStudyState) => s.disciplines);
@@ -649,6 +651,14 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   </div>
                 </div>
               </div>
+            ) : lastFinishedAttempt ? (
+              <AttemptResultView
+                attempt={lastFinishedAttempt}
+                simulationTitle={simulations.find((s) => s.id === lastFinishedAttempt.simulationId)?.title}
+                onBackToSimulations={() => coreStore.getState().clearLastFinishedAttempt()}
+                onViewAnalytics={() => setActiveSection('analytics')}
+                onRetrySimulation={(simId) => coreStore.getState().startAttempt(simId)}
+              />
             ) : (
               <div className="p-8 text-center rounded-xl border border-dashed space-y-3" style={{ borderColor: 'var(--border-strong)' }}>
                 <p className="text-sm opacity-75">Nenhum simulado em andamento no momento.</p>
