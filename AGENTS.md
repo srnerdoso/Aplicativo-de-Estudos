@@ -25,7 +25,7 @@ Qualquer agente de IA atuando neste repositório DEVE seguir estritamente este p
 1. **Consulta Obrigatória às Especificações (Spec-First):**
    * NUNCA adivinhe regras de negócio, nomes de campos, tipos ou contratos de transação.
    * Consulte a [Tabela de Roteamento de Especificações](#5-tabela-de-roteamento-tarefa--especificação) e leia os documentos relevantes em `docs/StudyApp/` antes de propor planos ou código.
-   * Mantenha rastreabilidade explícita com os 62 Casos de Uso (`UC-01`..`UC-62`) e as 40 Decisões Formais (`D`, `DS`, `DD`, `DM`, `DA`, `DL`, `DY`).
+   * Mantenha rastreabilidade explícita com os 62 Casos de Uso (`UC-01`..`UC-62`) e as 41 Decisões Formais (`D`, `DS`, `DD`, `DM`, `DA`, `DL`, `DY`).
 
 2. **Preservação Rígida dos 91 Invariantes de Domínio:**
    * O sistema possui 91 invariantes formais codificados nos modelos de domínio (`K-01`..`K-07`, `Q-01`..`Q-11`, `S-01`..`S-06`, `A-01`..`A-12`, `P-01`..`P-10`, `M-01`..`M-10`, `AI-01`..`AI-12`, `L-01`..`L-11`, `Y-01`..`Y-12`).
@@ -122,7 +122,7 @@ flowchart TD
 | ID | Bounded Context | Diretório Domínio | Papel DDD | Agregados Raiz & Entidades | Decisões | Casos de Uso | Invariantes | Especificações Principais |
 |---|---|---|---|---|---|---|---|---|
 | `BC-01` | **Conhecimento e Questões** | `knowledge/`<br/>`question/` | Core | `Discipline`, `Subject`, `Subtopic`, `Question`, `QuestionContent`, `ThematicClassification` | `D-01` a `D-06` (6) | `UC-01` a `UC-10` (10) | `K-01`..`K-07` (7)<br/>`Q-01`..`Q-11` (11) | `modeling/domain/modelo-dominio-questoes.md`<br/>`decisions/decisoes-organizacao-conhecimento.md`<br/>`modeling/usecases/organizacao-conhecimento.md` |
-| `BC-02` | **Simulados e Tentativas** | `simulation/` | Core | `Simulation`, `SelectionCriteria`, `Attempt`, `QuestionResponse`, `AnswerRevision`, `QuestionSnapshot` | `DS-01` a `DS-06` (6) | `UC-11` a `UC-20` (10) | `S-01`..`S-06` (6)<br/>`A-01`..`A-12` (12) | `modeling/domain/modelo-dominio-simulados.md`<br/>`decisions/decisoes-simulados-tentativas.md`<br/>`modeling/usecases/simulados-tentativas.md` |
+| `BC-02` | **Simulados e Tentativas** | `simulation/` | Core | `Simulation`, `SelectionCriteria`, `Attempt`, `QuestionResponse`, `AnswerRevision`, `QuestionSnapshot` | `DS-01` a `DS-07` (7) | `UC-11` a `UC-20` (10) | `S-01`..`S-06` (6)<br/>`A-01`..`A-12` (12) | `modeling/domain/modelo-dominio-simulados.md`<br/>`decisions/decisoes-simulados-tentativas.md`<br/>`modeling/usecases/simulados-tentativas.md` |
 | `BC-03` | **Desempenho e Pontos Fracos** | `analytics/` | Core | `WeakPoint`, `RecoveryTracker`, `WeakPointFactorWeights`, `PerformanceSummary`, `EvolutionSeries` | `DD-01` a `DD-06` (6) | `UC-21` a `UC-28` (8) | `P-01`..`P-10` (10) | `modeling/domain/modelo-dominio-desempenho.md`<br/>`decisions/decisoes-desempenho-pontos-fracos.md`<br/>`modeling/usecases/desempenho-pontos-fracos.md` |
 | `BC-04` | **Materiais de Estudo e RAG Local** | `rag/` | Supporting | `StudyMaterial`, `MaterialVersion`, `RAGIndex`, `DocumentChunk`, `RAGReference`, `IndexingJob` | `DM-01` a `DM-05` (5) | `UC-29` a `UC-36` (8) | `M-01`..`M-10` (10) | `modeling/domain/modelo-dominio-materiais-rag.md`<br/>`decisions/decisoes-materiais-rag.md`<br/>`modeling/usecases/materiais-rag.md` |
 | `BC-05` | **Orquestração de IA e Skills** | `ai/` | Supporting | `OrchestratorAgent`, `SpecialistAgent`, `Skill`, `SkillManifest`, `Conversation`, `ContextBundle` | `DA-01` a `DA-06` (6) | `UC-37` a `UC-46` (10) | `AI-01`..`AI-12` (12) | `architecture/arquitetura-ia-skills.md`<br/>`decisions/decisoes-ia-agentes-skills.md`<br/>`modeling/usecases/ia-agentes-skills.md` |
@@ -130,7 +130,7 @@ flowchart TD
 | `BC-07` | **Sincronização Multi-Dispositivo** | `sync/` | Supporting | `SyncSession`, `SyncItemDescriptor`, `Tombstone`, `SyncConflict`, `MergeResolution` | `DY-01` a `DY-06` (6) | `UC-55` a `UC-62` (8) | `Y-01`..`Y-12` (12) | `architecture/arquitetura-sincronizacao.md`<br/>`decisions/decisoes-sincronizacao.md`<br/>`modeling/usecases/sincronizacao.md` |
 | `BC-08` | **Configurações, Segurança e UI** | `settings/`<br/>`security/` | Generic | `SyncedSettings`, `LocalDeviceSettings`, `SecurityPolicy`, `CredentialVaultRef`, `GoogleIdentity` | Transversais | Suporte a todos os UCs | Transversais | `architecture/arquitetura-sistema.md`<br/>`architecture/persistencia-sqlite.md`<br/>`architecture/seguranca-observabilidade-ui.md` |
 
-**Totais Consolidados:** 8 Bounded Contexts • 40 Decisões Formais • 62 Casos de Uso • 91 Invariantes de Domínio.
+**Totais Consolidados:** 8 Bounded Contexts • 41 Decisões Formais • 62 Casos de Uso • 91 Invariantes de Domínio.
 
 ---
 

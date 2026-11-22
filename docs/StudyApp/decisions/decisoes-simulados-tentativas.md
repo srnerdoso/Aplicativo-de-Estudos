@@ -85,3 +85,16 @@
 **Decisão:**
 - Mover uma `Attempt` individual para a lixeira a torna `Trashed`; imediatamente ela deixa de contar para as estatísticas e pontos fracos ([[SRS#RF-51 — Exclusão das estatísticas|RF-51]]).
 - Mover um `Simulation` para a lixeira move em cascata (com o mesmo `TrashBatchId`) as suas `Attempt`s ativas; restaurar o `Simulation` restaura as `Attempt`s do mesmo `TrashBatchId` (mesmo padrão de [[decisoes-organizacao-conhecimento#D-06 — Exclusão de nós com descendentes ou questões|D-06]]).
+
+---
+
+### DS-07 — Embaralhamento Padrão e Imutável de Alternativas
+
+**Contexto:** Em simulados e prática avulsa, manter as alternativas de questões de múltipla escolha (`SingleChoice` e `MultipleChoice`) sempre na ordem de autoria induz viés de memorização espacial. Ao mesmo tempo, o histórico de tentativas deve permanecer imutável ([[SRS#RF-29 — Registro completo da tentativa|RF-29]], [[SRS#RN-01 — Independência das tentativas|RN-01]]) e alternativas como "Todas as anteriores" ou "Nenhuma das anteriores" precisam permanecer fixas em sua posição original.
+
+**Decisão:**
+- Ao iniciar uma `Attempt`, as alternativas de questões `SingleChoice` e `MultipleChoice` são embaralhadas por padrão via Fisher-Yates determinístico com PRNG puro alimentado pela semente `${attemptId}:${questionId}`, congelando `optionOrder` no `QuestionSnapshot` imutável.
+- Alternativas marcadas com `pinned: true` permanecem exatamente em seu índice original enquanto apenas os slots não-`pinned` permutam.
+- Questões marcadas com `shuffleLocked: true`, bem como questões `TrueFalse`, `AssertionReasoning` e `OpenEnded`, mantêm a ordem original intacta.
+- A correção objetiva é 100% baseada em `optionId` (`correctOptionId` / `correctOptionIds`); rótulos visuais (`A`, `B`, `C`...) são derivados exclusivamente da posição exibida na UI e no contexto seguro de IA (`AntiSpoilerPolicy`).
+- Snapshots legados sem `optionOrder` preservam `snapshot.options` originais sem reembaralhamento.

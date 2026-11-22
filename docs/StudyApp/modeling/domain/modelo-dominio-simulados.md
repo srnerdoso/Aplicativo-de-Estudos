@@ -146,7 +146,7 @@ Cada `QuestionResponse` vincula o `QuestionSnapshot` (com `effectiveNodes: Knowl
 
 | Comando | Pré-condição | Efeito |
 |---|---|---|
-| `startAttempt(simulation, snapshots)` | `simulation` está `Active`; `snapshots` não vazio. | Cria `Attempt` em `InProgress`, inicializa `responses` com `elapsedSeconds = 0`, `currentAnswer = null`, `revisions = []`. |
+| `startAttempt(simulation, snapshots)` | `simulation` está `Active`; `snapshots` não vazio. | Cria `Attempt` em `InProgress`, congela `optionOrder` e `shuffleLocked` no `QuestionSnapshot` ([[decisoes-simulados-tentativas#DS-07 — Embaralhamento Padrão e Imutável de Alternativas\|DS-07]]), inicializa `responses` com `elapsedSeconds = 0`, `currentAnswer = null`, `revisions = []`. |
 | `navigateTo(index)` | `InProgress` e `0 <= index < responses.length`. | Atualiza `currentQuestionIndex` ([[SRS#RF-23 — Navegação\|RF-23]]). |
 | `recordAnswer(questionId, answer, elapsedDelta)` | `InProgress`; `answer.type == snapshot.type`; `elapsedDelta >= 0`. | Atualiza `currentAnswer`, soma `elapsedDelta` em `elapsedSeconds`, atualiza `answeredAt`. Não cria `AnswerRevision` ([[SRS#RF-25 — Alteração durante o simulado\|RF-25]], [[decisoes-simulados-tentativas#DS-03 — Estrutura de Attempt, QuestionResponse e AnswerRevision\|DS-03]]). |
 | `recordTimeSpent(questionId, elapsedDelta)` | `InProgress` e `elapsedDelta >= 0`. | Acumula tempo mesmo quando o usuário lê a questão sem responder ([[SRS#RF-52 — Tempo por questão\|RF-52]]). |
