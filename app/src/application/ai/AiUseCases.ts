@@ -577,7 +577,33 @@ export class AiApplicationService {
     operationId: string,
     decision: 'approved' | 'rejected',
   ): Promise<void> {
-    const resolvedOperation = await this.uow.execute(async (txId) => {
+    const existingConv = await this.convRepo.findById(conversationId);
+    if (!existingConv) {
+      throw new InvariantViolationException(
+        'AI-01',
+        `Conversation ${conversationId} not found`,
+      );
+    }
+
+    const target = existingConv.stagedOperations.find((op) => op.operationId === operationId);
+    if (!target) {
+      throw new InvariantViolationException(
+        'AI-05',
+        `Staged operation ${operationId} not found in conversation ${conversationId}`,
+      );
+    }
+    if (target.status !== 'pending_review') {
+      throw new InvariantViolationException(
+        'AI-05',
+        `Staged operation ${operationId} is already ${target.status}`,
+      );
+    }
+
+    if (decision === 'approved' && this.onApproveStagedOperation) {
+      await this.onApproveStagedOperation(target);
+    }
+
+    await this.uow.execute(async (txId) => {
       const conv = await this.convRepo.findById(conversationId, txId);
       if (!conv) {
         throw new InvariantViolationException(
@@ -587,12 +613,7 @@ export class AiApplicationService {
       }
       conv.resolveStagedOperation(operationId, decision);
       await this.convRepo.save(conv, txId);
-      return conv.stagedOperations.find((op) => op.operationId === operationId) ?? null;
     });
-
-    if (decision === 'approved' && resolvedOperation && this.onApproveStagedOperation) {
-      await this.onApproveStagedOperation(resolvedOperation);
-    }
   }
 
   public async listSkills(): Promise<Skill[]> {
