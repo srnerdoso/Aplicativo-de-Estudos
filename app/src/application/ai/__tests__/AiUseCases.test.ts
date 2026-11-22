@@ -13,7 +13,7 @@ import {
 import { createTestingCompositionRoot } from '../../../infrastructure/composition/CompositionRoot';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
-import { AiApplicationService, CANONICAL_AI_TOOLS } from '../AiUseCases';
+import { AiApplicationService, BUILTIN_SKILLS_SEED, CANONICAL_AI_TOOLS } from '../AiUseCases';
 
 describe('AiApplicationService — Conversation History (Issue #23)', () => {
   function createHarness() {
@@ -501,5 +501,37 @@ describe('AiApplicationService — Agnostic Tool Calling & Question Staging (Iss
       aiApp.resolveStagedOperation('conv-idem', 'op-idem-1', 'approved'),
     ).rejects.toThrow(/AI-05/);
     expect(approverSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AiApplicationService — Material Discovery & Reading Catalog (Issue #33)', () => {
+  it('declares list_materials and read_pdf in CANONICAL_AI_TOOLS with expected schemas', () => {
+    const listMaterials = CANONICAL_AI_TOOLS.find((t) => t.name === 'list_materials');
+    expect(listMaterials).toBeDefined();
+    expect(listMaterials?.parametersSchema.properties).toMatchObject({
+      query: { type: 'string' },
+      format: { type: 'string' },
+      limit: { type: 'integer' },
+    });
+
+    const readPdf = CANONICAL_AI_TOOLS.find((t) => t.name === 'read_pdf');
+    expect(readPdf).toBeDefined();
+    expect(readPdf?.parametersSchema.properties).toMatchObject({
+      materialId: { type: 'string' },
+      titleQuery: { type: 'string' },
+      sectionPath: { type: 'string' },
+      chunkOffset: { type: 'integer' },
+      limit: { type: 'integer' },
+    });
+  });
+
+  it('includes list_materials, read_pdf and search_documents in explicador-rag builtin skill', () => {
+    const ragSkill = BUILTIN_SKILLS_SEED.find((s) => s.slug === 'explicador-rag');
+    expect(ragSkill).toBeDefined();
+    expect(ragSkill?.manifest.allowedTools).toEqual([
+      'list_materials',
+      'read_pdf',
+      'search_documents',
+    ]);
   });
 });

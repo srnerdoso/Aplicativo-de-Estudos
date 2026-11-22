@@ -12,6 +12,7 @@ export type SpecialistAgentRole =
 
 export class ToolExecutionGuard {
   public static readonly ALLOWED_TOOLS = [
+    'list_materials',
     'read_pdf',
     'search_documents',
     'get_question',
