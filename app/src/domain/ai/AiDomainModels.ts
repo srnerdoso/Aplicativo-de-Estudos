@@ -220,6 +220,105 @@ export class Skill extends AggregateRoot<string> {
   }
 }
 
+export interface ComposedSkillContext {
+  readonly activeSkills: ReadonlyArray<{ id: string; slug: string; name: string }>;
+  readonly composedSystemInstruction: string;
+  readonly effectiveAllowedTools: ReadonlyArray<string>;
+}
+
+export class SkillCompositionPolicy {
+  public static compose(input: {
+    baseSystemInstruction: string;
+    skills: ReadonlyArray<Skill>;
+    requestedSkillIds?: ReadonlyArray<string>;
+    spoilerProtectionActive: boolean;
+    spoilerRestrictedTools: ReadonlySet<string>;
+    antiSpoilerInstruction?: string;
+  }): ComposedSkillContext {
+    let selectedSkills: Skill[];
+
+    if (input.requestedSkillIds && input.requestedSkillIds.length > 0) {
+      const byIdOrSlug = new Map<string, Skill>();
+      for (const s of input.skills) {
+        byIdOrSlug.set(s.id, s);
+        byIdOrSlug.set(s.slug, s);
+      }
+      selectedSkills = [];
+      const seen = new Set<string>();
+      for (const reqId of input.requestedSkillIds) {
+        const skill = byIdOrSlug.get(reqId);
+        if (!skill || !skill.enabled) {
+          throw new InvariantViolationException(
+            'AI-07',
+            `Requested skill '${reqId}' is not found or is disabled.`,
+          );
+        }
+        if (!seen.has(skill.id)) {
+          seen.add(skill.id);
+          selectedSkills.push(skill);
+        }
+      }
+    } else {
+      selectedSkills = input.skills.filter((s) => s.enabled);
+    }
+
+    const toolUnion: string[] = [];
+    const seenTools = new Set<string>();
+    for (const skill of selectedSkills) {
+      ToolExecutionGuard.assertAllowedTools(skill.manifest.allowedTools);
+      for (const tool of skill.manifest.allowedTools) {
+        if (input.spoilerProtectionActive && input.spoilerRestrictedTools.has(tool)) {
+          continue;
+        }
+        if (!seenTools.has(tool)) {
+          seenTools.add(tool);
+          toolUnion.push(tool);
+        }
+      }
+    }
+
+    const sections: string[] = [];
+    if (input.spoilerProtectionActive && input.antiSpoilerInstruction?.trim()) {
+      sections.push(input.antiSpoilerInstruction.trim());
+    }
+    if (input.baseSystemInstruction.trim()) {
+      sections.push(input.baseSystemInstruction.trim());
+    }
+    if (selectedSkills.length > 0) {
+      const skillBlocks = selectedSkills.map(
+        (s) =>
+          `### Skill Ativa: ${s.name} (${s.slug})\n${s.manifest.systemPromptTemplate.trim()}`,
+      );
+      sections.push(skillBlocks.join('\n\n'));
+    }
+
+    return {
+      activeSkills: selectedSkills.map((s) => ({
+        id: s.id,
+        slug: s.slug,
+        name: s.name,
+      })),
+      composedSystemInstruction: sections.join('\n\n'),
+      effectiveAllowedTools: toolUnion,
+    };
+  }
+
+  public static assertSimulationPayloadAllowed(
+    args: Record<string, unknown>,
+    effectiveAllowedTools: ReadonlySet<string>,
+  ): void {
+    const newQuestions = args.newQuestions;
+    if (Array.isArray(newQuestions) && newQuestions.length > 0) {
+      if (!effectiveAllowedTools.has('create_draft_question')) {
+        throw new InvariantViolationException(
+          'AI-06',
+          "Cannot include 'newQuestions' in 'create_draft_simulation' because 'create_draft_question' is not enabled in the active skills.",
+        );
+      }
+    }
+  }
+}
+
 export interface ChatMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant' | 'system';
