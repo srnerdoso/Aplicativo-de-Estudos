@@ -268,4 +268,39 @@ describe('SQLite Repository Adapters (TC-SQL-01..05)', () => {
     expect(loaded?.classifications.length).toBe(1);
     expect(loaded?.classifications[0].isPrimary).toBe(true);
   });
+
+  it('TC-SQL-05: SqliteQuestionRepository persists pinned options and shuffleLocked flag', async () => {
+    const conn = new MockSqliteConnection();
+    const repo = new SqliteQuestionRepository(conn);
+
+    const question = Question.createPublished({
+      id: 'q-sql-shuffle-1',
+      statement: 'Questão com pinned e shuffleLocked',
+      content: new SingleChoiceContent(
+        [
+          { id: 'A', text: 'Primeira' },
+          { id: 'B', text: 'Nenhuma das anteriores', pinned: true },
+        ],
+        'A',
+        true
+      ),
+      difficulty: 'medium',
+      classifications: [
+        new ThematicClassification({
+          disciplineId: 'disc-sql-1',
+          subjectId: null,
+          subtopicId: null,
+          isPrimary: true,
+        }),
+      ],
+      syncMetadata: makeSync(),
+    });
+
+    await repo.save(question);
+    const loaded = await repo.findById('q-sql-shuffle-1');
+    expect(loaded).not.toBeNull();
+    const sc = loaded?.content as SingleChoiceContent;
+    expect(sc.shuffleLocked).toBe(true);
+    expect(sc.options[1].pinned).toBe(true);
+  });
 });

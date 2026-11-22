@@ -4,6 +4,7 @@ import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
 import { SyncMetadata } from '../../domain/shared/SyncMetadata';
 import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
 import { QuestionSnapshot } from '../../domain/question/QuestionSnapshot';
+import { buildAttemptOptionSeed } from '../../domain/question/OptionShuffler';
 import { Attempt, AttemptStatus } from '../../domain/simulation/Attempt';
 import {
   AttemptComparisonReport,
@@ -143,6 +144,8 @@ export class AttemptApplicationService {
         );
       }
 
+      const id = attemptId?.trim() || `att-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+
       // Collect questions
       let questionSnapshots: QuestionSnapshot[] = [];
       if (sim.fixedQuestionIds.length > 0) {
@@ -160,7 +163,9 @@ export class AttemptApplicationService {
               `Question ${qId} is not eligible for simulation.`
             );
           }
-          questionSnapshots.push(q.toSnapshot());
+          questionSnapshots.push(
+            q.toSnapshot({ optionSeed: buildAttemptOptionSeed(id, q.id) })
+          );
         }
       } else if (sim.selectionCriteria) {
         const candidates = await this.questionRepo.findByFilter({
@@ -170,7 +175,9 @@ export class AttemptApplicationService {
           candidates,
           sim.selectionCriteria
         );
-        questionSnapshots = selected.map((q) => q.toSnapshot());
+        questionSnapshots = selected.map((q) =>
+          q.toSnapshot({ optionSeed: buildAttemptOptionSeed(id, q.id) })
+        );
       }
 
       if (questionSnapshots.length === 0) {
@@ -180,7 +187,6 @@ export class AttemptApplicationService {
         );
       }
 
-      const id = attemptId?.trim() || `att-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const syncMetadata = SyncMetadata.createInitial(
         this.hlc.now().toString(),
         `att-hash-${id}`
