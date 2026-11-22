@@ -2,6 +2,7 @@ pub mod ai;
 pub mod db;
 pub mod rag;
 pub mod security;
+pub mod sync;
 
 use db::SqliteDbManager;
 use std::path::PathBuf;
@@ -106,6 +107,7 @@ pub fn run() {
             ai::ai_generate_content,
             rag::rag_extract_document_text,
             db::rag_replace_chunks_batch,
+            sync::sync_validate_local_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
