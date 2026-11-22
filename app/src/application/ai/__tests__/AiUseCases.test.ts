@@ -13,7 +13,7 @@ import {
 import { createTestingCompositionRoot } from '../../../infrastructure/composition/CompositionRoot';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
-import { AiApplicationService } from '../AiUseCases';
+import { AiApplicationService, CANONICAL_AI_TOOLS } from '../AiUseCases';
 
 describe('AiApplicationService — Conversation History (Issue #23)', () => {
   function createHarness() {
@@ -404,5 +404,102 @@ describe('AiApplicationService — Agnostic Tool Calling & Question Staging (Iss
     expect(conv!.stagedOperations).toHaveLength(2);
     expect(conv!.stagedOperations[0].messageId).toBe(assistantMessages[0].id);
     expect(conv!.stagedOperations[1].messageId).toBe(assistantMessages[1].id);
+  });
+
+  it('declares complete provider-agnostic schemas for multiple_choice, true_false, open_ended and criteria simulations (#26)', () => {
+    const questionTool = CANONICAL_AI_TOOLS.find((t) => t.name === 'create_draft_question');
+    const simTool = CANONICAL_AI_TOOLS.find((t) => t.name === 'create_draft_simulation');
+
+    const qProps = questionTool?.parametersSchema.properties as Record<string, unknown>;
+    const simProps = simTool?.parametersSchema.properties as Record<string, unknown>;
+
+    expect(qProps).toHaveProperty('correctOptionIds');
+    expect(qProps).toHaveProperty('trueFalseValue');
+    expect(qProps).toHaveProperty('items');
+    expect(qProps).toHaveProperty('expectedKeywords');
+    expect(qProps).toHaveProperty('subtopicId');
+    expect(qProps).toHaveProperty('tags');
+    expect(simProps).toHaveProperty('criteria');
+  });
+
+  it('keeps staged operation as pending_review when materialization callback fails (#26)', async () => {
+    const bus = new InProcessEventBus();
+    const skillRepo = new InMemorySkillRepository();
+    const convRepo = new InMemoryConversationRepository();
+    const uow = new InMemoryUnitOfWork(bus, [skillRepo, convRepo]);
+    const clock = new HybridLogicalClock('dev-stage-fail');
+    const aiProvider = new FakeAiProvider();
+    const failingApprover = vi.fn(async () => {
+      throw new Error('Disciplina inválida');
+    });
+
+    const aiApp = new AiApplicationService(
+      uow,
+      skillRepo,
+      convRepo,
+      aiProvider,
+      clock,
+      failingApprover,
+    );
+
+    await aiApp.startConversation('conv-fail', 'Falha na materialização');
+    await aiApp.generateQuestionDraft({
+      conversationId: 'conv-fail',
+      operationId: 'op-fail-1',
+      summary: 'Questão com disciplina inválida',
+      questionDataJson: JSON.stringify({
+        statement: 'Enunciado teste',
+        kind: 'open_ended',
+        difficulty: 'medium',
+      }),
+    });
+
+    await expect(
+      aiApp.resolveStagedOperation('conv-fail', 'op-fail-1', 'approved'),
+    ).rejects.toThrow('Disciplina inválida');
+
+    expect(failingApprover).toHaveBeenCalledTimes(1);
+    const conv = await convRepo.findById('conv-fail');
+    expect(conv?.stagedOperations[0].status).toBe('pending_review');
+    expect(conv?.stagedOperations[0].resolvedAt).toBeNull();
+  });
+
+  it('throws AI-05 and skips onApproveStagedOperation when operation was already resolved (#26)', async () => {
+    const bus = new InProcessEventBus();
+    const skillRepo = new InMemorySkillRepository();
+    const convRepo = new InMemoryConversationRepository();
+    const uow = new InMemoryUnitOfWork(bus, [skillRepo, convRepo]);
+    const clock = new HybridLogicalClock('dev-stage-idempotent');
+    const aiProvider = new FakeAiProvider();
+    const approverSpy = vi.fn(async () => undefined);
+
+    const aiApp = new AiApplicationService(
+      uow,
+      skillRepo,
+      convRepo,
+      aiProvider,
+      clock,
+      approverSpy,
+    );
+
+    await aiApp.startConversation('conv-idem', 'Idempotência de aprovação');
+    await aiApp.generateQuestionDraft({
+      conversationId: 'conv-idem',
+      operationId: 'op-idem-1',
+      summary: 'Questão única',
+      questionDataJson: JSON.stringify({
+        statement: 'Enunciado teste',
+        kind: 'open_ended',
+        difficulty: 'easy',
+      }),
+    });
+
+    await aiApp.resolveStagedOperation('conv-idem', 'op-idem-1', 'approved');
+    expect(approverSpy).toHaveBeenCalledTimes(1);
+
+    await expect(
+      aiApp.resolveStagedOperation('conv-idem', 'op-idem-1', 'approved'),
+    ).rejects.toThrow(/AI-05/);
+    expect(approverSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,9 +2,11 @@ import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  createProductionCompositionRoot,
   createTestingCompositionRoot,
   DefaultStubAiProvider,
 } from '../CompositionRoot';
+import { ISqliteConnection } from '../../repositories/ISqliteConnection';
 import { createSupportingFlowsStore } from '../../../presentation/stores/createSupportingFlowsStore';
 import { SyncEngineService } from '../../../domain/sync/SyncDomainModels';
 
@@ -374,6 +376,125 @@ describe('Plan 12: Supporting UI Flows & Composition Root E2E Integration', () =
       // Question repository must NOT have saved this draft as active question yet
       const foundInCatalog = await root.repositories.question.findById('op-draft-001');
       expect(foundInCatalog).toBeNull();
+    });
+  });
+
+  describe('7. Production Composition Root — askContextualTutor SQLite Wiring (#26)', () => {
+    it('persists conversation in production SQLite repository and enforces AI-03 against production attempt repository', async () => {
+      const conversations = new Map<string, Record<string, unknown>>();
+      const activeAttemptRow = {
+        id: 'att-prod-active-1',
+        simulation_id: 'sim-prod-1',
+        status: 'in_progress',
+        started_at: '2026-11-22T12:00:00.000Z',
+        paused_at: null,
+        finished_at: null,
+        elapsed_seconds: 15,
+        total_score: 0,
+        max_score: 1,
+        lifecycle_status: 'active',
+        deleted_at: null,
+        trash_batch_id: null,
+        sync_revision: '0001-0000-dev',
+        sync_base_revision: null,
+        sync_content_hash: 'hash-att-1',
+        created_at: '2026-11-22T12:00:00.000Z',
+        updated_at: '2026-11-22T12:00:00.000Z',
+      };
+      const attemptResponseRow = {
+        attempt_id: 'att-prod-active-1',
+        question_id: 'q-prod-secret-1',
+        position_index: 0,
+        question_snapshot_json: JSON.stringify({
+          questionId: 'q-prod-secret-1',
+          version: 1,
+          kind: 'true_false',
+          difficulty: 'hard',
+          statement: 'Controle concentrado é exercido pelo STF.',
+          explanation: 'SEGREDO_PRODUCAO: Gabarito verdadeiro.',
+          trueFalseValue: true,
+          classifications: [{ disciplineId: 'disc-const' }],
+        }),
+        submitted_answer_json: null,
+        is_correct: null,
+        score_awarded: 0,
+        time_spent_seconds: 0,
+        flagged_for_review: 0,
+        answered_at: null,
+      };
+
+      const fakeSqliteConn: ISqliteConnection = {
+        execute: async (sql: string, params: unknown[] = []) => {
+          if (sql.includes('INSERT INTO ai_conversations')) {
+            const [
+              id,
+              title,
+              context_bundle_json,
+              messages_json,
+              staged_operations_json,
+              lifecycle_status,
+              deleted_at,
+              trash_batch_id,
+              sync_revision,
+              sync_base_revision,
+              sync_content_hash,
+              created_at,
+              updated_at,
+            ] = params;
+            conversations.set(String(id), {
+              id,
+              title,
+              context_bundle_json,
+              messages_json,
+              staged_operations_json,
+              lifecycle_status,
+              deleted_at,
+              trash_batch_id,
+              sync_revision,
+              sync_base_revision,
+              sync_content_hash,
+              created_at,
+              updated_at,
+            });
+            return 1;
+          }
+          return 0;
+        },
+        query: async <T>(sql: string, params: unknown[] = []): Promise<T[]> => {
+          if (sql.includes('FROM ai_conversations') && sql.includes('WHERE id = ?')) {
+            const row = conversations.get(String(params[0]));
+            return row ? ([row] as T[]) : [];
+          }
+          if (sql.includes('FROM attempts')) {
+            return [activeAttemptRow] as T[];
+          }
+          if (sql.includes('FROM attempt_responses')) {
+            return [attemptResponseRow] as T[];
+          }
+          return [];
+        },
+      };
+
+      const aiProvider = new DefaultStubAiProvider();
+      const prodRoot = createProductionCompositionRoot(fakeSqliteConn, {
+        deviceId: 'dev-prod-wiring',
+        aiProvider,
+        uow: {
+          execute: async (work) => work('tx-prod-test'),
+        },
+      });
+
+      await prodRoot.aiApp.askContextualTutor({
+        conversationId: 'conv-prod-1',
+        userQuestion: 'Explique controle concentrado',
+        contextQuestionId: 'q-prod-secret-1',
+      });
+
+      const savedConv = await prodRoot.repositories.conversation.findById('conv-prod-1');
+      expect(savedConv).not.toBeNull();
+      expect(savedConv?.messages.length).toBeGreaterThanOrEqual(2);
+      expect(aiProvider.lastSystemInstruction).toContain('PROIBIDO revelar o gabarito ou alternativa correta');
+      expect(aiProvider.lastSystemInstruction).not.toContain('SEGREDO_PRODUCAO');
     });
   });
 });

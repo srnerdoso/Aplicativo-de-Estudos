@@ -101,6 +101,7 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
         difficulty: { type: 'string', enum: ['easy', 'medium', 'hard', 'very_hard'] },
         disciplineId: { type: 'string' },
         subjectId: { type: 'string' },
+        subtopicId: { type: 'string' },
         explanation: { type: 'string' },
         options: {
           type: 'array',
@@ -114,7 +115,24 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
           },
         },
         correctOptionId: { type: 'string' },
+        correctOptionIds: { type: 'array', items: { type: 'string' } },
+        trueFalseValue: { type: 'boolean' },
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              statement: { type: 'string' },
+              isTrue: { type: 'boolean' },
+              explanation: { type: 'string' },
+            },
+            required: ['id', 'statement', 'isTrue'],
+          },
+        },
         referenceAnswer: { type: 'string' },
+        expectedKeywords: { type: 'array', items: { type: 'string' } },
+        tags: { type: 'array', items: { type: 'string' } },
       },
       required: ['statement', 'kind', 'difficulty'],
     },
@@ -131,6 +149,15 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
         description: { type: 'string' },
         mode: { type: 'string', enum: ['manual', 'criteria', 'recovery'] },
         questionIds: { type: 'array', items: { type: 'string' } },
+        criteria: {
+          type: 'object',
+          properties: {
+            nodeRefIds: { type: 'array', items: { type: 'string' } },
+            difficulties: { type: 'array', items: { type: 'string' } },
+            count: { type: 'integer' },
+          },
+          required: ['nodeRefIds'],
+        },
         timeLimitSeconds: { type: 'integer' },
       },
       required: ['title'],
@@ -550,7 +577,33 @@ export class AiApplicationService {
     operationId: string,
     decision: 'approved' | 'rejected',
   ): Promise<void> {
-    const resolvedOperation = await this.uow.execute(async (txId) => {
+    const existingConv = await this.convRepo.findById(conversationId);
+    if (!existingConv) {
+      throw new InvariantViolationException(
+        'AI-01',
+        `Conversation ${conversationId} not found`,
+      );
+    }
+
+    const target = existingConv.stagedOperations.find((op) => op.operationId === operationId);
+    if (!target) {
+      throw new InvariantViolationException(
+        'AI-05',
+        `Staged operation ${operationId} not found in conversation ${conversationId}`,
+      );
+    }
+    if (target.status !== 'pending_review') {
+      throw new InvariantViolationException(
+        'AI-05',
+        `Staged operation ${operationId} is already ${target.status}`,
+      );
+    }
+
+    if (decision === 'approved' && this.onApproveStagedOperation) {
+      await this.onApproveStagedOperation(target);
+    }
+
+    await this.uow.execute(async (txId) => {
       const conv = await this.convRepo.findById(conversationId, txId);
       if (!conv) {
         throw new InvariantViolationException(
@@ -560,12 +613,7 @@ export class AiApplicationService {
       }
       conv.resolveStagedOperation(operationId, decision);
       await this.convRepo.save(conv, txId);
-      return conv.stagedOperations.find((op) => op.operationId === operationId) ?? null;
     });
-
-    if (decision === 'approved' && resolvedOperation && this.onApproveStagedOperation) {
-      await this.onApproveStagedOperation(resolvedOperation);
-    }
   }
 
   public async listSkills(): Promise<Skill[]> {

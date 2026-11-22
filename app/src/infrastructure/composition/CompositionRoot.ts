@@ -31,7 +31,8 @@ import { InMemoryRecoveryTrackerRepository } from '../repositories/analytics/InM
 import { InMemoryStudyMaterialRepository, InMemoryDerivedRagIndexRepository } from '../repositories/rag/InMemoryRagRepositories';
 import { InMemorySkillRepository, InMemoryConversationRepository } from '../repositories/ai/InMemoryAiRepositories';
 import { InMemorySyncRepository, FakeCloudSyncProvider } from '../repositories/sync/InMemorySyncRepository';
-import { IAiProviderPort } from '../../domain/ai/IAiRepositories';
+import { IAiProviderPort, IConversationRepository } from '../../domain/ai/IAiRepositories';
+import { IAttemptRepository } from '../../domain/simulation/IAttemptRepository';
 import { ICloudSyncProviderPort } from '../../domain/sync/ISyncRepositories';
 import { ISecureCredentialVaultPort } from '../../domain/security';
 import { InMemoryCredentialVault } from '../security/InMemoryCredentialVault';
@@ -311,6 +312,45 @@ export function isTauriRuntime(): boolean {
   );
 }
 
+function attachContextualTutor(
+  rawAiApp: AiApplicationService,
+  convRepo: IConversationRepository,
+  attemptRepo: IAttemptRepository,
+) {
+  return Object.assign(rawAiApp, {
+    askContextualTutor: async (input: {
+      conversationId: string;
+      userQuestion: string;
+      contextQuestionId?: string;
+    }) => {
+      const conv = await convRepo.findById(input.conversationId);
+      if (!conv) {
+        await rawAiApp.startConversation(input.conversationId, 'Contextual Tutor Session');
+      }
+
+      const activeAttempt = await attemptRepo.findActiveAttempt();
+      let attemptContext: any = undefined;
+
+      if (activeAttempt) {
+        const snapshot = activeAttempt.snapshots.find((s) => s.questionId === input.contextQuestionId);
+        attemptContext = {
+          hasActiveAttempt: true,
+          activeAttemptQuestionIds: activeAttempt.snapshots.map((s) => s.questionId),
+          requestedQuestionId: input.contextQuestionId ?? null,
+          statement: snapshot?.statement || 'Simulado em andamento',
+          officialAnswerExplanation: snapshot?.explanation ?? null,
+        };
+      }
+
+      return rawAiApp.sendMessage({
+        conversationId: input.conversationId,
+        userMessage: input.userQuestion,
+        attemptContext,
+      });
+    },
+  });
+}
+
 export function createStudyAppCompositionRoot(
   deviceId = 'dev-default',
   aiProvider?: IAiProviderPort,
@@ -409,34 +449,7 @@ export function createStudyAppCompositionRoot(
     createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
 
-  const aiApp = Object.assign(rawAiApp, {
-    askContextualTutor: async (input: { conversationId: string; userQuestion: string; contextQuestionId?: string }) => {
-      const conv = await conversationRepo.findById(input.conversationId);
-      if (!conv) {
-        await rawAiApp.startConversation(input.conversationId, 'Contextual Tutor Session');
-      }
-
-      const activeAttempt = await attemptRepo.findActiveAttempt();
-      let attemptContext: any = undefined;
-
-      if (activeAttempt) {
-        const snapshot = activeAttempt.snapshots.find((s) => s.questionId === input.contextQuestionId);
-        attemptContext = {
-          hasActiveAttempt: true,
-          activeAttemptQuestionIds: activeAttempt.snapshots.map((s) => s.questionId),
-          requestedQuestionId: input.contextQuestionId ?? null,
-          statement: snapshot?.statement || 'Simulado em andamento',
-          officialAnswerExplanation: snapshot?.explanation ?? null,
-        };
-      }
-
-      return rawAiApp.sendMessage({
-        conversationId: input.conversationId,
-        userMessage: input.userQuestion,
-        attemptContext,
-      });
-    },
-  });
+  const aiApp = attachContextualTutor(rawAiApp, conversationRepo, attemptRepo);
 
   const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock);
   const syncApp = new SyncApplicationService(uow, syncRepo, effectiveCloudSync, clock);
@@ -587,9 +600,7 @@ export function createProductionCompositionRoot(
     }),
     attemptApp,
     analyticsApp,
-    aiApp: Object.assign(aiApp, {
-      askContextualTutor: root.aiApp.askContextualTutor,
-    }),
+    aiApp: attachContextualTutor(aiApp, convRepo, attemptRepo),
     ragApp,
     repositories: {
       ...root.repositories,
