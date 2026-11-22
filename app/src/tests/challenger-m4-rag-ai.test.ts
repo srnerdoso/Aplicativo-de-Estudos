@@ -776,10 +776,12 @@ describe('CHALLENGER M4-1: Adversarial Stress & Edge Cases Suite (BC-04 & BC-05)
       let c = await convRepo.findById(conv.id);
       expect(c?.stagedOperations[0].status).toBe('approved');
 
-      // Second resolution: rejected overrides approved
-      await aiApp.resolveStagedOperation(conv.id, 'op-draft-flip', 'rejected');
+      // Second resolution: rejected is blocked by AI-05 guard (no state override once resolved)
+      await expect(
+        aiApp.resolveStagedOperation(conv.id, 'op-draft-flip', 'rejected'),
+      ).rejects.toThrow(/AI-05/);
       c = await convRepo.findById(conv.id);
-      expect(c?.stagedOperations[0].status).toBe('rejected');
+      expect(c?.stagedOperations[0].status).toBe('approved');
     });
   });
 
