@@ -38,10 +38,16 @@ import {
   BrowserSyncConnectionStorage,
   DISCONNECTED_SYNC_STATE,
   getSyncProviderDescriptor,
+  isValidSyncTargetLabel,
+  sanitizeSyncConnectionState,
   SyncConnectionState,
   SyncConnectionStoragePort,
   SyncProviderId,
 } from '../../infrastructure/sync/SyncProviderRegistry';
+import {
+  ISyncTargetValidatorPort,
+  TauriSyncTargetValidator,
+} from '../../infrastructure/sync/TauriSyncTargetValidator';
 
 const AI_API_TIER_STORAGE_KEY = 'studyapp.aiApiTier';
 const GLOBAL_AI_MODEL_STORAGE_KEY = 'studyapp.globalAiModel';
@@ -168,13 +174,14 @@ export interface SupportingFlowsState {
 
   // --- BC-07: Sincronização & Resolução de Conflitos ---
   syncConnection: SyncConnectionState;
-  syncStatus: 'idle' | 'syncing' | 'conflict_detected' | 'error';
+  syncStatus: 'idle' | 'connecting' | 'syncing' | 'conflict_detected' | 'error';
   pendingConflicts: SyncConflict[];
   selectedConflict: SyncConflict | null;
   isSyncing: boolean;
+  isConnectingSync: boolean;
   syncError: string | null;
   lastSyncMessage: string | null;
-  connectSyncProvider: (providerId: SyncProviderId, targetLabel?: string) => void;
+  connectSyncProvider: (providerId: SyncProviderId, targetLabel?: string) => Promise<void>;
   disconnectSyncProvider: () => void;
   pullAndReconcile: (deviceId: string, localItems?: Map<string, SyncItemDescriptor>) => Promise<PullReconcileResult>;
   selectConflict: (conflict: SyncConflict | null) => void;
@@ -224,14 +231,25 @@ export function createSupportingFlowsStore(
   settingsStorage: LocalDeviceSettingsStoragePort = new BrowserLocalDeviceSettingsStorage(),
   syncConnectionStorage: SyncConnectionStoragePort = new BrowserSyncConnectionStorage(),
   documentExtractor: IDocumentExtractorPort = new TauriDocumentExtractor(),
+  syncTargetValidator: ISyncTargetValidatorPort = new TauriSyncTargetValidator(),
 ) {
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
   const initialDeviceSettings = settingsStorage.load('device-local');
   const loadedSyncConnection = syncConnectionStorage.load();
-  const initialSyncConnection: SyncConnectionState = loadedSyncConnection.connected
-    ? loadedSyncConnection
+  const sanitizedLoaded = sanitizeSyncConnectionState(loadedSyncConnection);
+  const hadInvalidPersistedSync =
+    sanitizedLoaded.hadInvalidPersistedConnection ||
+    Boolean(syncConnectionStorage.hadInvalidPersistedConnection?.());
+  if (sanitizedLoaded.hadInvalidPersistedConnection) {
+    syncConnectionStorage.clear();
+  }
+  const initialSyncConnection: SyncConnectionState = sanitizedLoaded.state.connected
+    ? sanitizedLoaded.state
     : { ...DISCONNECTED_SYNC_STATE };
+  const initialSyncError: string | null = hadInvalidPersistedSync
+    ? 'A configuração anterior de sincronização tinha um destino inválido e foi desconectada. Informe uma pasta válida e reconecte.'
+    : null;
   const initialAiApiTier = loadPersistedAiApiTier();
   const initialAvailableAiModels = [...getCuratedGeminiModelsForTier(initialAiApiTier)];
   const initialGlobalAiModel = loadPersistedGlobalAiModel(initialAvailableAiModels);
@@ -771,39 +789,67 @@ export function createSupportingFlowsStore(
 
     // BC-07 State
     syncConnection: initialSyncConnection,
-    syncStatus: 'idle',
+    syncStatus: initialSyncError ? 'error' : 'idle',
     pendingConflicts: [],
     selectedConflict: null,
     isSyncing: false,
-    syncError: null,
+    isConnectingSync: false,
+    syncError: initialSyncError,
     lastSyncMessage: null,
 
-    connectSyncProvider: (providerId, targetLabel) => {
+    connectSyncProvider: async (providerId, targetLabel) => {
       const descriptor = getSyncProviderDescriptor(providerId);
       if (!descriptor) {
         const message = `Provedor de sincronização desconhecido: "${providerId}".`;
-        set({ syncStatus: 'error', syncError: message });
+        set({ syncStatus: 'error', syncError: message, isConnectingSync: false });
         throw new Error(message);
       }
       if (!descriptor.available) {
         const message = `O provedor "${descriptor.label}" ainda não está disponível (em breve).`;
-        set({ syncStatus: 'error', syncError: message });
+        set({ syncStatus: 'error', syncError: message, isConnectingSync: false });
         throw new Error(message);
       }
-      const normalizedTarget = targetLabel?.trim() || descriptor.label;
-      const nextConnection: SyncConnectionState = {
-        providerId,
-        connected: true,
-        targetLabel: normalizedTarget,
-        lastSyncedAt: get().syncConnection.providerId === providerId ? get().syncConnection.lastSyncedAt : null,
-      };
-      syncConnectionStorage.save(nextConnection);
-      set({
-        syncConnection: nextConnection,
-        syncStatus: 'idle',
-        syncError: null,
-        lastSyncMessage: `Conectado a ${descriptor.label} (${normalizedTarget}).`,
-      });
+      const trimmedTarget = typeof targetLabel === 'string' ? targetLabel.trim() : '';
+      if (trimmedTarget.length === 0) {
+        const message = 'Informe a pasta ou conta de destino antes de conectar a sincronização.';
+        set({ syncStatus: 'error', syncError: message, isConnectingSync: false });
+        throw new Error(message);
+      }
+
+      set({ isConnectingSync: true, syncStatus: 'connecting', syncError: null });
+      try {
+        const validation = await syncTargetValidator.validate(providerId, trimmedTarget);
+        if (!validation.valid) {
+          const message =
+            validation.reason?.trim() ||
+            'O destino de sincronização informado não é válido.';
+          set({ syncStatus: 'error', syncError: message, isConnectingSync: false });
+          throw new Error(message);
+        }
+
+        const normalizedTarget = validation.normalizedTarget?.trim() || trimmedTarget;
+        const nextConnection: SyncConnectionState = {
+          providerId,
+          connected: true,
+          targetLabel: normalizedTarget,
+          lastSyncedAt:
+            get().syncConnection.providerId === providerId
+              ? get().syncConnection.lastSyncedAt
+              : null,
+        };
+        syncConnectionStorage.save(nextConnection);
+        set({
+          syncConnection: nextConnection,
+          syncStatus: 'idle',
+          isConnectingSync: false,
+          syncError: null,
+          lastSyncMessage: `Conectado a ${descriptor.label} (${normalizedTarget}).`,
+        });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ syncStatus: 'error', syncError: message, isConnectingSync: false });
+        throw err;
+      }
     },
 
     disconnectSyncProvider: () => {
@@ -811,6 +857,7 @@ export function createSupportingFlowsStore(
       set({
         syncConnection: { ...DISCONNECTED_SYNC_STATE },
         syncStatus: 'idle',
+        isConnectingSync: false,
         syncError: null,
         lastSyncMessage: 'Provedor desconectado. Você já pode selecionar outro provedor ou pasta.',
       });
@@ -820,6 +867,12 @@ export function createSupportingFlowsStore(
       const currentConnection = get().syncConnection;
       if (!currentConnection.connected || !currentConnection.providerId) {
         const message = 'Conecte um provedor de sincronização antes de sincronizar.';
+        set({ syncStatus: 'error', syncError: message });
+        throw new Error(message);
+      }
+      if (!isValidSyncTargetLabel(currentConnection.providerId, currentConnection.targetLabel)) {
+        const message =
+          'O destino de sincronização configurado é inválido. Reconecte informando uma pasta ou conta válida.';
         set({ syncStatus: 'error', syncError: message });
         throw new Error(message);
       }

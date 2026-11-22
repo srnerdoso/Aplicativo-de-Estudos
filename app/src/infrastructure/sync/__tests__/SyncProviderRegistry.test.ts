@@ -22,7 +22,7 @@ describe('SyncProviderRegistry & SupportingFlowsStore multi-provider sync (#9)',
     expect(googleDrive?.available).toBe(false);
   });
 
-  it('persists connection state without secrets and clears it on disconnect', () => {
+  it('persists connection state without secrets and clears it on disconnect', async () => {
     const root = createTestingCompositionRoot({ deviceId: 'sync-test-1' });
     const connectionStorage = new InMemorySyncConnectionStorage();
     const store = createSupportingFlowsStore(root, undefined, connectionStorage);
@@ -30,7 +30,7 @@ describe('SyncProviderRegistry & SupportingFlowsStore multi-provider sync (#9)',
     expect(store.getState().syncConnection.connected).toBe(false);
     expect(store.getState().syncConnection.providerId).toBeNull();
 
-    store.getState().connectSyncProvider('local_folder', 'C:/Users/Estudo/StudyAppSync');
+    await store.getState().connectSyncProvider('local_folder', 'C:/Users/Estudo/StudyAppSync');
 
     const connected = store.getState().syncConnection;
     expect(connected.connected).toBe(true);
@@ -71,14 +71,14 @@ describe('SyncProviderRegistry & SupportingFlowsStore multi-provider sync (#9)',
     expect(store.getState().syncError).toMatch(/conecte um provedor de sincronização/i);
   });
 
-  it('rejects connecting an unavailable provider (coming soon)', () => {
+  it('rejects connecting an unavailable provider (coming soon)', async () => {
     const root = createTestingCompositionRoot({ deviceId: 'sync-test-3' });
     const connectionStorage = new InMemorySyncConnectionStorage();
     const store = createSupportingFlowsStore(root, undefined, connectionStorage);
 
-    expect(() => store.getState().connectSyncProvider('google_drive', 'Conta Google')).toThrow(
-      /em breve|não disponível/i
-    );
+    await expect(
+      store.getState().connectSyncProvider('google_drive', 'Conta Google')
+    ).rejects.toThrow(/em breve|não disponível/i);
     expect(store.getState().syncConnection.connected).toBe(false);
   });
 
@@ -87,7 +87,7 @@ describe('SyncProviderRegistry & SupportingFlowsStore multi-provider sync (#9)',
     const connectionStorage = new InMemorySyncConnectionStorage();
     const store = createSupportingFlowsStore(root, undefined, connectionStorage);
 
-    store.getState().connectSyncProvider('local_folder', 'Pasta Local E2EE');
+    await store.getState().connectSyncProvider('local_folder', 'Pasta Local E2EE');
     const result = await store.getState().pullAndReconcile('sync-test-4');
 
     expect(result).toBeDefined();

@@ -7,7 +7,7 @@ import {
 } from '../../infrastructure/sync/SyncProviderRegistry';
 
 describe('SupportingFlowsStore — Sync Disconnect & Provider Switching (Issue #21)', () => {
-  it('disconnectSyncProvider resets connection, clears syncError, clears storage, and sets clear feedback message', () => {
+  it('disconnectSyncProvider resets connection, clears syncError, clears storage, and sets clear feedback message', async () => {
     const root = createStudyAppCompositionRoot();
     const syncStorage = new InMemorySyncConnectionStorage();
     const store = createSupportingFlowsStore(
@@ -16,7 +16,7 @@ describe('SupportingFlowsStore — Sync Disconnect & Provider Switching (Issue #
       syncStorage,
     );
 
-    store.getState().connectSyncProvider('local_folder', 'C:\\Users\\Estudo\\Sync');
+    await store.getState().connectSyncProvider('local_folder', 'C:\\Users\\Estudo\\Sync');
     expect(store.getState().syncConnection.connected).toBe(true);
     expect(syncStorage.load().connected).toBe(true);
 
@@ -36,7 +36,7 @@ describe('SupportingFlowsStore — Sync Disconnect & Provider Switching (Issue #
     expect(syncStorage.load()).toEqual(DISCONNECTED_SYNC_STATE);
   });
 
-  it('allows switching target/provider immediately after disconnectSyncProvider', () => {
+  it('allows switching target/provider immediately after disconnectSyncProvider', async () => {
     const root = createStudyAppCompositionRoot();
     const syncStorage = new InMemorySyncConnectionStorage();
     const store = createSupportingFlowsStore(
@@ -45,13 +45,13 @@ describe('SupportingFlowsStore — Sync Disconnect & Provider Switching (Issue #
       syncStorage,
     );
 
-    store.getState().connectSyncProvider('local_folder', 'C:\\Sync\\PastaA');
+    await store.getState().connectSyncProvider('local_folder', 'C:\\Sync\\PastaA');
     expect(store.getState().syncConnection.targetLabel).toBe('C:\\Sync\\PastaA');
 
     store.getState().disconnectSyncProvider();
     expect(store.getState().syncConnection.connected).toBe(false);
 
-    store.getState().connectSyncProvider('local_folder', 'C:\\Sync\\PastaB');
+    await store.getState().connectSyncProvider('local_folder', 'C:\\Sync\\PastaB');
     const state = store.getState();
     expect(state.syncConnection.connected).toBe(true);
     expect(state.syncConnection.providerId).toBe('local_folder');

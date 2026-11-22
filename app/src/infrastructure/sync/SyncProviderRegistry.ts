@@ -54,6 +54,12 @@ export interface SyncConnectionStoragePort {
   load(): SyncConnectionState;
   save(state: SyncConnectionState): void;
   clear(): void;
+  hadInvalidPersistedConnection?(): boolean;
+}
+
+export interface SanitizedSyncConnectionResult {
+  readonly state: SyncConnectionState;
+  readonly hadInvalidPersistedConnection: boolean;
 }
 
 const SYNC_CONNECTION_STORAGE_KEY = 'studyapp.syncConnection';
@@ -62,25 +68,62 @@ function isValidProviderId(value: unknown): value is SyncProviderId {
   return value === 'local_folder' || value === 'google_drive';
 }
 
-function sanitizeSyncConnectionState(raw: unknown): SyncConnectionState {
+export function isValidSyncTargetLabel(
+  _providerId: SyncProviderId,
+  targetLabel: unknown
+): boolean {
+  if (typeof targetLabel !== 'string') {
+    return false;
+  }
+  const trimmed = targetLabel.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  const matchesProviderLabel = SYNC_PROVIDERS.some(
+    (provider) => provider.label.trim().toLowerCase() === trimmed.toLowerCase()
+  );
+  return !matchesProviderLabel;
+}
+
+export function sanitizeSyncConnectionState(raw: unknown): SanitizedSyncConnectionResult {
   if (!raw || typeof raw !== 'object') {
-    return { ...DISCONNECTED_SYNC_STATE };
+    return {
+      state: { ...DISCONNECTED_SYNC_STATE },
+      hadInvalidPersistedConnection: false,
+    };
   }
   const obj = raw as Record<string, unknown>;
+  const rawConnected = Boolean(obj.connected);
   const providerId = isValidProviderId(obj.providerId) ? obj.providerId : null;
-  const connected = Boolean(obj.connected) && providerId !== null;
-  const targetLabel = typeof obj.targetLabel === 'string' && obj.targetLabel.trim().length > 0
-    ? obj.targetLabel.trim()
-    : null;
-  const lastSyncedAt = typeof obj.lastSyncedAt === 'string' && obj.lastSyncedAt.trim().length > 0
-    ? obj.lastSyncedAt.trim()
-    : null;
+  const targetLabel =
+    typeof obj.targetLabel === 'string' && obj.targetLabel.trim().length > 0
+      ? obj.targetLabel.trim()
+      : null;
+  const lastSyncedAt =
+    typeof obj.lastSyncedAt === 'string' && obj.lastSyncedAt.trim().length > 0
+      ? obj.lastSyncedAt.trim()
+      : null;
+
+  const hasValidTarget =
+    providerId !== null && targetLabel !== null && isValidSyncTargetLabel(providerId, targetLabel);
+  const connected = rawConnected && hasValidTarget;
+  const hadInvalidPersistedConnection = rawConnected && !connected;
+
+  if (!connected) {
+    return {
+      state: { ...DISCONNECTED_SYNC_STATE },
+      hadInvalidPersistedConnection,
+    };
+  }
 
   return {
-    providerId: connected ? providerId : null,
-    connected,
-    targetLabel: connected ? targetLabel : null,
-    lastSyncedAt: connected ? lastSyncedAt : null,
+    state: {
+      providerId,
+      connected: true,
+      targetLabel,
+      lastSyncedAt,
+    },
+    hadInvalidPersistedConnection: false,
   };
 }
 
@@ -89,20 +132,35 @@ function sanitizeSyncConnectionState(raw: unknown): SyncConnectionState {
  * Guardrail 5: NEVER stores OAuth tokens, refresh tokens, or API secrets.
  */
 export class BrowserSyncConnectionStorage implements SyncConnectionStoragePort {
+  private lastLoadWasInvalid = false;
+
   public load(): SyncConnectionState {
+    this.lastLoadWasInvalid = false;
     try {
       const serialized = globalThis.localStorage?.getItem(SYNC_CONNECTION_STORAGE_KEY);
       if (!serialized) return { ...DISCONNECTED_SYNC_STATE };
-      return sanitizeSyncConnectionState(JSON.parse(serialized));
+      const sanitized = sanitizeSyncConnectionState(JSON.parse(serialized));
+      if (sanitized.hadInvalidPersistedConnection) {
+        this.lastLoadWasInvalid = true;
+        this.clear();
+      }
+      return sanitized.state;
     } catch {
       return { ...DISCONNECTED_SYNC_STATE };
     }
   }
 
+  public hadInvalidPersistedConnection(): boolean {
+    return this.lastLoadWasInvalid;
+  }
+
   public save(state: SyncConnectionState): void {
     try {
       const sanitized = sanitizeSyncConnectionState(state);
-      globalThis.localStorage?.setItem(SYNC_CONNECTION_STORAGE_KEY, JSON.stringify(sanitized));
+      globalThis.localStorage?.setItem(
+        SYNC_CONNECTION_STORAGE_KEY,
+        JSON.stringify(sanitized.state)
+      );
     } catch {
       // ignore storage errors in restricted environments
     }
@@ -125,7 +183,7 @@ export class InMemorySyncConnectionStorage implements SyncConnectionStoragePort 
   }
 
   public save(state: SyncConnectionState): void {
-    this.state = sanitizeSyncConnectionState(state);
+    this.state = sanitizeSyncConnectionState(state).state;
   }
 
   public clear(): void {

@@ -134,7 +134,7 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
       ]);
 
       // BC-07: Connect provider and pull/reconcile sync
-      store.getState().connectSyncProvider('local_folder', 'Test Sync Folder');
+      await store.getState().connectSyncProvider('local_folder', 'Test Sync Folder');
       const syncResult = await store.getState().pullAndReconcile('adv-device-remote');
 
       // Verify all contexts maintained their independent integrity
