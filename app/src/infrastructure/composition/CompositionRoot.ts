@@ -279,6 +279,28 @@ function createAiToolExecutor(
       };
     }
 
+    if (toolName === 'list_materials') {
+      const query = typeof args.query === 'string' ? args.query : undefined;
+      const format = typeof args.format === 'string' ? args.format : undefined;
+      const limit = typeof args.limit === 'number' ? args.limit : undefined;
+      const materials = await ragApp.listActiveMaterials({ query, format, limit });
+      return {
+        count: materials.length,
+        materials,
+      };
+    }
+
+    if (toolName === 'read_pdf') {
+      const result = await ragApp.readMaterialContent({
+        materialId: typeof args.materialId === 'string' ? args.materialId : undefined,
+        titleQuery: typeof args.titleQuery === 'string' ? args.titleQuery : undefined,
+        sectionPath: typeof args.sectionPath === 'string' ? args.sectionPath : undefined,
+        chunkOffset: typeof args.chunkOffset === 'number' ? args.chunkOffset : undefined,
+        limit: typeof args.limit === 'number' ? args.limit : undefined,
+      });
+      return result as unknown as Record<string, unknown>;
+    }
+
     if (toolName === 'search_documents') {
       const query = typeof args.query === 'string' ? args.query.trim() : '';
       if (!query) {

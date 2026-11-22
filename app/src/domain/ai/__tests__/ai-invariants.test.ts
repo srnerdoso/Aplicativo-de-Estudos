@@ -111,4 +111,16 @@ describe('BC-05 AI Orchestration, AntiSpoilerPolicy, StagedOperation & Skills (A
     ).not.toThrow();
     expect(ToolExecutionGuard.ALLOWED_TOOLS).toContain('create_draft_question');
   });
+
+  it('enforces AI-06: allows list_materials and read_pdf in the closed catalog and blocks unauthorized tools (#33)', () => {
+    expect(() =>
+      ToolExecutionGuard.assertAllowedTools(['list_materials', 'read_pdf', 'search_documents']),
+    ).not.toThrow();
+    expect(ToolExecutionGuard.ALLOWED_TOOLS).toContain('list_materials');
+    expect(ToolExecutionGuard.ALLOWED_TOOLS).toContain('read_pdf');
+
+    expect(() =>
+      ToolExecutionGuard.assertAllowedTools(['list_materials', 'read_arbitrary_file']),
+    ).toThrow(/AI-06/);
+  });
 });

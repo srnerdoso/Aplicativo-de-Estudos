@@ -73,6 +73,34 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
     },
   },
   {
+    name: 'list_materials',
+    description:
+      'Lista os materiais de estudo ativos do usuário (PDF, Markdown, TXT, EPUB) com id, título, formato, disciplinas associadas, status de indexação e quantidade de chunks.',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        format: { type: 'string' },
+        limit: { type: 'integer' },
+      },
+    },
+  },
+  {
+    name: 'read_pdf',
+    description:
+      'Lê o conteúdo indexado de um material de estudo local (PDF, Markdown, TXT, EPUB) de forma ordenada e paginada por chunks, aceitando materialId ou titleQuery e filtro opcional por sectionPath.',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        materialId: { type: 'string' },
+        titleQuery: { type: 'string' },
+        sectionPath: { type: 'string' },
+        chunkOffset: { type: 'integer' },
+        limit: { type: 'integer' },
+      },
+    },
+  },
+  {
     name: 'search_documents',
     description:
       'Pesquisa trechos relevantes nos materiais de estudo locais indexados via RAG híbrido.',
@@ -219,7 +247,7 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
       targetAgent: 'tutor',
       systemPromptTemplate:
         'Fundamente toda explicação nos materiais locais recuperados via RAG, citando o título do material e a seção correspondente sempre que disponível.',
-      allowedTools: ['read_pdf', 'search_documents'],
+      allowedTools: ['list_materials', 'read_pdf', 'search_documents'],
     },
   },
   {

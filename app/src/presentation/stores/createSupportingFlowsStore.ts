@@ -604,7 +604,8 @@ export function createSupportingFlowsStore(
             headingPath: c.headingPath,
             excerpt: c.excerpt,
           }));
-        } catch {
+        } catch (err: unknown) {
+          logRagAutoSearchFailure(err);
           ragContext = [];
         }
 
@@ -1084,4 +1085,21 @@ export function createSupportingFlowsStore(
       });
     },
   }));
+}
+
+export function logRagAutoSearchFailure(err: unknown): void {
+  const errorType = err instanceof Error ? err.name : typeof err;
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  const sanitizedMessage = rawMessage
+    .replace(/AIza[0-9A-Za-z\-_]+/g, '[REDACTED_API_KEY]')
+    .replace(/Bearer\s+[0-9A-Za-z\-._~+/]+=*/gi, 'Bearer [REDACTED_TOKEN]')
+    .replace(/ya29\.[0-9A-Za-z\-._]+/g, '[REDACTED_OAUTH_TOKEN]')
+    .replace(/sk-[0-9A-Za-z\-_]+/g, '[REDACTED_KEY]')
+    .slice(0, 160);
+
+  console.warn('[StudyApp][RAG] Auto searchHybridRag failed; continuing without RAG context.', {
+    code: 'RAG_AUTO_SEARCH_FAILED',
+    errorType,
+    message: sanitizedMessage,
+  });
 }

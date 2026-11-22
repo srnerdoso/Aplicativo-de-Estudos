@@ -40,12 +40,14 @@
 **Contexto:** a seção 20 do [[SRS]] exige o princípio do menor privilégio com operações específicas em vez de acesso irrestrito ao sistema de arquivos, e [[SRS#RN-13 — Ferramentas|RN-13]] proíbe Skills de criarem ferramentas.
 
 **Decisão:**
-- O aplicativo expõe um **catálogo fechado e imutável de ferramentas de leitura (`AllowedToolId`)**:
-  - `read_pdf(documentId, pages)` — lê páginas específicas de um material cadastrado;
+- O aplicativo expõe um **catálogo fechado e imutável de ferramentas seguras (`AllowedToolId`)**:
+  - `list_materials(query?, format?, limit?)` — descobre materiais de estudo ativos (`lifecycle_status = 'active'`), retornando metadados, status de indexação e quantidade de chunks sem expor itens na lixeira;
+  - `read_pdf(materialId?, titleQuery?, sectionPath?, chunkOffset?, limit?)` — lê de forma ordenada e paginada os chunks indexados de um material ativo (PDF, Markdown, TXT, EPUB e demais formatos suportados), respeitando o teto de caracteres da janela de contexto e retornando status explícitos (`ok`, `not_found`, `trashed`, `not_indexed`);
   - `search_documents(query, scope)` — pesquisa chunks via `RAGRetrievalPort`;
   - `get_question(questionId)` — lê uma questão ativa;
   - `search_questions(criteria)` — busca questões ativas por filtro temático/dificuldade;
-  - `get_performance(criteria)` — lê o resumo de desempenho e pontos fracos (`PerformanceSummary`).
+  - `get_performance(criteria)` — lê o resumo de desempenho e pontos fracos (`PerformanceSummary`);
+  - `create_draft_question(...)` / `create_draft_simulation(...)` — propõem mutações em rascunho (*staging*, `AI-05`), exigindo aprovação explícita do usuário.
 - Em tempo de execução, o `ToolExecutionGuard` intercepta toda chamada de ferramenta feita pelo modelo e verifica se o `AllowedToolId` consta tanto na declaração do agente especialista quanto no `manifest.requiredTools` da Skill ativa e nas permissões aprovadas pelo usuário ([[SRS#RF-67 — Visualização de permissões|RF-67]], [[SRS#RN-14 — Permissões|RN-14]]).
 
 ---
