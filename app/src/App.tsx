@@ -60,6 +60,9 @@ export interface SyncTargetFieldProps {
   readonly placeholder: string;
   readonly disabled: boolean;
   readonly isNativePickerSupported: boolean;
+  readonly required?: boolean;
+  readonly invalid?: boolean;
+  readonly errorMessage?: string | null;
   readonly onChange: (value: string) => void;
   readonly onPickFolder: () => void;
 }
@@ -70,9 +73,15 @@ export function SyncTargetField({
   placeholder,
   disabled,
   isNativePickerSupported,
+  required = true,
+  invalid = false,
+  errorMessage = null,
   onChange,
   onPickFolder,
 }: SyncTargetFieldProps) {
+  const errorId = invalid && errorMessage ? 'sync-target-error' : undefined;
+  const borderColor = invalid ? 'var(--status-danger)' : 'var(--border-subtle)';
+
   if (providerId === 'local_folder') {
     const canPickNatively = !disabled && isNativePickerSupported;
     return (
@@ -83,6 +92,10 @@ export function SyncTargetField({
             type="text"
             value={value}
             disabled={disabled}
+            required={required}
+            aria-required={required ? 'true' : undefined}
+            aria-invalid={invalid ? 'true' : undefined}
+            aria-describedby={errorId}
             onChange={(e) => onChange(e.target.value)}
             onClick={() => {
               if (canPickNatively && !value.trim()) {
@@ -91,7 +104,7 @@ export function SyncTargetField({
             }}
             placeholder={placeholder}
             className="flex-1 px-3 py-2 rounded-md border text-sm bg-transparent"
-            style={{ borderColor: 'var(--border-subtle)' }}
+            style={{ borderColor }}
           />
           <button
             type="button"
@@ -103,6 +116,11 @@ export function SyncTargetField({
             Selecionar Pasta
           </button>
         </div>
+        {errorId && (
+          <p id={errorId} role="alert" className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
+            {errorMessage}
+          </p>
+        )}
         {!isNativePickerSupported && (
           <p className="text-xs opacity-70">
             Seletor nativo disponível no aplicativo desktop. Informe o caminho manualmente neste navegador.
@@ -113,16 +131,27 @@ export function SyncTargetField({
   }
 
   return (
-    <input
-      id="sync-target-input"
-      type="text"
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
-      style={{ borderColor: 'var(--border-subtle)' }}
-    />
+    <div className="space-y-1.5">
+      <input
+        id="sync-target-input"
+        type="text"
+        value={value}
+        disabled={disabled}
+        required={required}
+        aria-required={required ? 'true' : undefined}
+        aria-invalid={invalid ? 'true' : undefined}
+        aria-describedby={errorId}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+        style={{ borderColor }}
+      />
+      {errorId && (
+        <p id={errorId} role="alert" className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
+          {errorMessage}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -190,6 +219,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const syncConnection = useStore(supportingStore, (s: SupportingFlowsState) => s.syncConnection);
   const syncStatus = useStore(supportingStore, (s: SupportingFlowsState) => s.syncStatus);
   const isSyncing = useStore(supportingStore, (s: SupportingFlowsState) => s.isSyncing);
+  const isConnectingSync = useStore(supportingStore, (s: SupportingFlowsState) => s.isConnectingSync);
   const syncError = useStore(supportingStore, (s: SupportingFlowsState) => s.syncError);
   const lastSyncMessage = useStore(supportingStore, (s: SupportingFlowsState) => s.lastSyncMessage);
   const pendingConflicts = useStore(supportingStore, (s: SupportingFlowsState) => s.pendingConflicts);
@@ -345,10 +375,17 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
     }
   };
 
-  const handleConnectSyncProvider = (e: FormEvent) => {
+  const [syncTargetValidationError, setSyncTargetValidationError] = useState<string | null>(null);
+
+  const handleConnectSyncProvider = async (e: FormEvent) => {
     e.preventDefault();
+    if (syncTargetInput.trim().length === 0) {
+      setSyncTargetValidationError('Informe a pasta ou conta de destino');
+      return;
+    }
+    setSyncTargetValidationError(null);
     try {
-      supportingStore.getState().connectSyncProvider(selectedSyncProvider, syncTargetInput);
+      await supportingStore.getState().connectSyncProvider(selectedSyncProvider, syncTargetInput);
     } catch {
       // Erro detalhado propagado via supportingStore.syncError
     }
@@ -358,6 +395,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
     supportingStore.getState().disconnectSyncProvider();
     setSyncTargetInput('');
     setFolderPickerError(null);
+    setSyncTargetValidationError(null);
     if (!getSyncProviderDescriptor(selectedSyncProvider)?.available) {
       setSelectedSyncProvider('local_folder');
     }
@@ -1304,13 +1342,18 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                       providerId={selectedSyncProvider}
                       value={syncConnection.connected ? (syncConnection.targetLabel ?? '') : syncTargetInput}
                       placeholder={selectedSyncDescriptor?.targetPlaceholder ?? 'Informe a pasta ou conta de sincronização'}
-                      disabled={syncConnection.connected || isSyncing}
+                      disabled={syncConnection.connected || isSyncing || isConnectingSync}
                       isNativePickerSupported={resolvedFolderPicker.isSupported()}
+                      required
+                      invalid={Boolean(syncTargetValidationError || (!syncConnection.connected && syncError))}
+                      errorMessage={syncTargetValidationError}
                       onChange={(val) => {
                         setFolderPickerError(null);
+                        setSyncTargetValidationError(null);
                         setSyncTargetInput(val);
                       }}
                       onPickFolder={() => {
+                        setSyncTargetValidationError(null);
                         void handlePickSyncFolder();
                       }}
                     />
@@ -1326,11 +1369,11 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                       <button
                         key="sync-connect-btn"
                         type="submit"
-                        disabled={!selectedSyncDescriptor?.available || isSyncing}
+                        disabled={!selectedSyncDescriptor?.available || isSyncing || isConnectingSync || syncTargetInput.trim().length === 0}
                         className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
                       >
-                        Conectar
+                        {syncStatus === 'connecting' || isConnectingSync ? 'Validando...' : 'Conectar'}
                       </button>
                     ) : (
                       <button
@@ -1373,7 +1416,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 )}
 
                 {syncError && (
-                  <p className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
+                  <p role="alert" className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
                     {syncError}
                   </p>
                 )}
