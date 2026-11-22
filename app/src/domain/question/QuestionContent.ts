@@ -5,6 +5,7 @@ export interface QuestionOption {
   readonly id: string;
   readonly text: string;
   readonly explanation?: string;
+  readonly pinned?: boolean;
 }
 
 export interface TrueFalseItem {
@@ -71,15 +72,22 @@ export class SingleChoiceContent extends QuestionContent {
   public readonly questionType: QuestionType = 'single_choice';
   public readonly options: ReadonlyArray<QuestionOption>;
   public readonly correctOptionId: string;
+  public readonly shuffleLocked: boolean;
 
-  constructor(options: ReadonlyArray<QuestionOption>, correctOptionId: string) {
+  constructor(
+    options: ReadonlyArray<QuestionOption>,
+    correctOptionId: string,
+    shuffleLocked: boolean = false
+  ) {
     super();
     this.options = options.map((o) => ({
       id: o.id?.trim() ?? '',
       text: o.text?.trim() ?? '',
       explanation: o.explanation?.trim(),
+      ...(o.pinned ? { pinned: true } : {}),
     }));
     this.correctOptionId = correctOptionId?.trim() ?? '';
+    this.shuffleLocked = Boolean(shuffleLocked);
     this.validate();
   }
 
@@ -128,8 +136,14 @@ export class SingleChoiceContent extends QuestionContent {
 
   public toSnapshotData(): Record<string, unknown> {
     return {
-      options: this.options.map((o) => ({ id: o.id, text: o.text, explanation: o.explanation })),
+      options: this.options.map((o) => ({
+        id: o.id,
+        text: o.text,
+        explanation: o.explanation,
+        ...(o.pinned ? { pinned: true } : {}),
+      })),
       correctOptionId: this.correctOptionId,
+      ...(this.shuffleLocked ? { shuffleLocked: true } : {}),
     };
   }
 
@@ -143,15 +157,22 @@ export class MultipleChoiceContent extends QuestionContent {
   public readonly questionType: QuestionType = 'multiple_choice';
   public readonly options: ReadonlyArray<QuestionOption>;
   public readonly correctOptionIds: ReadonlyArray<string>;
+  public readonly shuffleLocked: boolean;
 
-  constructor(options: ReadonlyArray<QuestionOption>, correctOptionIds: ReadonlyArray<string>) {
+  constructor(
+    options: ReadonlyArray<QuestionOption>,
+    correctOptionIds: ReadonlyArray<string>,
+    shuffleLocked: boolean = false
+  ) {
     super();
     this.options = options.map((o) => ({
       id: o.id?.trim() ?? '',
       text: o.text?.trim() ?? '',
       explanation: o.explanation?.trim(),
+      ...(o.pinned ? { pinned: true } : {}),
     }));
     this.correctOptionIds = correctOptionIds.map((id) => id?.trim() ?? '');
+    this.shuffleLocked = Boolean(shuffleLocked);
     this.validate();
   }
 
@@ -255,8 +276,14 @@ export class MultipleChoiceContent extends QuestionContent {
 
   public toSnapshotData(): Record<string, unknown> {
     return {
-      options: this.options.map((o) => ({ id: o.id, text: o.text, explanation: o.explanation })),
+      options: this.options.map((o) => ({
+        id: o.id,
+        text: o.text,
+        explanation: o.explanation,
+        ...(o.pinned ? { pinned: true } : {}),
+      })),
       correctOptionIds: [...this.correctOptionIds],
+      ...(this.shuffleLocked ? { shuffleLocked: true } : {}),
     };
   }
 

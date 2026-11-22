@@ -138,10 +138,12 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
             properties: {
               id: { type: 'string' },
               text: { type: 'string' },
+              pinned: { type: 'boolean' },
             },
             required: ['id', 'text'],
           },
         },
+        shuffleLocked: { type: 'boolean' },
         correctOptionId: { type: 'string' },
         correctOptionIds: { type: 'array', items: { type: 'string' } },
         trueFalseValue: { type: 'boolean' },

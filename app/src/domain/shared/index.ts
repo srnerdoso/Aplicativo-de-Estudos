@@ -11,3 +11,4 @@ export * from './KnowledgeNodeRef';
 export * from './DifficultyLevel';
 export * from './IEventBus';
 export * from './IUnitOfWork';
+export * from './SeededPrng';

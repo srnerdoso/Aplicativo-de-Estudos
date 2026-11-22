@@ -1,9 +1,17 @@
 import React from 'react';
 import { QuestionResponseDto } from '../../application/simulation/AttemptApplicationService';
 import { QuestionSnapshot } from '../../domain/question/QuestionSnapshot';
+import { orderOptionsByIds } from '../../domain/question/OptionShuffler';
 import { SubmittedAnswer } from '../../domain/simulation/QuestionResponse';
 import { CorrectionTiming } from '../../domain/simulation/Simulation';
 import { SemanticStatusBadge } from '../design-system/SemanticStatusBadge';
+
+export function formatOptionDisplayLetter(index: number): string {
+  if (index >= 0 && index < 26) {
+    return String.fromCharCode(65 + index);
+  }
+  return String(index + 1);
+}
 
 export interface SimulationQuestionOptionsProps {
   readonly snapshot: QuestionSnapshot;
@@ -107,14 +115,19 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
         onSubmitAnswer({ kind: 'multiple_choice', selectedOptionIds: nextIds });
       };
 
+      const orderedOptions =
+        typeof snapshot.getOrderedOptions === 'function'
+          ? snapshot.getOrderedOptions()
+          : orderOptionsByIds(snapshot.options ?? [], snapshot.optionOrder);
       return (
         <div
           role="group"
           aria-label="Alternativas de múltipla escolha"
           className="space-y-2"
         >
-          {snapshot.options.map((opt, idx) => {
+          {orderedOptions.map((opt, idx) => {
             const isSelected = selectedIds.includes(opt.id);
+            const letter = formatOptionDisplayLetter(idx);
             return (
               <button
                 key={opt.id}
@@ -126,7 +139,7 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
                 style={getOptionStyle(isSelected)}
               >
                 <span>
-                  <span className="font-bold mr-2">[{idx + 1}]</span>
+                  <span className="font-bold mr-2">[{idx + 1} / {letter}]</span>
                   {opt.text}
                 </span>
                 {isSelected && <SelectedIndicator />}
@@ -139,6 +152,10 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
 
     const selectedOptionId =
       submitted?.kind === 'single_choice' ? submitted.selectedOptionId : null;
+    const orderedOptions =
+      typeof snapshot.getOrderedOptions === 'function'
+        ? snapshot.getOrderedOptions()
+        : orderOptionsByIds(snapshot.options ?? [], snapshot.optionOrder);
 
     return (
       <div
@@ -146,8 +163,9 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
         aria-label="Alternativas da questão"
         className="space-y-2"
       >
-        {snapshot.options.map((opt, idx) => {
+        {orderedOptions.map((opt, idx) => {
           const isSelected = selectedOptionId === opt.id;
+          const letter = formatOptionDisplayLetter(idx);
           return (
             <button
               key={opt.id}
@@ -162,7 +180,7 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
               style={getOptionStyle(isSelected)}
             >
               <span>
-                <span className="font-bold mr-2">[{idx + 1}]</span>
+                <span className="font-bold mr-2">[{idx + 1} / {letter}]</span>
                 {opt.text}
               </span>
               {isSelected && <SelectedIndicator />}

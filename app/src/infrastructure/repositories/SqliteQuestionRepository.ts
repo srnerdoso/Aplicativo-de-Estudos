@@ -62,6 +62,7 @@ interface StoredContentJson {
     isPrimary: boolean;
   }>;
   options?: QuestionOption[];
+  shuffleLocked?: boolean;
   correctOptionId?: string;
   correctOptionIds?: string[];
   items?: TrueFalseItem[];
@@ -374,9 +375,17 @@ export class SqliteQuestionRepository implements IQuestionRepository {
         json.relationType ?? 'BOTH_TRUE_REASON_EXPLAINS'
       );
     } else if (row.question_type === 'single_choice') {
-      content = new SingleChoiceContent(json.options ?? [], json.correctOptionId ?? '');
+      content = new SingleChoiceContent(
+        json.options ?? [],
+        json.correctOptionId ?? '',
+        Boolean(json.shuffleLocked)
+      );
     } else if (row.question_type === 'multiple_choice') {
-      content = new MultipleChoiceContent(json.options ?? [], json.correctOptionIds ?? []);
+      content = new MultipleChoiceContent(
+        json.options ?? [],
+        json.correctOptionIds ?? [],
+        Boolean(json.shuffleLocked)
+      );
     } else if (row.question_type === 'true_false') {
       content = new TrueFalseContent(json.items ?? []);
     } else if (row.question_type === 'open_ended') {

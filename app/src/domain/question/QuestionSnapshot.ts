@@ -1,4 +1,5 @@
 import { DifficultyLevelType } from '../shared/DifficultyLevel';
+import { orderOptionsByIds } from './OptionShuffler';
 
 export type StatementFormat = 'PLAIN_TEXT' | 'MARKDOWN' | 'HTML';
 export type QuestionStatus = 'DRAFT' | 'ACTIVE' | 'OUTDATED' | 'CANCELLED';
@@ -13,6 +14,7 @@ export interface QuestionSnapshotOption {
   readonly id: string;
   readonly text: string;
   readonly explanation?: string;
+  readonly pinned?: boolean;
 }
 
 export interface QuestionSnapshotClassification {
@@ -31,6 +33,8 @@ export interface QuestionSnapshotProps {
   readonly difficulty: DifficultyLevelType;
   readonly explanation?: string;
   readonly options?: ReadonlyArray<QuestionSnapshotOption>;
+  readonly optionOrder?: ReadonlyArray<string>;
+  readonly shuffleLocked?: boolean;
   readonly correctOptionId?: string;
   readonly correctOptionIds?: ReadonlyArray<string>;
   readonly trueFalseValue?: boolean;
@@ -77,6 +81,8 @@ export class QuestionSnapshot {
   public readonly difficulty: DifficultyLevelType;
   public readonly explanation?: string;
   public readonly options: ReadonlyArray<QuestionSnapshotOption>;
+  public readonly optionOrder?: ReadonlyArray<string>;
+  public readonly shuffleLocked?: boolean;
   public readonly correctOptionId?: string;
   public readonly correctOptionIds?: ReadonlyArray<string>;
   public readonly trueFalseValue?: boolean;
@@ -102,6 +108,8 @@ export class QuestionSnapshot {
     this.difficulty = props.difficulty;
     this.explanation = props.explanation;
     this.options = props.options ? props.options.map((o) => ({ ...o })) : [];
+    this.optionOrder = props.optionOrder ? [...props.optionOrder] : undefined;
+    this.shuffleLocked = props.shuffleLocked;
     this.correctOptionId = props.correctOptionId;
     this.correctOptionIds = props.correctOptionIds ? [...props.correctOptionIds] : undefined;
     this.trueFalseValue = props.trueFalseValue;
@@ -118,6 +126,10 @@ export class QuestionSnapshot {
 
     // Enforce Guardrail 4: Deep recursive freezing of this instance and all nested objects
     deepFreeze(this);
+  }
+
+  public getOrderedOptions(): ReadonlyArray<QuestionSnapshotOption> {
+    return orderOptionsByIds(this.options, this.optionOrder);
   }
 
   public static create(props: QuestionSnapshotProps): QuestionSnapshot {

@@ -3,6 +3,7 @@ import { InvariantViolationException } from '../shared/DomainException';
 import { LifecycleState } from '../shared/LifecycleState';
 import { SyncMetadata } from '../shared/SyncMetadata';
 import { Question } from '../question/Question';
+import { buildAttemptOptionSeed } from '../question/OptionShuffler';
 import { QuestionSnapshot } from '../question/QuestionSnapshot';
 import { AnswerRevision } from './AnswerRevision';
 import { QuestionResponse, SubmittedAnswer } from './QuestionResponse';
@@ -91,7 +92,9 @@ export class Attempt extends AggregateRoot<string> {
             `Question ${q.id} is not eligible for simulation (must be ACTIVE and not trashed).`
           );
         }
-        snapshot = q.toSnapshot();
+        snapshot = q.toSnapshot({
+          optionSeed: buildAttemptOptionSeed(props.id, q.id),
+        });
       } else {
         snapshot = q;
       }

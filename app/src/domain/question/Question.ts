@@ -18,6 +18,7 @@ import {
   QuestionType,
   StatementFormat,
 } from './QuestionSnapshot';
+import { orderOptionsByIds, shuffleOptions } from './OptionShuffler';
 import { ThematicClassification } from './ThematicClassification';
 import {
   QuestionActivatedEvent,
@@ -558,8 +559,10 @@ export class Question extends AggregateRoot<string> {
   /**
    * Produces an immutable, deeply frozen QuestionSnapshot (Guardrail 4)
    */
-  public toSnapshot(): QuestionSnapshot {
+  public toSnapshot(snapshotOptions?: { readonly optionSeed?: string }): QuestionSnapshot {
     let options: QuestionOption[] | undefined;
+    let optionOrder: string[] | undefined;
+    let shuffleLocked: boolean | undefined;
     let correctOptionId: string | undefined;
     let correctOptionIds: string[] | undefined;
     let trueFalseValue: boolean | undefined;
@@ -571,10 +574,34 @@ export class Question extends AggregateRoot<string> {
       | undefined;
 
     if (this._content instanceof SingleChoiceContent) {
-      options = this._content.options.map((o) => ({ ...o }));
+      shuffleLocked = this._content.shuffleLocked || undefined;
+      const baseOptions = this._content.options.map((o) => ({ ...o }));
+      if (snapshotOptions?.optionSeed && !this._content.shuffleLocked) {
+        const pinnedIds = new Set(baseOptions.filter((o) => o.pinned).map((o) => o.id));
+        optionOrder = shuffleOptions(
+          baseOptions.map((o) => o.id),
+          pinnedIds,
+          snapshotOptions.optionSeed
+        );
+        options = orderOptionsByIds(baseOptions, optionOrder);
+      } else {
+        options = baseOptions;
+      }
       correctOptionId = this._content.correctOptionId;
     } else if (this._content instanceof MultipleChoiceContent) {
-      options = this._content.options.map((o) => ({ ...o }));
+      shuffleLocked = this._content.shuffleLocked || undefined;
+      const baseOptions = this._content.options.map((o) => ({ ...o }));
+      if (snapshotOptions?.optionSeed && !this._content.shuffleLocked) {
+        const pinnedIds = new Set(baseOptions.filter((o) => o.pinned).map((o) => o.id));
+        optionOrder = shuffleOptions(
+          baseOptions.map((o) => o.id),
+          pinnedIds,
+          snapshotOptions.optionSeed
+        );
+        options = orderOptionsByIds(baseOptions, optionOrder);
+      } else {
+        options = baseOptions;
+      }
       correctOptionIds = [...this._content.correctOptionIds];
     } else if (this._content instanceof TrueFalseContent) {
       if (this._content.items.length === 1) {
@@ -602,6 +629,8 @@ export class Question extends AggregateRoot<string> {
       difficulty: this._difficulty.level,
       explanation: this._explanation,
       options,
+      optionOrder,
+      shuffleLocked,
       correctOptionId,
       correctOptionIds,
       trueFalseValue,

@@ -160,7 +160,8 @@ function createStagedOperationApprover(
         subjectId?: string | null;
         subtopicId?: string | null;
         explanation?: string;
-        options?: Array<{ id: string; text: string; explanation?: string }>;
+        options?: Array<{ id: string; text: string; explanation?: string; pinned?: boolean }>;
+        shuffleLocked?: boolean;
         correctOptionId?: string;
         correctOptionIds?: string[];
         trueFalseValue?: boolean;
@@ -209,6 +210,7 @@ function createStagedOperationApprover(
         difficulty: payload.difficulty ?? 'medium',
         explanation: payload.explanation,
         options: payload.options,
+        shuffleLocked: payload.shuffleLocked,
         correctOptionId: payload.correctOptionId,
         correctOptionIds: payload.correctOptionIds,
         trueFalseValue: payload.trueFalseValue,

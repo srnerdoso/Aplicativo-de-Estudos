@@ -34,11 +34,13 @@ export interface QuestionOptionInput {
   id: string;
   text: string;
   explanation?: string;
+  pinned?: boolean;
 }
 
 export interface QuestionContentInput {
   kind: QuestionType;
   options?: QuestionOptionInput[];
+  shuffleLocked?: boolean;
   correctOptionId?: string;
   correctOptionIds?: string[];
   items?: Array<{ id: string; statement: string; isTrue: boolean; explanation?: string }>;
@@ -66,6 +68,7 @@ export interface QuestionCreationInput {
   statementFormat?: StatementFormat;
   explanation?: string;
   options?: QuestionOptionInput[];
+  shuffleLocked?: boolean;
   correctOptionId?: string;
   correctOptionIds?: string[];
   items?: Array<{ id: string; statement: string; isTrue: boolean; explanation?: string }>;
@@ -95,6 +98,7 @@ export interface QuestionDto {
   originKind: QuestionOriginKind;
   explanation: string;
   options?: ReadonlyArray<QuestionOption>;
+  shuffleLocked?: boolean;
   correctOptionId?: string;
   correctOptionIds?: ReadonlyArray<string>;
   trueFalseValue?: boolean;
@@ -137,16 +141,26 @@ export class QuestionApplicationService {
           id: o.id,
           text: o.text,
           explanation: o.explanation,
+          ...(o.pinned ? { pinned: true } : {}),
         }));
-        return new SingleChoiceContent(options, input.correctOptionId ?? '');
+        return new SingleChoiceContent(
+          options,
+          input.correctOptionId ?? '',
+          Boolean(input.shuffleLocked)
+        );
       }
       case 'multiple_choice': {
         const options = (input.options ?? []).map((o) => ({
           id: o.id,
           text: o.text,
           explanation: o.explanation,
+          ...(o.pinned ? { pinned: true } : {}),
         }));
-        return new MultipleChoiceContent(options, input.correctOptionIds ?? []);
+        return new MultipleChoiceContent(
+          options,
+          input.correctOptionIds ?? [],
+          Boolean(input.shuffleLocked)
+        );
       }
       case 'true_false': {
         if (input.items && input.items.length > 0) {
@@ -293,6 +307,7 @@ export class QuestionApplicationService {
       const contentInput: QuestionContentInput = {
         kind: input.kind,
         options: input.options,
+        shuffleLocked: input.shuffleLocked,
         correctOptionId: input.correctOptionId,
         correctOptionIds: input.correctOptionIds,
         items: input.items,
@@ -590,6 +605,10 @@ export class QuestionApplicationService {
       originKind: q.originKind,
       explanation: q.explanation,
       options: q.options,
+      shuffleLocked:
+        q.content instanceof SingleChoiceContent || q.content instanceof MultipleChoiceContent
+          ? q.content.shuffleLocked
+          : undefined,
       correctOptionId: q.correctOptionId,
       correctOptionIds: q.correctOptionIds,
       trueFalseValue: q.trueFalseValue,

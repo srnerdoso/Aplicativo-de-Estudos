@@ -146,12 +146,12 @@ Setas entre agregados são **referências por ID**, nunca composição ([[deciso
 
 | `type` | Campos | Regras |
 |---|---|---|
-| `SingleChoice` | `prompt`, `options: ChoiceOption[]`, `correctOptionId` | `prompt` não vazio; no mínimo 2 opções; ids de opção únicos; texto de opção não vazio; `correctOptionId` existe em `options`. |
-| `MultipleChoice` | `prompt`, `options: ChoiceOption[]`, `correctOptionIds` | Mesmas regras de opções; `correctOptionIds` não vazio, sem repetição, todos existentes em `options`. |
+| `SingleChoice` | `prompt`, `options: ChoiceOption[]`, `correctOptionId`, `shuffleLocked?` | `prompt` não vazio; no mínimo 2 opções; ids de opção únicos; texto de opção não vazio; `correctOptionId` existe em `options`; `shuffleLocked` opcional (default `false`). |
+| `MultipleChoice` | `prompt`, `options: ChoiceOption[]`, `correctOptionIds`, `shuffleLocked?` | Mesmas regras de opções; `correctOptionIds` não vazio, sem repetição, todos existentes em `options`; `shuffleLocked` opcional (default `false`). |
 | `TrueFalse` | `prompt`, `answer: boolean` | `prompt` não vazio; `answer` obrigatório. |
 | `OpenEnded` | `prompt`, `expectedAnswer` | `prompt` e `expectedAnswer` não vazios (gabarito não nulo — invariante já registrada no [[modelo-conceitual]] §9). |
 
-`ChoiceOption` = `{ id, text }`.
+`ChoiceOption` = `{ id, text, pinned? }`.
 
 **Demais value objects:**
 

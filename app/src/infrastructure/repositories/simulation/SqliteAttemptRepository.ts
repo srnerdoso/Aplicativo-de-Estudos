@@ -234,6 +234,8 @@ export class SqliteAttemptRepository implements IAttemptRepository {
         difficulty: r.snapshot.difficulty,
         explanation: r.snapshot.explanation,
         options: r.snapshot.options,
+        optionOrder: r.snapshot.optionOrder,
+        shuffleLocked: r.snapshot.shuffleLocked,
         correctOptionId: r.snapshot.correctOptionId,
         correctOptionIds: r.snapshot.correctOptionIds,
         trueFalseValue: r.snapshot.trueFalseValue,

@@ -7,4 +7,5 @@ export {
   type QuestionOriginKind,
 } from './Question';
 export * from './IQuestionRepository';
+export * from './OptionShuffler';
 export * from './events/QuestionEvents';
