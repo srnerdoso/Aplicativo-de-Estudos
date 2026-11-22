@@ -1,7 +1,9 @@
 import { AggregateRoot } from '../shared/AggregateRoot';
+import { DomainEvent } from '../shared/DomainEvent';
 import { InvariantViolationException } from '../shared/DomainException';
 import { LifecycleState } from '../shared/LifecycleState';
 import { SyncMetadata } from '../shared/SyncMetadata';
+import { truncateConversationTitle } from './ConversationTitleGenerator';
 
 export type SpecialistAgentRole =
   | 'question_generator'
@@ -336,6 +338,44 @@ export interface ChatMessage {
   readonly toolsUsed?: ReadonlyArray<string>;
 }
 
+export type ConversationTitleSource = 'default' | 'auto' | 'user';
+
+export const DEFAULT_CONVERSATION_TITLES: ReadonlySet<string> = new Set([
+  'Assistência Pedagógica',
+  'Contextual Tutor Session',
+  'Nova conversa',
+]);
+
+export class ConversationRenamedEvent implements DomainEvent {
+  public readonly eventId: string;
+  public readonly eventName = 'ConversationRenamed';
+  public readonly aggregateId: string;
+  public readonly occurredAt: string;
+  public readonly payload: Readonly<{
+    previousTitle: string;
+    newTitle: string;
+    titleSource: ConversationTitleSource;
+  }>;
+
+  constructor(input: {
+    conversationId: string;
+    previousTitle: string;
+    newTitle: string;
+    titleSource: ConversationTitleSource;
+    occurredAt?: string;
+    eventId?: string;
+  }) {
+    this.aggregateId = input.conversationId;
+    this.occurredAt = input.occurredAt ?? new Date().toISOString();
+    this.eventId = input.eventId ?? `evt-conv-rename-${input.conversationId}-${this.occurredAt}`;
+    this.payload = {
+      previousTitle: input.previousTitle,
+      newTitle: input.newTitle,
+      titleSource: input.titleSource,
+    };
+  }
+}
+
 export class Conversation extends AggregateRoot<string> {
   private constructor(
     id: string,
@@ -344,15 +384,23 @@ export class Conversation extends AggregateRoot<string> {
     private _stagedOperations: StagedOperation[],
     private _syncMetadata: SyncMetadata,
     private _lifecycle: LifecycleState,
+    private _titleSource: ConversationTitleSource,
   ) {
     super(id);
   }
 
-  public static create(id: string, title: string, syncMetadata: SyncMetadata): Conversation {
+  public static create(
+    id: string,
+    title: string,
+    syncMetadata: SyncMetadata,
+    titleSource?: ConversationTitleSource,
+  ): Conversation {
     const trimmed = title.trim();
     if (!trimmed) {
       throw new InvariantViolationException('AI-01', 'Conversation title cannot be empty');
     }
+    const resolvedSource: ConversationTitleSource =
+      titleSource ?? (DEFAULT_CONVERSATION_TITLES.has(trimmed) ? 'default' : 'user');
     return new Conversation(
       id,
       trimmed,
@@ -360,6 +408,7 @@ export class Conversation extends AggregateRoot<string> {
       [],
       syncMetadata,
       LifecycleState.active(),
+      resolvedSource,
     );
   }
 
@@ -370,7 +419,11 @@ export class Conversation extends AggregateRoot<string> {
     stagedOperations: ReadonlyArray<StagedOperation>;
     syncMetadata: SyncMetadata;
     lifecycle: LifecycleState;
+    titleSource?: ConversationTitleSource;
   }): Conversation {
+    const resolvedSource: ConversationTitleSource =
+      input.titleSource ??
+      (DEFAULT_CONVERSATION_TITLES.has(input.title.trim()) ? 'default' : 'user');
     return new Conversation(
       input.id,
       input.title,
@@ -378,6 +431,7 @@ export class Conversation extends AggregateRoot<string> {
       input.stagedOperations.map((s) => ({ ...s })),
       input.syncMetadata,
       input.lifecycle,
+      resolvedSource,
     );
   }
 
@@ -389,7 +443,46 @@ export class Conversation extends AggregateRoot<string> {
       this._stagedOperations.map((s) => ({ ...s })),
       this._syncMetadata,
       this._lifecycle,
+      this._titleSource,
     );
+  }
+
+  public rename(
+    newTitle: string,
+    source: 'auto' | 'user',
+    nextSyncMetadata?: SyncMetadata,
+  ): boolean {
+    const trimmed = newTitle.trim();
+    if (!trimmed) {
+      throw new InvariantViolationException('AI-01', 'Conversation title cannot be empty');
+    }
+    if (this._titleSource === 'user' && source === 'auto') {
+      return false;
+    }
+
+    const normalized = truncateConversationTitle(trimmed, 60);
+    const previousTitle = this._title;
+    this._title = normalized;
+    this._titleSource = source;
+    if (nextSyncMetadata) {
+      this._syncMetadata = nextSyncMetadata;
+    }
+
+    this.addDomainEvent(
+      new ConversationRenamedEvent({
+        conversationId: this.id,
+        previousTitle,
+        newTitle: normalized,
+        titleSource: source,
+        occurredAt: nextSyncMetadata?.updatedAt,
+      }),
+    );
+
+    return true;
+  }
+
+  public touchSyncMetadata(nextSyncMetadata: SyncMetadata): void {
+    this._syncMetadata = nextSyncMetadata;
   }
 
   public addMessage(message: ChatMessage): void {
@@ -460,6 +553,9 @@ export class Conversation extends AggregateRoot<string> {
 
   get title(): string {
     return this._title;
+  }
+  get titleSource(): ConversationTitleSource {
+    return this._titleSource;
   }
   get messages(): ReadonlyArray<ChatMessage> {
     return this._messages;
