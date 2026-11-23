@@ -1,25 +1,29 @@
 import { describe, expect, it } from 'vitest';
+import { InMemoryKnowledgeRepository } from '../../../infrastructure/repositories/InMemoryKnowledgeRepository';
 import { InMemoryQuestionRepository } from '../../../infrastructure/repositories/InMemoryQuestionRepository';
 import { InMemoryUnitOfWork } from '../../../infrastructure/db/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../../infrastructure/events/InProcessEventBus';
+import { KnowledgeApplicationService } from '../../../application/knowledge/KnowledgeApplicationService';
 import { QuestionApplicationService } from '../../../application/question/QuestionApplicationService';
 import { createCoreStudyStore } from '../createCoreStudyStore';
 
 describe('CoreStudyStore — Questions CRUD & Reclassification', () => {
   const setupStore = () => {
     const eventBus = new InProcessEventBus();
+    const knowledgeRepo = new InMemoryKnowledgeRepository();
     const questionRepo = new InMemoryQuestionRepository();
-    const uow = new InMemoryUnitOfWork(eventBus, [questionRepo]);
+    const uow = new InMemoryUnitOfWork(eventBus, [knowledgeRepo, questionRepo]);
+    const knowledgeApp = new KnowledgeApplicationService(uow, knowledgeRepo);
     const questionApp = new QuestionApplicationService(questionRepo, uow);
 
     const store = createCoreStudyStore({
-      knowledgeApp: {} as any,
+      knowledgeApp,
       questionApp,
       simulationApp: {} as any,
       analyticsApp: {} as any,
     });
 
-    return { store, questionApp, questionRepo };
+    return { store, knowledgeApp, questionApp, questionRepo };
   };
 
   it('createQuestion persists via QuestionApplicationService and prepends to state.questions without duplicates', async () => {
@@ -137,5 +141,37 @@ describe('CoreStudyStore — Questions CRUD & Reclassification', () => {
     expect(inStore?.correctOptionId).toBe('B');
     expect(inStore?.explanation).toBe('Nova explicação');
     expect(inStore?.classifications[0].disciplineId).toBe('disc-2');
+  });
+
+  it('renameDiscipline updates discipline via KnowledgeApplicationService and reflects in store state (UC-01)', async () => {
+    const { store } = setupStore();
+
+    await store.getState().createDiscipline('disc-1', 'Direito Civil');
+    await store.getState().createDiscipline('disc-2', 'Direito Penal');
+
+    const renamed = await store.getState().renameDiscipline('disc-1', 'Direito Constitucional');
+
+    expect(renamed.id).toBe('disc-1');
+    expect(renamed.name).toBe('Direito Constitucional');
+    expect(store.getState().disciplines.find((d) => d.id === 'disc-1')?.name).toBe(
+      'Direito Constitucional'
+    );
+    expect(store.getState().disciplines.find((d) => d.id === 'disc-2')?.name).toBe('Direito Penal');
+  });
+
+  it('renameDiscipline enforces K-01 (non-empty name) and K-04 (unique active sibling name)', async () => {
+    const { store } = setupStore();
+
+    await store.getState().createDiscipline('disc-1', 'Direito Civil');
+    await store.getState().createDiscipline('disc-2', 'Direito Penal');
+
+    // K-01: empty/whitespace name rejected
+    await expect(store.getState().renameDiscipline('disc-1', '   ')).rejects.toThrow();
+
+    // K-04: case-insensitive duplicate sibling name rejected
+    await expect(store.getState().renameDiscipline('disc-1', 'direito penal')).rejects.toThrow();
+
+    // Original name preserved after failed attempts
+    expect(store.getState().disciplines.find((d) => d.id === 'disc-1')?.name).toBe('Direito Civil');
   });
 });

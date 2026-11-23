@@ -542,6 +542,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               selectedDisciplineId={selectedDisciplineId}
               onSelectDiscipline={(disciplineId) => coreStore.getState().selectDiscipline(disciplineId)}
               onCreateDiscipline={(id, name) => coreStore.getState().createDiscipline(id, name)}
+              onRenameDiscipline={(id, name) => coreStore.getState().renameDiscipline(id, name)}
               onDeleteDiscipline={async (disciplineId) => {
                 await supportingStore.getState().moveDisciplineToTrashCascade(disciplineId);
                 await coreStore.getState().loadDisciplines();

@@ -4,8 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { DisciplineDto } from '../../../application/knowledge/KnowledgeApplicationService';
 import { QuestionDto } from '../../../application/question/QuestionApplicationService';
 import {
+  DisciplineContextPopover,
   KnowledgeQuestionsPanel,
+  LONG_PRESS_DELAY_MS,
   UNASSIGNED_DISCIPLINE_FILTER,
+  createLongPressController,
+  disciplinePopoverReducer,
+  shouldClosePopoverOnKeyDown,
+  shouldClosePopoverOnOutsideTarget,
 } from '../KnowledgeQuestionsPanel';
 
 function makeDiscipline(id: string, name: string): DisciplineDto {
@@ -205,5 +211,169 @@ describe('KnowledgeQuestionsPanel component', () => {
 
     expect(htmlUnassigned).toContain('Rascunho de questão sem disciplina atribuída.');
     expect(htmlUnassigned).not.toContain('Qual o fundamento da República Federativa do Brasil?');
+  });
+
+  it('does NOT render a permanently visible Excluir button next to disciplines', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(KnowledgeQuestionsPanel, {
+        disciplines,
+        questions,
+        selectedDisciplineId: null,
+        ...baseCallbacks,
+        onRenameDiscipline: vi.fn(async () => {}),
+        onDeleteDiscipline: vi.fn(async () => {}),
+      }),
+    );
+
+    expect(html).not.toContain('Excluir disciplina Direito Constitucional');
+    expect(html).not.toContain('Excluir disciplina Matemática Financeira');
+  });
+
+  it('opens popover via right-click (contextmenu) and transitions through rename and delete confirmation states', () => {
+    // 1. Open via context menu
+    const opened = disciplinePopoverReducer(null, {
+      type: 'OPEN_MENU',
+      disciplineId: 'disc-dir',
+      disciplineName: 'Direito Constitucional',
+    });
+    expect(opened).toEqual({
+      disciplineId: 'disc-dir',
+      mode: 'menu',
+      renameValue: 'Direito Constitucional',
+      error: null,
+      isSubmitting: false,
+    });
+
+    // 2. Enter rename mode
+    const renaming = disciplinePopoverReducer(opened, {
+      type: 'START_RENAME',
+      currentName: 'Direito Constitucional',
+    });
+    expect(renaming?.mode).toBe('rename');
+    expect(renaming?.renameValue).toBe('Direito Constitucional');
+
+    // 3. Edit rename input
+    const edited = disciplinePopoverReducer(renaming, {
+      type: 'SET_RENAME_VALUE',
+      value: 'Direito Constitucional II',
+    });
+    expect(edited?.renameValue).toBe('Direito Constitucional II');
+
+    // 4. Enter delete confirmation mode
+    const confirming = disciplinePopoverReducer(opened, {
+      type: 'START_DELETE_CONFIRM',
+    });
+    expect(confirming?.mode).toBe('confirm_delete');
+
+    // 5. Close popover
+    const closed = disciplinePopoverReducer(confirming, { type: 'CLOSE' });
+    expect(closed).toBeNull();
+  });
+
+  it('opens popover via long press after delay and cancels if released early', () => {
+    vi.useFakeTimers();
+    try {
+      const onLongPress = vi.fn();
+      const controller = createLongPressController(onLongPress, LONG_PRESS_DELAY_MS);
+
+      // Early release cancels long press
+      controller.start('disc-dir');
+      vi.advanceTimersByTime(LONG_PRESS_DELAY_MS - 100);
+      controller.cancel();
+      vi.advanceTimersByTime(200);
+      expect(onLongPress).not.toHaveBeenCalled();
+      expect(controller.consumeLongPressTriggered()).toBe(false);
+
+      // Full hold triggers long press and flags click suppression
+      controller.start('disc-dir');
+      vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+      expect(onLongPress).toHaveBeenCalledWith('disc-dir');
+      expect(controller.consumeLongPressTriggered()).toBe(true);
+      expect(controller.consumeLongPressTriggered()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes popover on Escape key and on outside click, but not on inside click or other keys', () => {
+    expect(shouldClosePopoverOnKeyDown('Escape')).toBe(true);
+    expect(shouldClosePopoverOnKeyDown('Enter')).toBe(false);
+    expect(shouldClosePopoverOnKeyDown('a')).toBe(false);
+
+    const insideNode = {} as Node;
+    const outsideNode = {} as Node;
+    const container = {
+      contains: (node: Node | null) => node === insideNode,
+    };
+
+    expect(shouldClosePopoverOnOutsideTarget(container, insideNode)).toBe(false);
+    expect(shouldClosePopoverOnOutsideTarget(container, outsideNode)).toBe(true);
+    expect(shouldClosePopoverOnOutsideTarget(null, outsideNode)).toBe(false);
+  });
+
+  it('renders DisciplineContextPopover in menu, rename, and confirm_delete modes with theme tokens', () => {
+    const basePopoverProps = {
+      discipline: disciplines[0],
+      onStartRename: vi.fn(),
+      onStartDeleteConfirm: vi.fn(),
+      onRenameValueChange: vi.fn(),
+      onSubmitRename: vi.fn(),
+      onConfirmDelete: vi.fn(),
+      onCancel: vi.fn(),
+      canRename: true,
+      canDelete: true,
+    };
+
+    const menuHtml = renderToStaticMarkup(
+      React.createElement(DisciplineContextPopover, {
+        ...basePopoverProps,
+        state: {
+          disciplineId: 'disc-dir',
+          mode: 'menu',
+          renameValue: 'Direito Constitucional',
+          error: null,
+          isSubmitting: false,
+        },
+      }),
+    );
+    expect(menuHtml).toContain('role="menu"');
+    expect(menuHtml).toContain('Renomear');
+    expect(menuHtml).toContain('Excluir');
+    expect(menuHtml).toContain('background-color:var(--bg-surface)');
+    expect(menuHtml).toContain('color:var(--text-primary)');
+
+    const renameHtml = renderToStaticMarkup(
+      React.createElement(DisciplineContextPopover, {
+        ...basePopoverProps,
+        state: {
+          disciplineId: 'disc-dir',
+          mode: 'rename',
+          renameValue: 'Direito Novo',
+          error: null,
+          isSubmitting: false,
+        },
+      }),
+    );
+    expect(renameHtml).toContain('Novo nome da disciplina');
+    expect(renameHtml).toContain('value="Direito Novo"');
+    expect(renameHtml).toContain('Salvar');
+    expect(renameHtml).toContain('Cancelar');
+
+    const confirmHtml = renderToStaticMarkup(
+      React.createElement(DisciplineContextPopover, {
+        ...basePopoverProps,
+        state: {
+          disciplineId: 'disc-dir',
+          mode: 'confirm_delete',
+          renameValue: 'Direito Constitucional',
+          error: null,
+          isSubmitting: false,
+        },
+      }),
+    );
+    expect(confirmHtml).toContain('Confirmar exclusão');
+    expect(confirmHtml).toContain('Cancelar');
+    expect(confirmHtml).toContain('lixeira');
   });
 });

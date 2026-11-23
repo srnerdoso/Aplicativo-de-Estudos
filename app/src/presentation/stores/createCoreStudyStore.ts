@@ -53,6 +53,7 @@ export interface CoreStudyState {
   knowledgeTree: KnowledgeTreeDagDto | null;
   loadDisciplines: () => Promise<void>;
   createDiscipline: (id: string, name: string, description?: string) => Promise<void>;
+  renameDiscipline: (id: string, name: string) => Promise<DisciplineDto>;
   selectDiscipline: (id: string | null) => void;
 
   // Questions Slice (BC-01)
@@ -162,6 +163,14 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
     createDiscipline: async (id: string, name: string, description = '') => {
       const created = await deps.knowledgeApp.createDiscipline({ id, name, description });
       set((state) => ({ disciplines: [...state.disciplines, created] }));
+    },
+
+    renameDiscipline: async (id: string, name: string) => {
+      const updated = await deps.knowledgeApp.updateDiscipline({ id, name });
+      set((state) => ({
+        disciplines: state.disciplines.map((d) => (d.id === updated.id ? updated : d)),
+      }));
+      return updated;
     },
 
     selectDiscipline: (id: string | null) => {
