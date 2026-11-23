@@ -59,7 +59,7 @@ function formatSubmittedAnswer(
 
 function formatCorrectAnswer(snapshot: QuestionSnapshot): string {
   if (snapshot.questionType === 'true_false') {
-    return snapshot.correctBoolean ? 'Certo (Verdadeiro)' : 'Errado (Falso)';
+    return snapshot.trueFalseValue ? 'Certo (Verdadeiro)' : 'Errado (Falso)';
   }
 
   if (snapshot.questionType === 'single_choice') {
@@ -67,10 +67,10 @@ function formatCorrectAnswer(snapshot: QuestionSnapshot): string {
     if (idx >= 0) {
       return `[${idx + 1}] ${snapshot.options[idx].text}`;
     }
-    return snapshot.correctOptionId;
+    return snapshot.correctOptionId ?? '';
   }
 
-  return snapshot.correctOptionIds
+  return (snapshot.correctOptionIds ?? [])
     .map((id) => {
       const idx = snapshot.options.findIndex((opt) => opt.id === id);
       return idx >= 0 ? `[${idx + 1}] ${snapshot.options[idx].text}` : id;

@@ -14,7 +14,6 @@ import {
   StagedSimulationWithNewQuestionsPayload,
 } from '../../application/ai/ApproveStagedSimulationUseCase';
 import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
-import { ISimulationRepository } from '../../domain/simulation/ISimulationRepository';
 import { QuestionType } from '../../domain/question/QuestionSnapshot';
 import { DifficultyLevelType } from '../../domain/shared/DifficultyLevel';
 import { LifecycleApplicationService } from '../../application/lifecycle/LifecycleUseCases';
@@ -262,7 +261,7 @@ function createAiToolExecutor(
         questions: questions.map((q) => ({
           id: q.id,
           statement: q.statement,
-          kind: q.content.type,
+          kind: q.content.questionType,
           difficulty: q.difficulty.level,
           status: q.status,
         })),
