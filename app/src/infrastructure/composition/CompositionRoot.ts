@@ -48,6 +48,7 @@ import { ISqliteConnection } from '../repositories/ISqliteConnection';
 import { SqliteDisciplineRepository } from '../repositories/SqliteDisciplineRepository';
 import { SqliteSubjectRepository } from '../repositories/SqliteSubjectRepository';
 import { SqliteSubtopicRepository } from '../repositories/SqliteSubtopicRepository';
+import { SqliteKnowledgeRepository } from '../repositories/SqliteKnowledgeRepository';
 import { SqliteQuestionRepository } from '../repositories/SqliteQuestionRepository';
 import { SqliteSimulationRepository } from '../repositories/simulation/SqliteSimulationRepository';
 import { SqliteAttemptRepository } from '../repositories/simulation/SqliteAttemptRepository';
@@ -578,6 +579,7 @@ export function createProductionCompositionRoot(
   const discRepo = new SqliteDisciplineRepository(sqliteConn);
   const subjRepo = new SqliteSubjectRepository(sqliteConn);
   const subtopicRepo = new SqliteSubtopicRepository(sqliteConn);
+  const knowledgeRepo = new SqliteKnowledgeRepository(discRepo, subjRepo, subtopicRepo);
   const questionRepo = new SqliteQuestionRepository(sqliteConn);
   const simRepo = new SqliteSimulationRepository(sqliteConn);
   const attemptRepo = new SqliteAttemptRepository(sqliteConn);
@@ -629,6 +631,19 @@ export function createProductionCompositionRoot(
     createStagedOperationApprover(simulationApp, rawQuestionApp, knowledgeApp, sqliteApproveStagedSimUseCase),
     createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
+  const lifecycleApp = new LifecycleApplicationService(
+    uow,
+    knowledgeRepo,
+    questionRepo,
+    root.clock,
+    {
+      simulationRepo: simRepo,
+      studyMaterialRepo,
+      derivedRagIndexRepo: ragIndexRepo,
+      syncRepo: root.repositories.sync,
+      deviceId: options?.deviceId ?? 'dev-default',
+    },
+  );
 
   return {
     ...root,
@@ -653,8 +668,10 @@ export function createProductionCompositionRoot(
     analyticsApp,
     aiApp: attachContextualTutor(aiApp, convRepo, attemptRepo),
     ragApp,
+    lifecycleApp,
     repositories: {
       ...root.repositories,
+      knowledge: knowledgeRepo as any,
       conversation: convRepo as any,
       skill: skillRepo as any,
       studyMaterial: studyMaterialRepo as any,

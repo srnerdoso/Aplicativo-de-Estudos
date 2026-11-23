@@ -19,7 +19,7 @@ export interface QuestionThematicFilter {
 
 export interface IQuestionRepository {
   save(question: Question, txId?: string | null): Promise<void>;
-  findById(id: string): Promise<Question | null>;
+  findById(id: string, txId?: string | null): Promise<Question | null>;
   findByFilter(filter?: QuestionThematicFilter): Promise<Question[]>;
   countByFilter(filter?: QuestionThematicFilter): Promise<number>;
   delete(id: string, txId?: string | null): Promise<void>;

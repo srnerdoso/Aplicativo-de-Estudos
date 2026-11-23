@@ -212,10 +212,11 @@ export class SqliteQuestionRepository implements IQuestionRepository {
     }
   }
 
-  public async findById(id: string): Promise<Question | null> {
+  public async findById(id: string, txId?: string | null): Promise<Question | null> {
     const rows = await this.connection.query<QuestionRow>(
       'SELECT * FROM questions WHERE id = ? LIMIT 1',
-      [id]
+      [id],
+      txId
     );
     if (rows.length === 0) return null;
     return this.mapRowToEntity(rows[0]);
