@@ -187,6 +187,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const [tutorTab, setTutorTab] = useState<'chat' | 'skills'>('chat');
 
   // 3. Selective Subscriptions to Avoid In-Place Mutation Trap
+  const deviceSettings = useStore(supportingStore, (s: SupportingFlowsState) => s.deviceSettings);
   const themeMode = useStore(supportingStore, (s: SupportingFlowsState) => s.deviceSettings.themeMode);
   const fontScalePercent = useStore(supportingStore, (s: SupportingFlowsState) => s.deviceSettings.fontScalePercent);
   const layoutDensity = useStore(supportingStore, (s: SupportingFlowsState) => s.deviceSettings.layoutDensity);
