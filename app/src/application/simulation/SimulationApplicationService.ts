@@ -37,12 +37,23 @@ export interface CreateCriteriaSimulationInput {
   readonly mode?: 'criteria' | 'recovery';
 }
 
+export interface UpdateSimulationInput {
+  readonly title?: string;
+  readonly description?: string;
+  readonly mode?: SimulationMode;
+  readonly questionIds?: ReadonlyArray<string>;
+  readonly criteria?: SelectionCriteriaProps | null;
+  readonly timeLimitSeconds?: number | null;
+  readonly correctionTiming?: CorrectionTiming;
+}
+
 export interface SimulationDto {
   readonly id: string;
   readonly title: string;
   readonly description: string;
   readonly mode: SimulationMode;
   readonly questionIds: ReadonlyArray<string>;
+  readonly criteria?: SelectionCriteriaProps | null;
   readonly timeLimitSeconds: number | null;
   readonly correctionTiming: CorrectionTiming;
   readonly lifecycleStatus: string;
@@ -65,6 +76,7 @@ export class SimulationApplicationService {
       description: sim.description,
       mode: sim.mode,
       questionIds: sim.fixedQuestionIds,
+      criteria: sim.selectionCriteria ? sim.selectionCriteria.props : null,
       timeLimitSeconds: sim.timeLimitSeconds,
       correctionTiming: sim.correctionTiming,
       lifecycleStatus: sim.lifecycle.status,
@@ -205,6 +217,102 @@ export class SimulationApplicationService {
       timeLimitSeconds: input.timeLimitSeconds,
       correctionTiming: input.correctionTiming,
       mode: 'criteria',
+    });
+  }
+
+  public async updateSimulation(
+    id: string,
+    input: UpdateSimulationInput
+  ): Promise<SimulationDto> {
+    return this.uow.execute(async (txId) => {
+      const sim = await this.simulationRepo.findById(id, txId);
+      if (!sim) {
+        throw new Error(`Simulation ${id} not found.`);
+      }
+
+      if (!sim.lifecycle.isActive()) {
+        throw new InvariantViolationException(
+          'S-01',
+          `Cannot update trashed simulation ${id}.`
+        );
+      }
+
+      const nextMode = input.mode ?? sim.mode;
+      let nextQuestionIds: ReadonlyArray<string>;
+      let nextCriteria: SelectionCriteria | null = null;
+
+      if (nextMode === 'manual') {
+        nextQuestionIds = input.questionIds ?? sim.fixedQuestionIds;
+        if (!nextQuestionIds || nextQuestionIds.length === 0) {
+          throw new InvariantViolationException(
+            'S-02',
+            'Manual simulation requires at least 1 question.'
+          );
+        }
+
+        // Verify that all question IDs exist and are published/eligible (Q-11, A-03)
+        for (const qId of nextQuestionIds) {
+          const q = await this.questionRepo.findById(qId, txId);
+          if (!q) {
+            throw new InvariantViolationException(
+              'A-03',
+              `Question ${qId} not found for manual simulation.`
+            );
+          }
+          if (!q.isEligibleForSimulation()) {
+            throw new InvariantViolationException(
+              'A-03',
+              `Question ${qId} is not eligible for simulation (must be published and not trashed).`
+            );
+          }
+        }
+      } else {
+        const criteriaProps =
+          input.criteria !== undefined
+            ? input.criteria
+            : sim.selectionCriteria
+            ? sim.selectionCriteria.props
+            : null;
+        if (!criteriaProps) {
+          throw new InvariantViolationException(
+            'S-05',
+            'Criteria simulation requires valid SelectionCriteria.'
+          );
+        }
+        nextCriteria = SelectionCriteria.create(criteriaProps);
+        const candidates = await this.questionRepo.findByFilter({
+          onlyEligibleForSimulation: true,
+        });
+        const selected = QuestionSelectionService.selectEligibleQuestions(
+          candidates,
+          nextCriteria
+        );
+        nextQuestionIds = selected.map((q) => q.id);
+      }
+
+      const now = new Date().toISOString();
+      const nextSync = sim.syncMetadata.advance(
+        this.hlc.now().toString(),
+        `sim-hash-${sim.id}-${Date.now()}`,
+        now
+      );
+
+      sim.update({
+        title: input.title,
+        description: input.description,
+        mode: nextMode,
+        questionIds: nextQuestionIds,
+        criteria: nextCriteria,
+        timeLimitSeconds: input.timeLimitSeconds,
+        correctionTiming: input.correctionTiming,
+        syncMetadata: nextSync,
+        updatedAt: now,
+      });
+
+      await this.simulationRepo.save(sim, txId);
+      this.uow.collectEventsFrom(sim);
+
+      return this.mapSimulationToDto(sim);
     });
   }
 

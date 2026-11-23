@@ -16,6 +16,7 @@ import {
 import {
   SimulationApplicationService,
   SimulationDto,
+  UpdateSimulationInput,
 } from '../../application/simulation/SimulationApplicationService';
 import {
   AttemptApplicationService,
@@ -37,6 +38,8 @@ export interface CreateSimulationStoreInput {
   readonly timeLimitSeconds?: number | null;
   readonly correctionTiming?: CorrectionTiming;
 }
+
+export type UpdateSimulationStoreInput = UpdateSimulationInput;
 
 export interface CoreStudyStoreDependencies {
   readonly knowledgeApp: KnowledgeApplicationService;
@@ -72,6 +75,7 @@ export interface CoreStudyState {
   loadSimulations: () => Promise<void>;
   loadActiveAttempts: () => Promise<void>;
   createSimulation: (input: CreateSimulationStoreInput) => Promise<SimulationDto>;
+  updateSimulation: (simulationId: string, input: UpdateSimulationStoreInput) => Promise<SimulationDto>;
   trashSimulation: (simulationId: string) => Promise<void>;
   startAttempt: (simulationId: string, attemptId?: string) => Promise<void>;
   switchActiveAttempt: (attemptId: string) => Promise<void>;
@@ -277,6 +281,14 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
         simulations: [created, ...state.simulations.filter((s) => s.id !== created.id)],
       }));
       return created;
+    },
+
+    updateSimulation: async (simulationId: string, input: UpdateSimulationStoreInput) => {
+      const updated = await deps.simulationApp.updateSimulation(simulationId, input);
+      set((state) => ({
+        simulations: state.simulations.map((s) => (s.id === updated.id ? updated : s)),
+      }));
+      return updated;
     },
 
     trashSimulation: async (simulationId: string) => {
