@@ -1114,9 +1114,12 @@ export function createSupportingFlowsStore(
       set({ isProcessingLifecycle: true, lifecycleError: null, lifecycleSuccessMessage: null });
       try {
         const res = await root.lifecycleApp.restoreBackupSnapshot(backupId);
-        const list = await root.lifecycleApp.listBackupSnapshots();
+        await Promise.all([
+          get().loadBackupSnapshots(),
+          get().loadTrashedItems(),
+          get().loadStudyMaterials(),
+        ]);
         set({
-          backupSnapshots: list,
           lifecycleSuccessMessage: `Backup "${res.restoredBackup.id}" restaurado com snapshot pré-restauração "${res.preRestoreSnapshot.id}".`,
         });
       } catch (err: unknown) {
