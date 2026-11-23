@@ -14,6 +14,7 @@ export interface SimulationsPanelProps {
   readonly disciplines: ReadonlyArray<DisciplineDto>;
   readonly questions: ReadonlyArray<QuestionDto>;
   readonly onCreateSimulation: (input: CreateSimulationStoreInput) => Promise<SimulationDto>;
+  readonly onDeleteSimulation?: (simulationId: string) => Promise<void>;
   readonly onStartAttempt: (simulationId: string) => Promise<void>;
   readonly onSwitchAttempt: (attemptId: string) => Promise<void>;
   readonly initialStartingSimulationId?: string | null;
@@ -70,6 +71,7 @@ export function SimulationsPanel({
   disciplines,
   questions,
   onCreateSimulation,
+  onDeleteSimulation,
   onStartAttempt,
   onSwitchAttempt,
   initialStartingSimulationId = null,
@@ -441,15 +443,31 @@ export function SimulationsPanel({
                           : 'Correção ao finalizar'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={startingSimulationId !== null}
-                      onClick={() => handleStartAttempt(sim.id)}
-                      className="px-3 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer hover:bg-slate-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      {isStarting ? 'Iniciando...' : 'Iniciar Tentativa'}
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={startingSimulationId !== null}
+                        onClick={() => handleStartAttempt(sim.id)}
+                        className="px-3 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer hover:bg-slate-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        {isStarting ? 'Iniciando...' : 'Iniciar Tentativa'}
+                      </button>
+                      {onDeleteSimulation && (
+                        <button
+                          type="button"
+                          aria-label={`Excluir simulado ${sim.title}`}
+                          onClick={() => onDeleteSimulation(sim.id)}
+                          className="px-2.5 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer"
+                          style={{
+                            borderColor: 'var(--status-danger, #ef4444)',
+                            color: 'var(--status-danger, #ef4444)',
+                          }}
+                        >
+                          Excluir
+                        </button>
+                      )}
+                    </div>
                   </li>
                 );
               })}

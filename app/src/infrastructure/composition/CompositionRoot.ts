@@ -489,7 +489,13 @@ export function createStudyAppCompositionRoot(
 
   const aiApp = attachContextualTutor(rawAiApp, conversationRepo, attemptRepo);
 
-  const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock);
+  const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock, {
+    simulationRepo,
+    studyMaterialRepo,
+    derivedRagIndexRepo,
+    syncRepo,
+    deviceId,
+  });
   const syncApp = new SyncApplicationService(uow, syncRepo, effectiveCloudSync, clock);
   const desktopRuntime = isTauriRuntime();
   const credentialVault =

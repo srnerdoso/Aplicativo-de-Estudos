@@ -105,4 +105,37 @@ describe('CoreStudyStore — Questions CRUD & Reclassification', () => {
     expect(updatedInStore?.classifications[0].disciplineId).toBe('disc-2');
     expect(untouchedInStore?.classifications[0].disciplineId).toBe('disc-1');
   });
+
+  it('updateQuestion persists edits and reactively updates state.questions with incremented version', async () => {
+    const { store } = setupStore();
+
+    const created = await store.getState().createQuestion({
+      id: 'q-edit-store',
+      statement: 'Enunciado original',
+      difficulty: 'easy',
+      kind: 'single_choice',
+      options: [
+        { id: 'A', text: 'Opção A' },
+        { id: 'B', text: 'Opção B' },
+      ],
+      correctOptionId: 'A',
+      classifications: [{ disciplineId: 'disc-1', isPrimary: true }],
+    });
+
+    const updated = await store.getState().updateQuestion('q-edit-store', {
+      statement: 'Enunciado atualizado',
+      difficulty: 'hard',
+      correctOptionId: 'B',
+      explanation: 'Nova explicação',
+      classifications: [{ disciplineId: 'disc-2', isPrimary: true }],
+    });
+
+    expect(updated.version).toBeGreaterThan(created.version);
+    const inStore = store.getState().questions.find((q) => q.id === 'q-edit-store');
+    expect(inStore?.statement).toBe('Enunciado atualizado');
+    expect(inStore?.difficulty).toBe('HARD');
+    expect(inStore?.correctOptionId).toBe('B');
+    expect(inStore?.explanation).toBe('Nova explicação');
+    expect(inStore?.classifications[0].disciplineId).toBe('disc-2');
+  });
 });

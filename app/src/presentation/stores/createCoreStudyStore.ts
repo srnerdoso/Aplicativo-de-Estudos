@@ -59,6 +59,8 @@ export interface CoreStudyState {
   questions: QuestionDto[];
   loadQuestions: (disciplineId?: string) => Promise<void>;
   createQuestion: (input: QuestionCreationInput) => Promise<QuestionDto>;
+  updateQuestion: (questionId: string, updates: Partial<QuestionCreationInput>) => Promise<QuestionDto>;
+  trashQuestion: (questionId: string) => Promise<void>;
   moveQuestionToDiscipline: (questionId: string, targetDisciplineId: string) => Promise<QuestionDto>;
 
   // Simulation & Attempt Slice (BC-02)
@@ -70,6 +72,7 @@ export interface CoreStudyState {
   loadSimulations: () => Promise<void>;
   loadActiveAttempts: () => Promise<void>;
   createSimulation: (input: CreateSimulationStoreInput) => Promise<SimulationDto>;
+  trashSimulation: (simulationId: string) => Promise<void>;
   startAttempt: (simulationId: string, attemptId?: string) => Promise<void>;
   switchActiveAttempt: (attemptId: string) => Promise<void>;
   submitAnswer: (questionId: string, answer: SubmittedAnswer, deltaSeconds?: number) => Promise<void>;
@@ -186,6 +189,21 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       return created;
     },
 
+    updateQuestion: async (questionId: string, updates: Partial<QuestionCreationInput>) => {
+      const updated = await deps.questionApp.updateQuestion(questionId, updates);
+      set((state) => ({
+        questions: state.questions.map((q) => (q.id === updated.id ? updated : q)),
+      }));
+      return updated;
+    },
+
+    trashQuestion: async (questionId: string) => {
+      await deps.questionApp.trashQuestion(questionId);
+      set((state) => ({
+        questions: state.questions.filter((q) => q.id !== questionId),
+      }));
+    },
+
     moveQuestionToDiscipline: async (questionId: string, targetDisciplineId: string) => {
       const updated = await deps.questionApp.moveQuestionToDiscipline({
         questionId,
@@ -259,6 +277,13 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
         simulations: [created, ...state.simulations.filter((s) => s.id !== created.id)],
       }));
       return created;
+    },
+
+    trashSimulation: async (simulationId: string) => {
+      await deps.simulationApp.deleteSimulation(simulationId);
+      set((state) => ({
+        simulations: state.simulations.filter((s) => s.id !== simulationId),
+      }));
     },
 
     startAttempt: async (simulationId: string, attemptId?: string) => {

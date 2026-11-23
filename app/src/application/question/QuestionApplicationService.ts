@@ -102,6 +102,7 @@ export interface QuestionDto {
   correctOptionId?: string;
   correctOptionIds?: ReadonlyArray<string>;
   trueFalseValue?: boolean;
+  referenceAnswer?: string;
   expectedKeywords?: ReadonlyArray<string>;
   classifications: Array<{
     disciplineId: string;
@@ -418,17 +419,54 @@ export class QuestionApplicationService {
 
       const nextSync = this.advanceSync(question.syncMetadata);
 
-      if (updates.statement) {
+      if (updates.statement !== undefined) {
         question.updateStatement(updates.statement, nextSync);
       }
 
-      if (updates.options || updates.correctOptionId || updates.correctOptionIds || updates.trueFalseValue !== undefined) {
+      const hasContentUpdate =
+        updates.kind !== undefined ||
+        updates.options !== undefined ||
+        updates.shuffleLocked !== undefined ||
+        updates.correctOptionId !== undefined ||
+        updates.correctOptionIds !== undefined ||
+        updates.items !== undefined ||
+        updates.trueFalseValue !== undefined ||
+        updates.assertion !== undefined ||
+        updates.reason !== undefined ||
+        updates.relationType !== undefined ||
+        updates.referenceAnswer !== undefined ||
+        updates.expectedKeywords !== undefined ||
+        updates.maxScore !== undefined;
+
+      if (hasContentUpdate) {
+        const existingShuffleLocked =
+          question.content instanceof SingleChoiceContent ||
+          question.content instanceof MultipleChoiceContent
+            ? question.content.shuffleLocked
+            : undefined;
+        const existingOpenEnded =
+          question.content instanceof OpenEndedContent ? question.content : undefined;
+        const existingAssertion =
+          question.content instanceof AssertionReasoningContent ? question.content : undefined;
+
         const contentInput: QuestionContentInput = {
           kind: updates.kind ?? question.content.questionType,
           options: updates.options ?? (question.options ? [...question.options] : undefined),
+          shuffleLocked: updates.shuffleLocked ?? existingShuffleLocked,
           correctOptionId: updates.correctOptionId ?? question.correctOptionId,
-          correctOptionIds: updates.correctOptionIds ?? (question.correctOptionIds ? [...question.correctOptionIds] : undefined),
+          correctOptionIds:
+            updates.correctOptionIds ??
+            (question.correctOptionIds ? [...question.correctOptionIds] : undefined),
+          items: updates.items,
           trueFalseValue: updates.trueFalseValue ?? question.trueFalseValue,
+          assertion: updates.assertion ?? existingAssertion?.assertion,
+          reason: updates.reason ?? existingAssertion?.reason,
+          relationType: updates.relationType ?? existingAssertion?.relationType,
+          referenceAnswer: updates.referenceAnswer ?? existingOpenEnded?.referenceAnswer,
+          expectedKeywords:
+            updates.expectedKeywords ??
+            (existingOpenEnded ? [...existingOpenEnded.gradingRubric.expectedKeywords] : undefined),
+          maxScore: updates.maxScore ?? existingOpenEnded?.gradingRubric.maxScore,
         };
         const newContent = QuestionApplicationService.buildContentFromInput(
           contentInput,
@@ -437,8 +475,19 @@ export class QuestionApplicationService {
         question.updateContent(newContent, nextSync);
       }
 
+      if (updates.difficulty !== undefined) {
+        question.updateDifficulty(updates.difficulty, nextSync);
+      }
+
       if (updates.explanation !== undefined) {
         question.updateExplanation(updates.explanation, nextSync);
+      }
+
+      if (updates.classifications !== undefined) {
+        const classifications = QuestionApplicationService.normalizeClassifications(
+          updates.classifications
+        );
+        question.reclassify(classifications, nextSync);
       }
 
       await this.questionRepo.save(question, txId);
@@ -571,6 +620,45 @@ export class QuestionApplicationService {
   }
 
   /**
+   * UC-47 / BC-06: Soft-delete question to Trash
+   */
+  public async trashQuestion(questionId: string, trashBatchId?: string): Promise<void> {
+    return this.uow.execute(async (txId) => {
+      const question = await this.questionRepo.findById(questionId);
+      if (!question) {
+        throw new Error(`Question not found: ${questionId}`);
+      }
+
+      const nowIso = new Date().toISOString();
+      const batch = trashBatchId?.trim() || `trash-q-${Date.now()}`;
+      const nextSync = this.advanceSync(question.syncMetadata, `trash:${question.id}`);
+
+      question.moveToTrash(nowIso, batch, nextSync);
+      await this.questionRepo.save(question, txId);
+      this.uow.collectEventsFrom(question);
+    });
+  }
+
+  /**
+   * UC-47 / BC-06: Restore trashed question
+   */
+  public async restoreQuestion(questionId: string): Promise<QuestionDto> {
+    return this.uow.execute(async (txId) => {
+      const question = await this.questionRepo.findById(questionId);
+      if (!question) {
+        throw new Error(`Question not found: ${questionId}`);
+      }
+
+      const nextSync = this.advanceSync(question.syncMetadata, `restore:${question.id}`);
+      question.restoreFromTrash(nextSync);
+      await this.questionRepo.save(question, txId);
+      this.uow.collectEventsFrom(question);
+
+      return this.mapQuestionToDto(question);
+    });
+  }
+
+  /**
    * UC-10: Get Question Snapshot by ID & Version (Guardrail 4)
    */
   public async getQuestionSnapshot(input: {
@@ -612,6 +700,8 @@ export class QuestionApplicationService {
       correctOptionId: q.correctOptionId,
       correctOptionIds: q.correctOptionIds,
       trueFalseValue: q.trueFalseValue,
+      referenceAnswer:
+        q.content instanceof OpenEndedContent ? q.content.referenceAnswer : undefined,
       expectedKeywords:
         q.content instanceof OpenEndedContent
           ? q.content.gradingRubric.expectedKeywords
