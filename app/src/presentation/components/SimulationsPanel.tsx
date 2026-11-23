@@ -5,7 +5,10 @@ import { AttemptDto } from '../../application/simulation/AttemptApplicationServi
 import { SimulationDto } from '../../application/simulation/SimulationApplicationService';
 import { KnowledgeNodeRef } from '../../domain/shared/KnowledgeNodeRef';
 import { CorrectionTiming } from '../../domain/simulation/Simulation';
-import { CreateSimulationStoreInput } from '../stores/createCoreStudyStore';
+import {
+  CreateSimulationStoreInput,
+  UpdateSimulationStoreInput,
+} from '../stores/createCoreStudyStore';
 
 export interface SimulationsPanelProps {
   readonly simulations: ReadonlyArray<SimulationDto>;
@@ -14,11 +17,16 @@ export interface SimulationsPanelProps {
   readonly disciplines: ReadonlyArray<DisciplineDto>;
   readonly questions: ReadonlyArray<QuestionDto>;
   readonly onCreateSimulation: (input: CreateSimulationStoreInput) => Promise<SimulationDto>;
+  readonly onUpdateSimulation?: (
+    simulationId: string,
+    input: UpdateSimulationStoreInput
+  ) => Promise<SimulationDto>;
   readonly onDeleteSimulation?: (simulationId: string) => Promise<void>;
   readonly onStartAttempt: (simulationId: string) => Promise<void>;
   readonly onSwitchAttempt: (attemptId: string) => Promise<void>;
   readonly initialStartingSimulationId?: string | null;
   readonly initialStartAttemptError?: string | null;
+  readonly initialEditingSimulationId?: string | null;
 }
 
 export async function executeStartSimulationAttempt(
@@ -71,19 +79,45 @@ export function SimulationsPanel({
   disciplines,
   questions,
   onCreateSimulation,
+  onUpdateSimulation,
   onDeleteSimulation,
   onStartAttempt,
   onSwitchAttempt,
   initialStartingSimulationId = null,
   initialStartAttemptError = null,
+  initialEditingSimulationId = null,
 }: SimulationsPanelProps) {
-  const [title, setTitle] = useState('');
-  const [mode, setMode] = useState<'criteria' | 'manual'>('criteria');
-  const [correctionTiming, setCorrectionTiming] = useState<CorrectionTiming>('on_finish');
-  const [requestedCount, setRequestedCount] = useState<number>(5);
-  const [selectedDisciplineId, setSelectedDisciplineId] = useState<string>('');
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
-  const [timeLimitMinutes, setTimeLimitMinutes] = useState<string>('');
+  const initialEditingSim = initialEditingSimulationId
+    ? simulations.find((s) => s.id === initialEditingSimulationId) ?? null
+    : null;
+
+  const [editingSimulationId, setEditingSimulationId] = useState<string | null>(
+    initialEditingSim ? initialEditingSim.id : null
+  );
+  const [title, setTitle] = useState(initialEditingSim?.title ?? '');
+  const [mode, setMode] = useState<'criteria' | 'manual'>(
+    initialEditingSim ? (initialEditingSim.mode === 'manual' ? 'manual' : 'criteria') : 'criteria'
+  );
+  const [correctionTiming, setCorrectionTiming] = useState<CorrectionTiming>(
+    initialEditingSim?.correctionTiming ?? 'on_finish'
+  );
+  const [requestedCount, setRequestedCount] = useState<number>(
+    initialEditingSim?.criteria?.requestedCount ??
+      (initialEditingSim ? Math.max(1, initialEditingSim.questionIds.length) : 5)
+  );
+  const [selectedDisciplineId, setSelectedDisciplineId] = useState<string>(
+    initialEditingSim?.criteria?.nodeRefs?.[0]?.disciplineId ?? ''
+  );
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>(
+    initialEditingSim && initialEditingSim.mode === 'manual'
+      ? [...initialEditingSim.questionIds]
+      : []
+  );
+  const [timeLimitMinutes, setTimeLimitMinutes] = useState<string>(
+    initialEditingSim?.timeLimitSeconds
+      ? String(Math.max(1, Math.round(initialEditingSim.timeLimitSeconds / 60)))
+      : ''
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -93,6 +127,40 @@ export function SimulationsPanel({
   const [startAttemptError, setStartAttemptError] = useState<string | null>(
     initialStartAttemptError
   );
+
+  const isEditing = editingSimulationId !== null;
+
+  const resetForm = () => {
+    setEditingSimulationId(null);
+    setTitle('');
+    setMode('criteria');
+    setCorrectionTiming('on_finish');
+    setRequestedCount(5);
+    setSelectedDisciplineId('');
+    setSelectedQuestionIds([]);
+    setTimeLimitMinutes('');
+  };
+
+  const handleStartEdit = (sim: SimulationDto) => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setEditingSimulationId(sim.id);
+    setTitle(sim.title);
+    setMode(sim.mode === 'manual' ? 'manual' : 'criteria');
+    setCorrectionTiming(sim.correctionTiming);
+    setRequestedCount(sim.criteria?.requestedCount ?? Math.max(1, sim.questionIds.length));
+    setSelectedDisciplineId(sim.criteria?.nodeRefs?.[0]?.disciplineId ?? '');
+    setSelectedQuestionIds(sim.mode === 'manual' ? [...sim.questionIds] : []);
+    setTimeLimitMinutes(
+      sim.timeLimitSeconds ? String(Math.max(1, Math.round(sim.timeLimitSeconds / 60))) : ''
+    );
+  };
+
+  const handleCancelEdit = () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    resetForm();
+  };
 
   const handleStartAttempt = async (simulationId: string) => {
     await executeStartSimulationAttempt(simulationId, startingSimulationId, onStartAttempt, {
@@ -129,7 +197,39 @@ export function SimulationsPanel({
     setIsSubmitting(true);
     try {
       const timeLimitSeconds = parsedMinutes !== null ? parsedMinutes * 60 : null;
-      if (mode === 'manual') {
+      if (isEditing && editingSimulationId && onUpdateSimulation) {
+        if (mode === 'manual') {
+          const updated = await onUpdateSimulation(editingSimulationId, {
+            title: trimmedTitle,
+            mode: 'manual',
+            questionIds: selectedQuestionIds,
+            criteria: null,
+            correctionTiming,
+            timeLimitSeconds,
+          });
+          setSuccessMessage(
+            `Simulado "${updated.title}" atualizado com ${updated.questionIds.length} questão(ões).`
+          );
+        } else {
+          const nodeRefs = selectedDisciplineId
+            ? [KnowledgeNodeRef.forDiscipline(selectedDisciplineId)]
+            : [];
+          const updated = await onUpdateSimulation(editingSimulationId, {
+            title: trimmedTitle,
+            mode: 'criteria',
+            criteria: {
+              nodeRefs,
+              requestedCount: Math.max(1, requestedCount),
+            },
+            correctionTiming,
+            timeLimitSeconds,
+          });
+          setSuccessMessage(
+            `Simulado "${updated.title}" atualizado por critérios (${updated.questionIds.length} questão(ões)).`
+          );
+        }
+        resetForm();
+      } else if (mode === 'manual') {
         const created = await onCreateSimulation({
           title: trimmedTitle,
           mode: 'manual',
@@ -139,6 +239,8 @@ export function SimulationsPanel({
         });
         setSuccessMessage(`Simulado "${created.title}" criado com ${created.questionIds.length} questão(ões).`);
         setSelectedQuestionIds([]);
+        setTitle('');
+        setTimeLimitMinutes('');
       } else {
         const nodeRefs = selectedDisciplineId
           ? [KnowledgeNodeRef.forDiscipline(selectedDisciplineId)]
@@ -154,11 +256,14 @@ export function SimulationsPanel({
           timeLimitSeconds,
         });
         setSuccessMessage(`Simulado "${created.title}" criado por critérios (${created.questionIds.length} questão(ões)).`);
+        setTitle('');
+        setTimeLimitMinutes('');
       }
-      setTitle('');
-      setTimeLimitMinutes('');
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Não foi possível criar o simulado.');
+      setErrorMessage(
+        err?.message ||
+          (isEditing ? 'Não foi possível atualizar o simulado.' : 'Não foi possível criar o simulado.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -243,11 +348,28 @@ export function SimulationsPanel({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <form
           onSubmit={handleCreateSubmit}
-          aria-label="Criar novo simulado"
+          aria-label={isEditing ? 'Editar simulado' : 'Criar novo simulado'}
           className="p-4 rounded-xl border space-y-3"
-          style={{ borderColor: 'var(--border-subtle)' }}
+          style={{
+            borderColor: isEditing ? 'var(--accent-primary)' : 'var(--border-subtle)',
+          }}
         >
-          <h3 className="text-sm font-semibold">Criar Novo Simulado</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              {isEditing ? 'Editar Simulado' : 'Criar Novo Simulado'}
+            </h3>
+            {isEditing && (
+              <span
+                className="text-[11px] font-medium px-2 py-0.5 rounded-full"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--accent-primary)',
+                }}
+              >
+                Modo edição
+              </span>
+            )}
+          </div>
 
           <div className="space-y-1">
             <label htmlFor="sim-title-input" className="block text-xs font-medium opacity-80">
@@ -399,14 +521,33 @@ export function SimulationsPanel({
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
-          >
-            {isSubmitting ? 'Criando...' : 'Criar Simulado'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer disabled:opacity-50"
+              style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
+            >
+              {isSubmitting
+                ? isEditing
+                  ? 'Salvando...'
+                  : 'Criando...'
+                : isEditing
+                ? 'Salvar Alterações'
+                : 'Criar Simulado'}
+            </button>
+            {isEditing && (
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                disabled={isSubmitting}
+                className="px-3 py-2 rounded-md text-sm font-semibold border cursor-pointer disabled:opacity-50"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                Cancelar
+              </button>
+            )}
+          </div>
         </form>
 
         {/* Available Simulations List */}
@@ -453,6 +594,24 @@ export function SimulationsPanel({
                       >
                         {isStarting ? 'Iniciando...' : 'Iniciar Tentativa'}
                       </button>
+                      {onUpdateSimulation && (
+                        <button
+                          type="button"
+                          aria-label={`Editar simulado ${sim.title}`}
+                          onClick={() => handleStartEdit(sim)}
+                          className="px-2.5 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer hover:bg-slate-500/10"
+                          style={{
+                            borderColor:
+                              editingSimulationId === sim.id
+                                ? 'var(--accent-primary)'
+                                : 'var(--border-subtle)',
+                            color:
+                              editingSimulationId === sim.id ? 'var(--accent-primary)' : 'inherit',
+                          }}
+                        >
+                          Editar
+                        </button>
+                      )}
                       {onDeleteSimulation && (
                         <button
                           type="button"

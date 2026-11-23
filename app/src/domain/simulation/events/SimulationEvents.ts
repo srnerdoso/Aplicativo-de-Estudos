@@ -10,6 +10,17 @@ export interface SimulationCreatedEvent extends DomainEvent {
   };
 }
 
+export interface SimulationUpdatedEvent extends DomainEvent {
+  readonly eventName: 'SimulationUpdatedEvent';
+  readonly payload: {
+    readonly simulationId: string;
+    readonly title: string;
+    readonly mode: 'manual' | 'criteria' | 'recovery';
+    readonly questionCount: number;
+    readonly updatedAt: string;
+  };
+}
+
 export interface SimulationTrashedEvent extends DomainEvent {
   readonly eventName: 'SimulationTrashedEvent';
   readonly payload: {

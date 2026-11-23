@@ -577,6 +577,9 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               disciplines={disciplines}
               questions={questions}
               onCreateSimulation={(input) => coreStore.getState().createSimulation(input)}
+              onUpdateSimulation={(simulationId, input) =>
+                coreStore.getState().updateSimulation(simulationId, input)
+              }
               onDeleteSimulation={async (simulationId) => {
                 await coreStore.getState().trashSimulation(simulationId);
                 await supportingStore.getState().loadTrashedItems();
