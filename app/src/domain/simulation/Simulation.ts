@@ -7,6 +7,7 @@ import {
   SimulationCreatedEvent,
   SimulationRestoredEvent,
   SimulationTrashedEvent,
+  SimulationUpdatedEvent,
 } from './events/SimulationEvents';
 
 export type SimulationMode = 'manual' | 'criteria' | 'recovery';
@@ -50,10 +51,22 @@ export interface ReconstituteSimulationProps {
   readonly createdAt: string;
 }
 
+export interface UpdateSimulationProps {
+  readonly title?: string;
+  readonly description?: string;
+  readonly mode?: SimulationMode;
+  readonly questionIds?: ReadonlyArray<string>;
+  readonly criteria?: SelectionCriteria | null;
+  readonly timeLimitSeconds?: number | null;
+  readonly correctionTiming?: CorrectionTiming;
+  readonly syncMetadata: SyncMetadata;
+  readonly updatedAt?: string;
+}
+
 export class Simulation extends AggregateRoot<string> {
   private _title: string;
   private _description: string;
-  private readonly _mode: SimulationMode;
+  private _mode: SimulationMode;
   private _selectionCriteria: SelectionCriteria | null;
   private _fixedQuestionIds: string[];
   private _timeLimitSeconds: number | null;
@@ -253,6 +266,100 @@ export class Simulation extends AggregateRoot<string> {
 
   public get createdAt(): string {
     return this._createdAt;
+  }
+
+  public update(props: UpdateSimulationProps): void {
+    if (!this._lifecycle.isActive()) {
+      throw new InvariantViolationException(
+        'S-01',
+        'Cannot update a trashed simulation.'
+      );
+    }
+
+    const nextTitle = props.title !== undefined ? props.title.trim() : this._title;
+    if (!nextTitle || nextTitle.length > 100) {
+      throw new InvariantViolationException(
+        'S-01',
+        `Simulation title must be between 1 and 100 characters, got ${nextTitle.length}.`
+      );
+    }
+
+    const nextTimeLimit =
+      props.timeLimitSeconds !== undefined ? props.timeLimitSeconds : this._timeLimitSeconds;
+    if (nextTimeLimit !== null && nextTimeLimit <= 0) {
+      throw new InvariantViolationException(
+        'S-04',
+        `Simulation timeLimitSeconds must be greater than 0, got ${nextTimeLimit}.`
+      );
+    }
+
+    const nextMode = props.mode ?? this._mode;
+    let nextQuestionIds: string[];
+    let nextCriteria: SelectionCriteria | null;
+
+    if (nextMode === 'manual') {
+      nextQuestionIds =
+        props.questionIds !== undefined ? [...props.questionIds] : [...this._fixedQuestionIds];
+      if (nextQuestionIds.length === 0) {
+        throw new InvariantViolationException(
+          'S-02',
+          'Manual simulation requires at least 1 question.'
+        );
+      }
+      if (new Set(nextQuestionIds).size !== nextQuestionIds.length) {
+        throw new InvariantViolationException(
+          'S-01',
+          'Manual simulation fixedQuestionIds cannot contain duplicate IDs.'
+        );
+      }
+      nextCriteria = null;
+    } else {
+      nextCriteria =
+        props.criteria !== undefined ? props.criteria : this._selectionCriteria;
+      if (!nextCriteria || nextCriteria.requestedCount < 1) {
+        throw new InvariantViolationException(
+          'S-05',
+          'Criteria simulation requires valid SelectionCriteria with requestedCount >= 1.'
+        );
+      }
+      nextQuestionIds =
+        props.questionIds !== undefined ? [...props.questionIds] : [...this._fixedQuestionIds];
+      if (new Set(nextQuestionIds).size !== nextQuestionIds.length) {
+        throw new InvariantViolationException(
+          'S-01',
+          'Simulation fixedQuestionIds cannot contain duplicate IDs.'
+        );
+      }
+    }
+
+    const updatedAt = props.updatedAt ?? props.syncMetadata.updatedAt ?? new Date().toISOString();
+
+    this._title = nextTitle;
+    this._description = props.description !== undefined ? props.description : this._description;
+    this._mode = nextMode;
+    this._selectionCriteria = nextCriteria;
+    this._fixedQuestionIds = nextQuestionIds;
+    this._timeLimitSeconds = nextTimeLimit;
+    this._correctionTiming = props.correctionTiming ?? this._correctionTiming;
+    this._syncMetadata = props.syncMetadata;
+
+    const event: SimulationUpdatedEvent = {
+      eventId: `evt-sim-updated-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+      eventName: 'SimulationUpdatedEvent',
+      aggregateId: this.id,
+      occurredAt: updatedAt,
+      payload: {
+        simulationId: this.id,
+        title: this._title,
+        mode: this._mode,
+        questionCount:
+          this._mode === 'manual'
+            ? this._fixedQuestionIds.length
+            : (this._selectionCriteria?.requestedCount ?? this._fixedQuestionIds.length),
+        updatedAt,
+      },
+    };
+    this.addDomainEvent(event);
   }
 
   public moveToTrash(deletedAt: string, trashBatchId: string): void {
