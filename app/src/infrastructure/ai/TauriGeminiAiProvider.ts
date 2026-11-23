@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { TauriInvokeFn } from '../security/TauriCredentialVault';
 import type {
   AiProviderGenerateOptions,
+  AiProviderKind,
   AiProviderResponse,
   AiToolCall,
   AiToolDeclaration,
@@ -9,6 +10,15 @@ import type {
   IAiProviderPort,
 } from '../../domain/ai/IAiRepositories';
 import { DEFAULT_CURATED_GEMINI_MODEL_ID } from '../../domain/ai/curatedGeminiModels';
+
+export interface OllamaModelDescriptor {
+  readonly id: string;
+  readonly name: string;
+  readonly displayName: string;
+  readonly sizeBytes: number;
+  readonly parameterSize: string;
+  readonly family: string;
+}
 
 interface RustGenerateContentRequest {
   readonly modelId: string;
@@ -22,6 +32,8 @@ interface RustGenerateContentRequest {
   }>;
   readonly toolDeclarations?: ReadonlyArray<AiToolDeclaration>;
   readonly toolTurns?: ReadonlyArray<AiToolTurn>;
+  readonly provider?: AiProviderKind;
+  readonly ollamaBaseUrl?: string;
 }
 
 interface RustGenerateContentResponse {
@@ -33,6 +45,33 @@ interface RustGenerateContentResponse {
 const DEFAULT_SYSTEM_INSTRUCTION = 'Você é um assistente pedagógico especializado.';
 const DEFAULT_GEMINI_MODEL_ID = DEFAULT_CURATED_GEMINI_MODEL_ID;
 
+function isQuotaOrUnavailableError(error: unknown): boolean {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'RateLimited' || code === 'ServerUnavailable') {
+      return true;
+    }
+  }
+  const msg = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('429') ||
+    lower.includes('503') ||
+    lower.includes('ratelimited') ||
+    lower.includes('serverunavailable') ||
+    lower.includes('resource_exhausted')
+  );
+}
+
+export async function listOllamaModels(
+  baseUrl?: string,
+  invokeFn: TauriInvokeFn = invoke,
+): Promise<OllamaModelDescriptor[]> {
+  return invokeFn<OllamaModelDescriptor[]>('ai_list_ollama_models', {
+    baseUrl: baseUrl?.trim() || undefined,
+  });
+}
+
 export class TauriGeminiAiProvider implements IAiProviderPort {
   constructor(
     private readonly invokeFn: TauriInvokeFn = invoke,
@@ -43,12 +82,15 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
     prompt: string,
     options?: AiProviderGenerateOptions,
   ): Promise<AiProviderResponse> {
+    const provider: AiProviderKind = options?.provider === 'ollama' ? 'ollama' : 'gemini';
     const request: RustGenerateContentRequest = {
       modelId: options?.modelId || this.defaultModelId,
       systemInstruction: options?.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION,
       userPrompt: prompt,
       history: options?.history ? [...options.history] : [],
       ragContext: options?.ragContext ? [...options.ragContext] : [],
+      ...(options?.provider ? { provider: options.provider } : {}),
+      ...(options?.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
       ...(options?.toolDeclarations && options.toolDeclarations.length > 0
         ? { toolDeclarations: [...options.toolDeclarations] }
         : {}),
@@ -66,8 +108,34 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
         toolCalls: response.toolCalls ? [...response.toolCalls] : [],
       };
     } catch (error: unknown) {
+      if (
+        provider === 'gemini' &&
+        options?.fallbackToOllamaOnQuota &&
+        options?.ollamaFallbackModel?.trim() &&
+        isQuotaOrUnavailableError(error)
+      ) {
+        const fallbackRequest: RustGenerateContentRequest = {
+          ...request,
+          provider: 'ollama',
+          modelId: options.ollamaFallbackModel.trim(),
+          ...(options.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
+        };
+        const fallbackResponse = await this.invokeFn<RustGenerateContentResponse>(
+          'ai_generate_content',
+          { request: fallbackRequest },
+        );
+        return {
+          text: fallbackResponse.text ?? '',
+          toolCalls: fallbackResponse.toolCalls ? [...fallbackResponse.toolCalls] : [],
+        };
+      }
+
       if (error instanceof Error) {
         throw error;
+      }
+      if (error && typeof error === 'object' && 'code' in error && 'message' in error) {
+        const err = new Error(JSON.stringify(error));
+        throw err;
       }
       throw new Error(typeof error === 'string' ? error : String(error));
     }

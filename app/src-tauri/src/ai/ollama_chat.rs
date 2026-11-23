@@ -1,0 +1,734 @@
+use crate::ai::gemini_chat::{
+    AiCommandError, AiErrorCode, GenerateContentRequest, GenerateContentResponse, GenerateFuture,
+    GenerateTransport, ToolCallPayload,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+pub const DEFAULT_OLLAMA_BASE_URL: &str = "http://localhost:11434";
+pub const OLLAMA_GENERATE_TIMEOUT_SECS: u64 = 120;
+pub const OLLAMA_TAGS_TIMEOUT_SECS: u64 = 10;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaModelInfo {
+    pub id: String,
+    pub name: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub parameter_size: String,
+    #[serde(default)]
+    pub family: String,
+}
+
+pub type TagsFuture<'a> = Pin<Box<dyn Future<Output = Result<String, AiCommandError>> + Send + 'a>>;
+
+pub trait OllamaTagsTransport: Send + Sync {
+    fn fetch_tags<'a>(&'a self, url: &'a str) -> TagsFuture<'a>;
+}
+
+/// Validates that `base_url` is a valid HTTP/HTTPS loopback URL (`localhost`, `127.0.0.1`, `[::1]`)
+/// and returns it normalized without a trailing slash.
+pub fn validate_ollama_base_url(base_url: Option<&str>) -> Result<String, AiCommandError> {
+    let raw = base_url
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_OLLAMA_BASE_URL);
+
+    let parsed = reqwest::Url::parse(raw).map_err(|_| {
+        AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "URL do Ollama inválida. Use um endereço local como http://localhost:11434.",
+        )
+    })?;
+
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "URL do Ollama deve usar http:// ou https://.",
+        ));
+    }
+
+    let host = parsed.host_str().unwrap_or("");
+    let is_loopback = matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]");
+    if !is_loopback {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "Por segurança, o Ollama aceita apenas endereços locais (localhost, 127.0.0.1 ou [::1]).",
+        ));
+    }
+
+    Ok(raw.trim_end_matches('/').to_string())
+}
+
+pub fn build_ollama_chat_url(base_url: Option<&str>) -> Result<String, AiCommandError> {
+    let base = validate_ollama_base_url(base_url)?;
+    Ok(format!("{}/api/chat", base))
+}
+
+pub fn build_ollama_tags_url(base_url: Option<&str>) -> Result<String, AiCommandError> {
+    let base = validate_ollama_base_url(base_url)?;
+    Ok(format!("{}/api/tags", base))
+}
+
+/// Builds the Ollama `/api/chat` JSON payload.
+/// Maps `system_instruction` + `rag_context` to a `system` message, `history` + `user_prompt` +
+/// `tool_turns` to `messages`, and `tool_declarations` to `tools` (when `include_tools` is true).
+pub fn build_ollama_chat_payload(request: &GenerateContentRequest, include_tools: bool) -> Value {
+    let mut messages = Vec::new();
+
+    let mut system_parts = Vec::new();
+    let trimmed_sys = request.system_instruction.trim();
+    if !trimmed_sys.is_empty() {
+        system_parts.push(trimmed_sys.to_string());
+    }
+
+    if !request.rag_context.is_empty() {
+        let mut rag_block = String::from(
+            "Fontes recuperadas dos materiais de estudo do usuário (cite o título e a seção ao utilizar):",
+        );
+        for (idx, chunk) in request.rag_context.iter().enumerate() {
+            let heading = if chunk.heading_path.trim().is_empty() {
+                "Seção geral"
+            } else {
+                chunk.heading_path.trim()
+            };
+            rag_block.push_str(&format!(
+                "\n\n[Fonte {}] {} — {}\n{}",
+                idx + 1,
+                chunk.material_title.trim(),
+                heading,
+                chunk.excerpt.trim()
+            ));
+        }
+        system_parts.push(rag_block);
+    }
+
+    if !system_parts.is_empty() {
+        messages.push(json!({
+            "role": "system",
+            "content": system_parts.join("\n\n")
+        }));
+    }
+
+    for turn in &request.history {
+        let text = turn.content.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let role = match turn.role.trim().to_ascii_lowercase().as_str() {
+            "assistant" | "model" => "assistant",
+            _ => "user",
+        };
+        messages.push(json!({
+            "role": role,
+            "content": text
+        }));
+    }
+
+    messages.push(json!({
+        "role": "user",
+        "content": request.user_prompt.trim()
+    }));
+
+    for turn in &request.tool_turns {
+        if !turn.calls.is_empty() {
+            messages.push(json!({
+                "role": "assistant",
+                "content": "",
+                "tool_calls": turn
+                    .calls
+                    .iter()
+                    .map(|c| json!({
+                        "function": {
+                            "name": c.name,
+                            "arguments": c.args
+                        }
+                    }))
+                    .collect::<Vec<_>>()
+            }));
+        }
+        for res in &turn.results {
+            messages.push(json!({
+                "role": "tool",
+                "content": res.result.to_string()
+            }));
+        }
+    }
+
+    let mut payload = json!({
+        "model": request.model_id.trim(),
+        "messages": messages,
+        "stream": false
+    });
+
+    if include_tools && !request.tool_declarations.is_empty() {
+        payload["tools"] = json!(request
+            .tool_declarations
+            .iter()
+            .map(|t| json!({
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters_schema
+                }
+            }))
+            .collect::<Vec<_>>());
+    }
+
+    payload
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaChatResponse {
+    message: Option<RawOllamaMessage>,
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaMessage {
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    tool_calls: Vec<RawOllamaToolCall>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaToolCall {
+    function: RawOllamaToolFunction,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaToolFunction {
+    name: String,
+    #[serde(default)]
+    arguments: Value,
+}
+
+pub fn parse_ollama_chat_response(
+    json_str: &str,
+) -> Result<(String, Vec<ToolCallPayload>), AiCommandError> {
+    let parsed: RawOllamaChatResponse = serde_json::from_str(json_str).map_err(|e| {
+        eprintln!("[ai][ollama] malformed chat JSON: {}", e);
+        AiCommandError::new(
+            AiErrorCode::MalformedResponse,
+            "Recebemos uma resposta inesperada do Ollama local. Tente novamente.",
+        )
+    })?;
+
+    if let Some(err_msg) = parsed.error {
+        if !err_msg.trim().is_empty() {
+            eprintln!("[ai][ollama] response error: {}", err_msg);
+            return Err(AiCommandError::new(
+                AiErrorCode::BadRequest,
+                "O Ollama local não conseguiu processar a solicitação. Verifique se o modelo está instalado.",
+            ));
+        }
+    }
+
+    let message = parsed.message.ok_or_else(|| {
+        AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo Ollama retornou uma resposta vazia. Tente novamente.",
+        )
+    })?;
+
+    let tool_calls: Vec<ToolCallPayload> = message
+        .tool_calls
+        .into_iter()
+        .map(|tc| ToolCallPayload {
+            call_id: None,
+            name: tc.function.name,
+            args: tc.function.arguments,
+            opaque_metadata: None,
+        })
+        .collect();
+
+    if message.content.trim().is_empty() && tool_calls.is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo Ollama retornou uma resposta vazia. Tente novamente.",
+        ));
+    }
+
+    Ok((message.content, tool_calls))
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaTagsResponse {
+    #[serde(default)]
+    models: Vec<RawOllamaTagModel>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaTagModel {
+    name: String,
+    #[serde(default)]
+    size: u64,
+    details: Option<RawOllamaModelDetails>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaModelDetails {
+    #[serde(default)]
+    parameter_size: String,
+    #[serde(default)]
+    family: String,
+}
+
+pub fn parse_ollama_tags_response(json_str: &str) -> Result<Vec<OllamaModelInfo>, AiCommandError> {
+    let parsed: RawOllamaTagsResponse = serde_json::from_str(json_str).map_err(|e| {
+        eprintln!("[ai][ollama] malformed /api/tags JSON: {}", e);
+        AiCommandError::new(
+            AiErrorCode::MalformedResponse,
+            "Não foi possível ler a lista de modelos do Ollama local.",
+        )
+    })?;
+
+    if parsed.models.is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "Nenhum modelo encontrado no Ollama local. Execute `ollama pull llama3.2` no terminal e atualize a lista.",
+        ));
+    }
+
+    Ok(parsed
+        .models
+        .into_iter()
+        .map(|m| {
+            let details = m.details.unwrap_or(RawOllamaModelDetails {
+                parameter_size: String::new(),
+                family: String::new(),
+            });
+            let display = if details.parameter_size.is_empty() {
+                m.name.clone()
+            } else {
+                format!("{} ({})", m.name, details.parameter_size)
+            };
+            OllamaModelInfo {
+                id: m.name.clone(),
+                name: m.name,
+                display_name: display,
+                size_bytes: m.size,
+                parameter_size: details.parameter_size,
+                family: details.family,
+            }
+        })
+        .collect())
+}
+
+pub fn map_ollama_http_error(status: reqwest::StatusCode, raw_body: &str) -> AiCommandError {
+    let excerpt: String = raw_body.chars().take(400).collect();
+    if !excerpt.trim().is_empty() {
+        eprintln!(
+            "[ai][ollama] HTTP {} error body: {}",
+            status.as_u16(),
+            excerpt
+        );
+    }
+
+    let lower = raw_body.to_ascii_lowercase();
+    if status == reqwest::StatusCode::BAD_REQUEST && lower.contains("does not support tools") {
+        return AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "OLLAMA_TOOLS_UNSUPPORTED",
+        );
+    }
+
+    match status.as_u16() {
+        404 => AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "Modelo não encontrado no Ollama local. Verifique o nome do modelo ou baixe-o com `ollama pull`.",
+        ),
+        408 | 504 => AiCommandError::new(
+            AiErrorCode::Timeout,
+            "O Ollama local demorou mais do que o esperado para responder. Tente novamente.",
+        ),
+        500 | 502 | 503 => AiCommandError::new(
+            AiErrorCode::ServerUnavailable,
+            "O serviço Ollama local está temporariamente indisponível. Verifique se ele está em execução.",
+        ),
+        _ => AiCommandError::new(
+            AiErrorCode::Unknown,
+            "Não foi possível obter resposta do Ollama local. Verifique se o serviço está ativo.",
+        ),
+    }
+}
+
+pub async fn generate_with_ollama(
+    request: &GenerateContentRequest,
+    transport: &dyn GenerateTransport,
+) -> Result<GenerateContentResponse, AiCommandError> {
+    if request.user_prompt.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "A mensagem do usuário não pode estar vazia.",
+        ));
+    }
+    if request.model_id.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "Selecione um modelo Ollama local em Sync & Ajustes.",
+        ));
+    }
+
+    let url = build_ollama_chat_url(request.ollama_base_url.as_deref())?;
+    let include_tools = !request.tool_declarations.is_empty();
+    let payload = build_ollama_chat_payload(request, include_tools);
+
+    let raw_body = match transport.send_generate(&url, "", payload).await {
+        Ok(body) => body,
+        Err(err)
+            if include_tools
+                && err.code == AiErrorCode::BadRequest
+                && err.message == "OLLAMA_TOOLS_UNSUPPORTED" =>
+        {
+            eprintln!(
+                "[ai][ollama] model '{}' does not support tools; retrying text-only",
+                request.model_id.trim()
+            );
+            let fallback_payload = build_ollama_chat_payload(request, false);
+            transport.send_generate(&url, "", fallback_payload).await?
+        }
+        Err(err) => return Err(err),
+    };
+
+    let (text, tool_calls) = parse_ollama_chat_response(&raw_body)?;
+
+    Ok(GenerateContentResponse {
+        text,
+        model_id: request.model_id.trim().to_string(),
+        tool_calls,
+    })
+}
+
+pub async fn list_ollama_models_with_transport(
+    base_url: Option<&str>,
+    transport: &dyn OllamaTagsTransport,
+) -> Result<Vec<OllamaModelInfo>, AiCommandError> {
+    let url = build_ollama_tags_url(base_url)?;
+    let raw_body = transport.fetch_tags(&url).await?;
+    parse_ollama_tags_response(&raw_body)
+}
+
+#[derive(Clone)]
+pub struct OllamaChatClient {
+    client: reqwest::Client,
+    tags_client: reqwest::Client,
+}
+
+impl OllamaChatClient {
+    pub fn new() -> Result<Self, AiCommandError> {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(OLLAMA_GENERATE_TIMEOUT_SECS))
+            .build()
+            .map_err(|e| {
+                eprintln!("[ai][ollama] failed to build HTTP client: {}", e);
+                AiCommandError::new(
+                    AiErrorCode::Unknown,
+                    "Não foi possível inicializar a conexão com o Ollama local.",
+                )
+            })?;
+
+        let tags_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(OLLAMA_TAGS_TIMEOUT_SECS))
+            .build()
+            .map_err(|e| {
+                eprintln!("[ai][ollama] failed to build tags HTTP client: {}", e);
+                AiCommandError::new(
+                    AiErrorCode::Unknown,
+                    "Não foi possível inicializar a conexão com o Ollama local.",
+                )
+            })?;
+
+        Ok(Self {
+            client,
+            tags_client,
+        })
+    }
+}
+
+impl GenerateTransport for OllamaChatClient {
+    fn send_generate<'a>(
+        &'a self,
+        url: &'a str,
+        _api_key: &'a str,
+        payload: Value,
+    ) -> GenerateFuture<'a> {
+        Box::pin(async move {
+            let resp = self
+                .client
+                .post(url)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| {
+                    eprintln!("[ai][ollama] transport error: {}", e);
+                    if e.is_timeout() {
+                        AiCommandError::new(
+                            AiErrorCode::Timeout,
+                            "O Ollama local demorou mais do que o esperado para responder. Tente novamente.",
+                        )
+                    } else {
+                        AiCommandError::new(
+                            AiErrorCode::Network,
+                            "Não foi possível conectar ao Ollama local. Verifique se o Ollama está em execução (http://localhost:11434).",
+                        )
+                    }
+                })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(map_ollama_http_error(status, &body));
+            }
+
+            resp.text().await.map_err(|e| {
+                eprintln!("[ai][ollama] body read error: {}", e);
+                AiCommandError::new(
+                    AiErrorCode::Network,
+                    "Falha ao ler resposta do Ollama local. Tente novamente.",
+                )
+            })
+        })
+    }
+}
+
+impl OllamaTagsTransport for OllamaChatClient {
+    fn fetch_tags<'a>(&'a self, url: &'a str) -> TagsFuture<'a> {
+        Box::pin(async move {
+            let resp = self.tags_client.get(url).send().await.map_err(|e| {
+                eprintln!("[ai][ollama] /api/tags error: {}", e);
+                if e.is_timeout() {
+                    AiCommandError::new(
+                        AiErrorCode::Timeout,
+                        "O Ollama local demorou para responder ao listar modelos.",
+                    )
+                } else {
+                    AiCommandError::new(
+                        AiErrorCode::Network,
+                        "Ollama local offline ou inacessível. Inicie o serviço Ollama e tente novamente.",
+                    )
+                }
+            })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(map_ollama_http_error(status, &body));
+            }
+
+            resp.text().await.map_err(|e| {
+                eprintln!("[ai][ollama] /api/tags read error: {}", e);
+                AiCommandError::new(
+                    AiErrorCode::Network,
+                    "Falha ao ler lista de modelos do Ollama local.",
+                )
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::gemini_chat::{ChatTurnInput, RagContextChunkInput, ToolDeclarationInput};
+    use std::sync::Mutex;
+
+    struct SequencedMockTransport {
+        responses: Mutex<Vec<Result<String, AiCommandError>>>,
+        captured_payloads: Mutex<Vec<Value>>,
+    }
+
+    impl SequencedMockTransport {
+        fn new(responses: Vec<Result<String, AiCommandError>>) -> Self {
+            Self {
+                responses: Mutex::new(responses),
+                captured_payloads: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl GenerateTransport for SequencedMockTransport {
+        fn send_generate<'a>(
+            &'a self,
+            _url: &'a str,
+            _api_key: &'a str,
+            payload: Value,
+        ) -> GenerateFuture<'a> {
+            self.captured_payloads.lock().unwrap().push(payload);
+            let next = self.responses.lock().unwrap().remove(0);
+            Box::pin(async move { next })
+        }
+    }
+
+    struct MockTagsTransport {
+        result: Result<String, AiCommandError>,
+    }
+
+    impl OllamaTagsTransport for MockTagsTransport {
+        fn fetch_tags<'a>(&'a self, _url: &'a str) -> TagsFuture<'a> {
+            let res = self.result.clone();
+            Box::pin(async move { res })
+        }
+    }
+
+    fn run_async<F: Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime")
+            .block_on(f)
+    }
+
+    #[test]
+    fn validate_ollama_base_url_enforces_loopback_only() {
+        assert_eq!(
+            validate_ollama_base_url(None).expect("default localhost"),
+            "http://localhost:11434"
+        );
+        assert_eq!(
+            validate_ollama_base_url(Some("http://127.0.0.1:11434/")).expect("127.0.0.1"),
+            "http://127.0.0.1:11434"
+        );
+        assert_eq!(
+            validate_ollama_base_url(Some("http://[::1]:11434")).expect("ipv6 loopback"),
+            "http://[::1]:11434"
+        );
+
+        let remote_err = validate_ollama_base_url(Some("http://192.168.1.50:11434"))
+            .expect_err("non-loopback must fail");
+        assert_eq!(remote_err.code, AiErrorCode::BadRequest);
+
+        let external_err = validate_ollama_base_url(Some("https://evil.example.com"))
+            .expect_err("external host must fail");
+        assert_eq!(external_err.code, AiErrorCode::BadRequest);
+    }
+
+    #[test]
+    fn build_ollama_chat_payload_maps_system_history_rag_and_tools() {
+        let req = GenerateContentRequest {
+            model_id: "llama3.2".to_string(),
+            system_instruction: "Regra Anti-Spoiler AI-03".to_string(),
+            user_prompt: "Explique controle difuso.".to_string(),
+            history: vec![
+                ChatTurnInput {
+                    role: "user".to_string(),
+                    content: "Oi".to_string(),
+                },
+                ChatTurnInput {
+                    role: "assistant".to_string(),
+                    content: "Olá!".to_string(),
+                },
+            ],
+            rag_context: vec![RagContextChunkInput {
+                material_title: "Constitucional.pdf".to_string(),
+                heading_path: "Cap 1".to_string(),
+                excerpt: "Controle difuso é exercido por qualquer juiz.".to_string(),
+            }],
+            tool_declarations: vec![ToolDeclarationInput {
+                name: "search_rag".to_string(),
+                description: "Busca no RAG".to_string(),
+                parameters_schema: json!({ "type": "object" }),
+            }],
+            tool_turns: vec![],
+            provider: Some("ollama".to_string()),
+            ollama_base_url: None,
+        };
+
+        let payload = build_ollama_chat_payload(&req, true);
+        assert_eq!(payload["model"], "llama3.2");
+        assert_eq!(payload["stream"], false);
+        assert_eq!(payload["messages"][0]["role"], "system");
+        assert!(payload["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Constitucional.pdf"));
+        assert_eq!(payload["messages"][1]["role"], "user");
+        assert_eq!(payload["messages"][2]["role"], "assistant");
+        assert_eq!(payload["messages"][3]["role"], "user");
+        assert_eq!(payload["tools"][0]["function"]["name"], "search_rag");
+    }
+
+    #[test]
+    fn generate_with_ollama_parses_tool_calls_and_degrades_gracefully_when_tools_unsupported() {
+        run_async(async {
+            let req = GenerateContentRequest {
+                model_id: "phi3:mini".to_string(),
+                system_instruction: "Tutor".to_string(),
+                user_prompt: "Olá".to_string(),
+                history: vec![],
+                rag_context: vec![],
+                tool_declarations: vec![ToolDeclarationInput {
+                    name: "search_rag".to_string(),
+                    description: "Busca".to_string(),
+                    parameters_schema: json!({ "type": "object" }),
+                }],
+                tool_turns: vec![],
+                provider: Some("ollama".to_string()),
+                ollama_base_url: Some("http://127.0.0.1:11434".to_string()),
+            };
+
+            let transport = SequencedMockTransport::new(vec![
+                Err(AiCommandError::new(
+                    AiErrorCode::BadRequest,
+                    "OLLAMA_TOOLS_UNSUPPORTED",
+                )),
+                Ok(r#"{"message":{"role":"assistant","content":"Resposta em texto puro."}}"#
+                    .to_string()),
+            ]);
+
+            let resp = generate_with_ollama(&req, &transport)
+                .await
+                .expect("should fallback to text-only");
+            assert_eq!(resp.text, "Resposta em texto puro.");
+            assert!(resp.tool_calls.is_empty());
+
+            let payloads = transport.captured_payloads.lock().unwrap();
+            assert_eq!(payloads.len(), 2);
+            assert!(payloads[0].get("tools").is_some());
+            assert!(payloads[1].get("tools").is_none());
+        });
+    }
+
+    #[test]
+    fn list_ollama_models_parses_tags_and_handles_empty_and_offline() {
+        run_async(async {
+            let ok_transport = MockTagsTransport {
+                result: Ok(r#"{
+                    "models": [
+                        {
+                            "name": "llama3.2:latest",
+                            "size": 2000000000,
+                            "details": { "parameter_size": "3B", "family": "llama" }
+                        }
+                    ]
+                }"#
+                .to_string()),
+            };
+            let models = list_ollama_models_with_transport(None, &ok_transport)
+                .await
+                .expect("parses models");
+            assert_eq!(models.len(), 1);
+            assert_eq!(models[0].id, "llama3.2:latest");
+            assert_eq!(models[0].display_name, "llama3.2:latest (3B)");
+
+            let empty_transport = MockTagsTransport {
+                result: Ok(r#"{"models":[]}"#.to_string()),
+            };
+            let empty_err = list_ollama_models_with_transport(None, &empty_transport)
+                .await
+                .expect_err("empty must error");
+            assert_eq!(empty_err.code, AiErrorCode::EmptyResponse);
+            assert!(empty_err.message.contains("ollama pull"));
+        });
+    }
+}

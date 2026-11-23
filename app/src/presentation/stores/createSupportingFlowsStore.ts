@@ -20,7 +20,15 @@ import { AgentActivityStep } from '../../application/ai/AiUseCases';
 import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
 import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
 import { PullReconcileResult } from '../../application/sync/SyncUseCases';
-import { LocalDeviceSettings, AccessibilityPreferences } from '../../domain/settings/LocalDeviceSettings';
+import {
+  LocalDeviceSettings,
+  AccessibilityPreferences,
+  LocalAiProvider,
+} from '../../domain/settings/LocalDeviceSettings';
+import {
+  listOllamaModels,
+  OllamaModelDescriptor,
+} from '../../infrastructure/ai/TauriGeminiAiProvider';
 import { CredentialVaultRef } from '../../domain/security/CredentialVaultRef';
 import { InMemoryCredentialVault } from '../../infrastructure/security/InMemoryCredentialVault';
 import { StudyAppCompositionRoot } from '../../infrastructure/composition/CompositionRoot';
@@ -49,6 +57,7 @@ import {
   ISyncTargetValidatorPort,
   TauriSyncTargetValidator,
 } from '../../infrastructure/sync/TauriSyncTargetValidator';
+import { toFriendlyAiError } from '../features/ai/toFriendlyAiError';
 
 const AI_API_TIER_STORAGE_KEY = 'studyapp.aiApiTier';
 const GLOBAL_AI_MODEL_STORAGE_KEY = 'studyapp.globalAiModel';
@@ -212,6 +221,14 @@ export interface SupportingFlowsState {
   removeAiApiKey: (provider?: string) => Promise<void>;
   setAiApiTier: (tier: AiApiTier) => void;
   setGlobalAiModel: (modelId: string) => void;
+  ollamaModels: ReadonlyArray<OllamaModelDescriptor>;
+  isLoadingOllamaModels: boolean;
+  ollamaError: string | null;
+  setAiProvider: (provider: LocalAiProvider) => void;
+  setOllamaBaseUrl: (baseUrl: string) => void;
+  setOllamaModel: (modelId: string) => void;
+  setOllamaFallbackOnQuota: (enabled: boolean) => void;
+  refreshOllamaModels: () => Promise<void>;
 }
 
 function computeContentFingerprint(text: string): string {
@@ -710,10 +727,21 @@ export function createSupportingFlowsStore(
           }));
         }
 
+        const currentSettings = get().deviceSettings;
+        const selectedProvider = currentSettings.aiProvider;
+        const selectedModelId =
+          selectedProvider === 'ollama'
+            ? currentSettings.ollamaModel || get().ollamaModels[0]?.id || ''
+            : get().globalAiModel;
+
         const result = await root.aiApp.sendMessage({
           conversationId: convId,
           userMessage: message,
-          modelId: get().globalAiModel,
+          modelId: selectedModelId,
+          provider: selectedProvider,
+          ollamaBaseUrl: currentSettings.ollamaBaseUrl,
+          fallbackToOllamaOnQuota: currentSettings.ollamaFallbackOnQuota,
+          ollamaFallbackModel: currentSettings.ollamaModel || get().ollamaModels[0]?.id || undefined,
           ragContext,
           attemptContext,
           onStep: (step) => {
@@ -768,7 +796,7 @@ export function createSupportingFlowsStore(
         set({
           chatMessages: previousMessages,
           aiActivitySteps: [],
-          aiError: err instanceof Error ? err.message : String(err),
+          aiError: toFriendlyAiError(err),
         });
         throw err;
       } finally {
@@ -796,7 +824,7 @@ export function createSupportingFlowsStore(
         set({ stagedOperations: conv ? [...conv.stagedOperations] : [staged] });
         return staged;
       } catch (err: unknown) {
-        set({ aiError: err instanceof Error ? err.message : String(err) });
+        set({ aiError: toFriendlyAiError(err) });
         throw err;
       } finally {
         set({ isAiProcessing: false });
@@ -815,7 +843,7 @@ export function createSupportingFlowsStore(
         set({ stagedOperations: nextStaged });
         return resolved ?? nextStaged.find((op) => op.operationId === operationId) ?? null;
       } catch (err: unknown) {
-        set({ aiError: err instanceof Error ? err.message : String(err) });
+        set({ aiError: toFriendlyAiError(err) });
         throw err;
       } finally {
         set({ isAiProcessing: false });
@@ -1237,6 +1265,108 @@ export function createSupportingFlowsStore(
         globalAiModel: trimmed,
         ...(get().modelCatalogStatus === 'ready' && isAvailable ? { modelCatalogWarning: null } : {}),
       });
+    },
+
+    ollamaModels: [],
+    isLoadingOllamaModels: false,
+    ollamaError: null,
+
+    setAiProvider: (provider) => {
+      const normalized: LocalAiProvider = provider === 'ollama' ? 'ollama' : 'gemini';
+      const current = get().deviceSettings;
+      const nextSettings = new LocalDeviceSettings(current.deviceId, {
+        fontScalePercent: current.fontScalePercent,
+        themeMode: current.themeMode,
+        layoutDensity: current.layoutDensity,
+        readingFontFamily: current.readingFontFamily,
+        backupIntervalMinutes: current.backupIntervalMinutes,
+        pinLockEnabled: current.pinLockEnabled,
+        aiProvider: normalized,
+        ollamaBaseUrl: current.ollamaBaseUrl,
+        ollamaModel: current.ollamaModel,
+        ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+      });
+      settingsStorage.save(nextSettings);
+      set({
+        deviceSettings: nextSettings,
+        activeAiProvider: normalized,
+      });
+    },
+
+    setOllamaBaseUrl: (baseUrl) => {
+      const current = get().deviceSettings;
+      const nextSettings = new LocalDeviceSettings(current.deviceId, {
+        fontScalePercent: current.fontScalePercent,
+        themeMode: current.themeMode,
+        layoutDensity: current.layoutDensity,
+        readingFontFamily: current.readingFontFamily,
+        backupIntervalMinutes: current.backupIntervalMinutes,
+        pinLockEnabled: current.pinLockEnabled,
+        aiProvider: current.aiProvider,
+        ollamaBaseUrl: baseUrl,
+        ollamaModel: current.ollamaModel,
+        ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+      });
+      settingsStorage.save(nextSettings);
+      set({ deviceSettings: nextSettings, ollamaError: null });
+    },
+
+    setOllamaModel: (modelId) => {
+      const current = get().deviceSettings;
+      const nextSettings = new LocalDeviceSettings(current.deviceId, {
+        fontScalePercent: current.fontScalePercent,
+        themeMode: current.themeMode,
+        layoutDensity: current.layoutDensity,
+        readingFontFamily: current.readingFontFamily,
+        backupIntervalMinutes: current.backupIntervalMinutes,
+        pinLockEnabled: current.pinLockEnabled,
+        aiProvider: current.aiProvider,
+        ollamaBaseUrl: current.ollamaBaseUrl,
+        ollamaModel: modelId,
+        ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+      });
+      settingsStorage.save(nextSettings);
+      set({ deviceSettings: nextSettings });
+    },
+
+    setOllamaFallbackOnQuota: (enabled) => {
+      const current = get().deviceSettings;
+      const nextSettings = new LocalDeviceSettings(current.deviceId, {
+        fontScalePercent: current.fontScalePercent,
+        themeMode: current.themeMode,
+        layoutDensity: current.layoutDensity,
+        readingFontFamily: current.readingFontFamily,
+        backupIntervalMinutes: current.backupIntervalMinutes,
+        pinLockEnabled: current.pinLockEnabled,
+        aiProvider: current.aiProvider,
+        ollamaBaseUrl: current.ollamaBaseUrl,
+        ollamaModel: current.ollamaModel,
+        ollamaFallbackOnQuota: enabled,
+      });
+      settingsStorage.save(nextSettings);
+      set({ deviceSettings: nextSettings });
+    },
+
+    refreshOllamaModels: async () => {
+      set({ isLoadingOllamaModels: true, ollamaError: null });
+      try {
+        const models = await listOllamaModels(get().deviceSettings.ollamaBaseUrl);
+        const currentModel = get().deviceSettings.ollamaModel;
+        set({
+          ollamaModels: models,
+          ollamaError: null,
+        });
+        if (!currentModel && models.length > 0) {
+          get().setOllamaModel(models[0].id);
+        }
+      } catch (err: unknown) {
+        set({
+          ollamaModels: [],
+          ollamaError: toFriendlyAiError(err),
+        });
+      } finally {
+        set({ isLoadingOllamaModels: false });
+      }
     },
   }));
 }

@@ -116,7 +116,7 @@ describe('AgentActivityStore (Issue #32)', () => {
     expect(state.chatMessages).toEqual([]);
     expect(state.aiActivitySteps).toEqual([]);
     expect(state.isAiProcessing).toBe(false);
-    expect(state.aiError).toContain('Gemini timeout');
+    expect(state.aiError).toContain('demorou');
   });
 
   it('clears aiActivitySteps on selectConversation and startNewConversation', async () => {

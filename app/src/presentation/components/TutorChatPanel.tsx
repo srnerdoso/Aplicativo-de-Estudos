@@ -3,6 +3,7 @@ import { ChatMessage, StagedOperation } from '../../domain/ai/AiDomainModels';
 import { AgentActivityStep, formatToolActivityLabel } from '../../application/ai/AiUseCases';
 import { MarkdownMessage } from './MarkdownMessage';
 import { StagedOperationsPanel } from './StagedOperationsPanel';
+import { parseFriendlyAiError } from '../features/ai/toFriendlyAiError';
 
 export interface TutorChatPanelProps {
   readonly messages: ReadonlyArray<ChatMessage>;
@@ -16,6 +17,8 @@ export interface TutorChatPanelProps {
   readonly onSendMessage: (message: string) => void | Promise<void>;
   readonly onNewConversation?: () => void;
   readonly onOpenMaterials?: () => void;
+  readonly onOpenSettings?: () => void;
+  readonly onRetry?: () => void;
   readonly onApproveStagedOperation: (operationId: string) => void | Promise<void>;
   readonly onRejectStagedOperation: (operationId: string) => void | Promise<void>;
 }
@@ -138,6 +141,8 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   onSendMessage,
   onNewConversation,
   onOpenMaterials,
+  onOpenSettings,
+  onRetry,
   onApproveStagedOperation,
   onRejectStagedOperation,
 }) => {
@@ -392,20 +397,60 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         <div ref={scrollAnchorRef} />
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="mb-2.5 px-3.5 py-2.5 rounded-xl border text-xs"
-          style={{
-            borderColor: 'var(--status-danger)',
-            color: 'var(--status-danger)',
-            backgroundColor: 'var(--bg-surface)',
-          }}
-        >
-          {error}
-          {!hasConfiguredAiKey && ' — Configure sua chave de API Gemini em Sync & Ajustes.'}
-        </div>
-      )}
+      {error && (() => {
+        const parsedError = parseFriendlyAiError(error);
+        const showSettingsAction = (parsedError.isInvalidKey || !hasConfiguredAiKey) && Boolean(onOpenSettings);
+        const canRetry = !showSettingsAction && !isProcessing && (Boolean(onRetry) || input.trim().length > 0);
+        return (
+          <div
+            role="alert"
+            className="mb-2.5 px-3.5 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2"
+            style={{
+              borderColor: 'var(--status-danger)',
+              color: 'var(--status-danger)',
+              backgroundColor: 'var(--bg-surface)',
+            }}
+          >
+            <span>
+              {error}
+              {!hasConfiguredAiKey && !error.includes('Sync & Ajustes') && ' — Configure sua chave de API Gemini em Sync & Ajustes.'}
+            </span>
+            {showSettingsAction ? (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="px-2.5 py-1 rounded-lg border text-xs font-semibold shrink-0 cursor-pointer"
+                style={{
+                  borderColor: 'var(--status-danger)',
+                  color: 'var(--status-danger)',
+                  backgroundColor: 'transparent',
+                }}
+              >
+                Abrir Sync & Ajustes
+              </button>
+            ) : canRetry ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onRetry) {
+                    onRetry();
+                  } else if (input.trim()) {
+                    Promise.resolve(onSendMessage(input.trim())).catch(() => {});
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg border text-xs font-semibold shrink-0 cursor-pointer"
+                style={{
+                  borderColor: 'var(--status-danger)',
+                  color: 'var(--status-danger)',
+                  backgroundColor: 'transparent',
+                }}
+              >
+                Tentar novamente
+              </button>
+            ) : null}
+          </div>
+        );
+      })()}
 
       <form onSubmit={handleSubmit} className="pt-2 shrink-0">
         <div

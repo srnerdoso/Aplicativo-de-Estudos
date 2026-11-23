@@ -236,6 +236,9 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const hasConfiguredAiKey = useStore(supportingStore, (s: SupportingFlowsState) => s.hasConfiguredAiKey);
   const aiApiTier = useStore(supportingStore, (s: SupportingFlowsState) => s.aiApiTier);
   const globalAiModel = useStore(supportingStore, (s: SupportingFlowsState) => s.globalAiModel);
+  const ollamaModels = useStore(supportingStore, (s: SupportingFlowsState) => s.ollamaModels);
+  const isLoadingOllamaModels = useStore(supportingStore, (s: SupportingFlowsState) => s.isLoadingOllamaModels);
+  const ollamaError = useStore(supportingStore, (s: SupportingFlowsState) => s.ollamaError);
   const credentialError = useStore(supportingStore, (s: SupportingFlowsState) => s.credentialError);
   const availableAiModels = useStore(supportingStore, (s: SupportingFlowsState) => s.availableAiModels);
 
@@ -1106,11 +1109,12 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   hasConfiguredAiKey={hasConfiguredAiKey}
                   onInputChange={setChatInput}
                   onSendMessage={async (message) => {
-                    setChatInput('');
                     await supportingStore.getState().sendAiMessage(message);
+                    setChatInput('');
                   }}
                   onNewConversation={() => supportingStore.getState().startNewConversation()}
                   onOpenMaterials={() => setActiveSection('materials_rag')}
+                  onOpenSettings={() => setActiveSection('sync_settings')}
                   onApproveStagedOperation={async (opId) => {
                     await supportingStore.getState().resolveStagedOperation(opId, 'approved');
                     await Promise.all([
@@ -1434,7 +1438,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                       Credenciais de IA &amp; Cofre Nativo (BYOK — RF-54..RF-57 / RN-07)
                     </h3>
                     <p className="text-xs opacity-75 mt-0.5">
-                      Provedor ativo: Google Gemini. A chave é validada pelo domínio e mantida apenas no cofre seguro.
+                      Provedor ativo: {deviceSettings.aiProvider === 'ollama' ? 'Ollama (Local — Offline)' : 'Google Gemini (Nuvem — BYOK)'}.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1444,6 +1448,109 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                     <span className="text-xs font-medium">
                       {hasConfiguredAiKey ? 'Chave API configurada no cofre local' : 'Nenhuma chave configurada'}
                     </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="space-y-1.5">
+                    <label htmlFor="ai-provider-select" className="block text-xs font-semibold uppercase opacity-75">
+                      Provedor de IA
+                    </label>
+                    <select
+                      id="ai-provider-select"
+                      value={deviceSettings.aiProvider}
+                      onChange={(e) =>
+                        supportingStore
+                          .getState()
+                          .setAiProvider(e.target.value === 'ollama' ? 'ollama' : 'gemini')
+                      }
+                      className="w-full px-3 py-2 rounded-md border text-sm"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        color: 'var(--text-primary)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <option value="gemini">Google Gemini (Nuvem — BYOK)</option>
+                      <option value="ollama">Ollama (Local — Sem chave de API)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="ollama-base-url-input" className="block text-xs font-semibold uppercase opacity-75">
+                      URL do Ollama Local (Loopback)
+                    </label>
+                    <input
+                      id="ollama-base-url-input"
+                      type="url"
+                      value={deviceSettings.ollamaBaseUrl}
+                      onChange={(e) => supportingStore.getState().setOllamaBaseUrl(e.target.value)}
+                      placeholder="http://localhost:11434"
+                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="ollama-model-select" className="block text-xs font-semibold uppercase opacity-75">
+                        Modelo Ollama Local
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isLoadingOllamaModels}
+                        onClick={() => {
+                          void supportingStore.getState().refreshOllamaModels();
+                        }}
+                        className="px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer disabled:opacity-50"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        {isLoadingOllamaModels ? 'Buscando...' : 'Atualizar modelos locais'}
+                      </button>
+                    </div>
+                    <select
+                      id="ollama-model-select"
+                      value={deviceSettings.ollamaModel}
+                      onChange={(e) => supportingStore.getState().setOllamaModel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-md border text-sm"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        color: 'var(--text-primary)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      {ollamaModels.length === 0 ? (
+                        <option value={deviceSettings.ollamaModel}>
+                          {deviceSettings.ollamaModel || 'Clique em "Atualizar modelos locais"'}
+                        </option>
+                      ) : (
+                        ollamaModels.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.displayName}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    {ollamaError && (
+                      <p role="alert" className="text-xs" style={{ color: 'var(--status-danger)' }}>
+                        {ollamaError}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-5">
+                    <input
+                      id="ollama-fallback-checkbox"
+                      type="checkbox"
+                      checked={deviceSettings.ollamaFallbackOnQuota}
+                      onChange={(e) =>
+                        supportingStore.getState().setOllamaFallbackOnQuota(e.target.checked)
+                      }
+                      className="w-4 h-4"
+                    />
+                    <label htmlFor="ollama-fallback-checkbox" className="text-xs">
+                      Usar Ollama local automaticamente em caso de erro 429/503 do Gemini
+                    </label>
                   </div>
                 </div>
 
