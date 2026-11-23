@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, MouseEvent, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { DisciplineDto } from '../../application/knowledge/KnowledgeApplicationService';
 import {
   QuestionCreationInput,
@@ -8,6 +8,309 @@ import { QuestionOriginKind } from '../../domain/question/Question';
 import { QuestionType } from '../../domain/question/QuestionSnapshot';
 
 export const UNASSIGNED_DISCIPLINE_FILTER = '__unassigned__';
+export const LONG_PRESS_DELAY_MS = 500;
+
+export type DisciplinePopoverMode = 'menu' | 'rename' | 'confirm_delete';
+
+export interface DisciplinePopoverState {
+  disciplineId: string;
+  mode: DisciplinePopoverMode;
+  renameValue: string;
+  error: string | null;
+  isSubmitting: boolean;
+}
+
+export type DisciplinePopoverAction =
+  | { type: 'OPEN_MENU'; disciplineId: string; disciplineName: string }
+  | { type: 'START_RENAME'; currentName: string }
+  | { type: 'SET_RENAME_VALUE'; value: string }
+  | { type: 'START_DELETE_CONFIRM' }
+  | { type: 'SET_SUBMITTING'; isSubmitting: boolean }
+  | { type: 'SET_ERROR'; error: string | null }
+  | { type: 'CLOSE' };
+
+export function disciplinePopoverReducer(
+  state: DisciplinePopoverState | null,
+  action: DisciplinePopoverAction
+): DisciplinePopoverState | null {
+  switch (action.type) {
+    case 'OPEN_MENU':
+      return {
+        disciplineId: action.disciplineId,
+        mode: 'menu',
+        renameValue: action.disciplineName,
+        error: null,
+        isSubmitting: false,
+      };
+    case 'START_RENAME':
+      if (!state) return null;
+      return {
+        ...state,
+        mode: 'rename',
+        renameValue: action.currentName,
+        error: null,
+        isSubmitting: false,
+      };
+    case 'SET_RENAME_VALUE':
+      if (!state) return null;
+      return {
+        ...state,
+        renameValue: action.value,
+        error: null,
+      };
+    case 'START_DELETE_CONFIRM':
+      if (!state) return null;
+      return {
+        ...state,
+        mode: 'confirm_delete',
+        error: null,
+        isSubmitting: false,
+      };
+    case 'SET_SUBMITTING':
+      if (!state) return null;
+      return {
+        ...state,
+        isSubmitting: action.isSubmitting,
+      };
+    case 'SET_ERROR':
+      if (!state) return null;
+      return {
+        ...state,
+        error: action.error,
+        isSubmitting: false,
+      };
+    case 'CLOSE':
+      return null;
+    default:
+      return state;
+  }
+}
+
+export function shouldClosePopoverOnKeyDown(key: string): boolean {
+  return key === 'Escape';
+}
+
+export function shouldClosePopoverOnOutsideTarget(
+  container: { contains: (node: Node | null) => boolean } | null,
+  target: Node | null
+): boolean {
+  if (!container) return false;
+  return !container.contains(target);
+}
+
+export function createLongPressController(
+  onLongPress: (disciplineId: string) => void,
+  delayMs = LONG_PRESS_DELAY_MS
+) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let triggered = false;
+
+  return {
+    start(disciplineId: string) {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      triggered = false;
+      timer = setTimeout(() => {
+        timer = null;
+        triggered = true;
+        onLongPress(disciplineId);
+      }, delayMs);
+    },
+    cancel() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+    consumeLongPressTriggered(): boolean {
+      if (triggered) {
+        triggered = false;
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+export interface DisciplineContextPopoverProps {
+  discipline: DisciplineDto;
+  state: DisciplinePopoverState;
+  canRename: boolean;
+  canDelete: boolean;
+  onStartRename: () => void;
+  onStartDeleteConfirm: () => void;
+  onRenameValueChange: (value: string) => void;
+  onSubmitRename: (e: FormEvent) => void;
+  onConfirmDelete: () => void;
+  onCancel: () => void;
+}
+
+export function DisciplineContextPopover({
+  discipline,
+  state,
+  canRename,
+  canDelete,
+  onStartRename,
+  onStartDeleteConfirm,
+  onRenameValueChange,
+  onSubmitRename,
+  onConfirmDelete,
+  onCancel,
+}: DisciplineContextPopoverProps) {
+  return (
+    <div
+      role={state.mode === 'menu' ? 'menu' : 'dialog'}
+      aria-label={`Ações para disciplina ${discipline.name}`}
+      className="absolute left-0 top-full mt-1.5 z-30 min-w-[240px] max-w-[300px] rounded-lg border p-3 shadow-lg space-y-2.5"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        color: 'var(--text-primary)',
+        borderColor: 'var(--border-subtle)',
+      }}
+    >
+      <div
+        className="text-xs font-semibold truncate border-b pb-1.5"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        {discipline.name}
+      </div>
+
+      {state.mode === 'menu' && (
+        <div className="flex flex-col gap-1">
+          {canRename && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={onStartRename}
+              className="w-full text-left px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer hover:opacity-85 transition-opacity"
+              style={{
+                backgroundColor: 'var(--bg-elevated, transparent)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              Renomear
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={onStartDeleteConfirm}
+              className="w-full text-left px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer hover:opacity-85 transition-opacity"
+              style={{
+                color: 'var(--status-danger, #ef4444)',
+              }}
+            >
+              Excluir
+            </button>
+          )}
+        </div>
+      )}
+
+      {state.mode === 'rename' && (
+        <form onSubmit={onSubmitRename} className="space-y-2">
+          <label
+            htmlFor={`kq-rename-discipline-${discipline.id}`}
+            className="block text-[11px] font-medium opacity-80"
+          >
+            Novo nome da disciplina
+          </label>
+          <input
+            id={`kq-rename-discipline-${discipline.id}`}
+            type="text"
+            autoFocus
+            disabled={state.isSubmitting}
+            value={state.renameValue}
+            onChange={(e) => onRenameValueChange(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-md border text-xs bg-transparent"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          />
+          {state.error && (
+            <p
+              role="alert"
+              className="text-[11px]"
+              style={{ color: 'var(--status-danger, #ef4444)' }}
+            >
+              {state.error}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-1.5 pt-1">
+            <button
+              type="button"
+              disabled={state.isSubmitting}
+              onClick={onCancel}
+              className="px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer disabled:opacity-50"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={state.isSubmitting}
+              className="px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-primary-fg)',
+              }}
+            >
+              {state.isSubmitting ? 'Salvando...' : 'Salvar'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {state.mode === 'confirm_delete' && (
+        <div className="space-y-2.5">
+          <p className="text-xs leading-relaxed opacity-90">
+            Deseja mover a disciplina <strong>{discipline.name}</strong> e seus descendentes para a lixeira?
+          </p>
+          {state.error && (
+            <p
+              role="alert"
+              className="text-[11px]"
+              style={{ color: 'var(--status-danger, #ef4444)' }}
+            >
+              {state.error}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              disabled={state.isSubmitting}
+              onClick={onCancel}
+              className="px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer disabled:opacity-50"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={state.isSubmitting}
+              onClick={onConfirmDelete}
+              className="px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--status-danger, #ef4444)',
+                color: '#ffffff',
+              }}
+            >
+              {state.isSubmitting ? 'Excluindo...' : 'Confirmar exclusão'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export interface KnowledgeQuestionsPanelProps {
   disciplines: ReadonlyArray<DisciplineDto>;
@@ -15,6 +318,7 @@ export interface KnowledgeQuestionsPanelProps {
   selectedDisciplineId: string | null;
   onSelectDiscipline: (disciplineId: string | null) => void;
   onCreateDiscipline: (id: string, name: string) => Promise<void>;
+  onRenameDiscipline?: (disciplineId: string, newName: string) => Promise<DisciplineDto | void>;
   onDeleteDiscipline?: (disciplineId: string) => Promise<void>;
   onCreateQuestion: (input: QuestionCreationInput) => Promise<QuestionDto>;
   onUpdateQuestion?: (
@@ -97,6 +401,7 @@ export function KnowledgeQuestionsPanel({
   selectedDisciplineId,
   onSelectDiscipline,
   onCreateDiscipline,
+  onRenameDiscipline,
   onDeleteDiscipline,
   onCreateQuestion,
   onUpdateQuestion,
@@ -108,6 +413,56 @@ export function KnowledgeQuestionsPanel({
   const [isCreatingDiscipline, setIsCreatingDiscipline] = useState(false);
   const [disciplineError, setDisciplineError] = useState<string | null>(null);
   const [disciplineSuccess, setDisciplineSuccess] = useState<string | null>(null);
+  const [popoverState, dispatchPopover] = useReducer(disciplinePopoverReducer, null);
+  const popoverContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const longPressController = useMemo(
+    () =>
+      createLongPressController((disciplineId) => {
+        const target = disciplines.find((d) => d.id === disciplineId);
+        if (target && (onRenameDiscipline || onDeleteDiscipline)) {
+          dispatchPopover({
+            type: 'OPEN_MENU',
+            disciplineId: target.id,
+            disciplineName: target.name,
+          });
+        }
+      }),
+    [disciplines, onRenameDiscipline, onDeleteDiscipline]
+  );
+
+  useEffect(() => {
+    return () => {
+      longPressController.cancel();
+    };
+  }, [longPressController]);
+
+  useEffect(() => {
+    if (!popoverState) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (shouldClosePopoverOnKeyDown(event.key)) {
+        dispatchPopover({ type: 'CLOSE' });
+      }
+    };
+
+    const handleOutsidePointer = (event: Event) => {
+      const target = event.target as Node | null;
+      if (shouldClosePopoverOnOutsideTarget(popoverContainerRef.current, target)) {
+        dispatchPopover({ type: 'CLOSE' });
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleOutsidePointer);
+    document.addEventListener('touchstart', handleOutsidePointer);
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleOutsidePointer);
+      document.removeEventListener('touchstart', handleOutsidePointer);
+    };
+  }, [popoverState]);
 
   // Section 2 — Create Question state (UC-04)
   const [formDisciplineId, setFormDisciplineId] = useState<string>(
@@ -495,19 +850,64 @@ export function KnowledgeQuestionsPanel({
     }
   };
 
+  const handleOpenDisciplineContextMenu = (
+    event: MouseEvent<HTMLButtonElement>,
+    discipline: DisciplineDto
+  ) => {
+    if (!onRenameDiscipline && !onDeleteDiscipline) return;
+    event.preventDefault();
+    dispatchPopover({
+      type: 'OPEN_MENU',
+      disciplineId: discipline.id,
+      disciplineName: discipline.name,
+    });
+  };
+
+  const handleRenameDisciplineSubmit = async (
+    event: FormEvent,
+    discipline: DisciplineDto
+  ) => {
+    event.preventDefault();
+    if (!onRenameDiscipline || !popoverState) return;
+
+    const trimmed = popoverState.renameValue.trim();
+    if (!trimmed) {
+      dispatchPopover({ type: 'SET_ERROR', error: 'Informe o novo nome da disciplina.' });
+      return;
+    }
+
+    setDisciplineError(null);
+    setDisciplineSuccess(null);
+    dispatchPopover({ type: 'SET_SUBMITTING', isSubmitting: true });
+    try {
+      await onRenameDiscipline(discipline.id, trimmed);
+      dispatchPopover({ type: 'CLOSE' });
+      setDisciplineSuccess(`Disciplina renomeada para "${trimmed}".`);
+    } catch (err) {
+      dispatchPopover({
+        type: 'SET_ERROR',
+        error: err instanceof Error ? err.message : 'Erro ao renomear disciplina.',
+      });
+    }
+  };
+
   const handleDeleteDiscipline = async (disciplineId: string, disciplineName: string) => {
     if (!onDeleteDiscipline) return;
     setDisciplineError(null);
     setDisciplineSuccess(null);
     setDeletingDisciplineId(disciplineId);
+    dispatchPopover({ type: 'SET_SUBMITTING', isSubmitting: true });
     try {
       await onDeleteDiscipline(disciplineId);
       if (selectedDisciplineId === disciplineId) {
         onSelectDiscipline(null);
       }
+      dispatchPopover({ type: 'CLOSE' });
       setDisciplineSuccess(`Disciplina "${disciplineName}" movida para a lixeira.`);
     } catch (err) {
-      setDisciplineError(err instanceof Error ? err.message : 'Erro ao excluir disciplina.');
+      const message = err instanceof Error ? err.message : 'Erro ao excluir disciplina.';
+      setDisciplineError(message);
+      dispatchPopover({ type: 'SET_ERROR', error: message });
     } finally {
       setDeletingDisciplineId(null);
     }
@@ -633,13 +1033,37 @@ export function KnowledgeQuestionsPanel({
             const count = countsByDiscipline.counts.get(d.id) ?? 0;
             const isSelected = selectedDisciplineId === d.id;
             const isDeleting = deletingDisciplineId === d.id;
+            const isPopoverOpen = popoverState?.disciplineId === d.id;
+            const hasContextActions = Boolean(onRenameDiscipline || onDeleteDiscipline);
             return (
-              <div key={d.id} className="inline-flex items-center gap-1">
+              <div
+                key={d.id}
+                ref={isPopoverOpen ? popoverContainerRef : undefined}
+                className="relative inline-flex items-center"
+              >
                 <button
                   type="button"
+                  disabled={isDeleting}
                   aria-pressed={isSelected}
-                  onClick={() => onSelectDiscipline(d.id)}
-                  className="px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors"
+                  aria-haspopup={hasContextActions ? 'menu' : undefined}
+                  aria-expanded={hasContextActions ? isPopoverOpen : undefined}
+                  title={
+                    hasContextActions
+                      ? 'Clique com o botão direito ou pressione e segure para opções'
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (longPressController.consumeLongPressTriggered()) return;
+                    onSelectDiscipline(d.id);
+                  }}
+                  onContextMenu={(e) => handleOpenDisciplineContextMenu(e, d)}
+                  onTouchStart={() => {
+                    if (hasContextActions) longPressController.start(d.id);
+                  }}
+                  onTouchEnd={() => longPressController.cancel()}
+                  onTouchMove={() => longPressController.cancel()}
+                  onTouchCancel={() => longPressController.cancel()}
+                  className="px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors select-none disabled:opacity-50"
                   style={
                     isSelected
                       ? {
@@ -652,20 +1076,25 @@ export function KnowledgeQuestionsPanel({
                 >
                   {d.name} ({count})
                 </button>
-                {onDeleteDiscipline && (
-                  <button
-                    type="button"
-                    disabled={isDeleting}
-                    aria-label={`Excluir disciplina ${d.name}`}
-                    onClick={() => handleDeleteDiscipline(d.id, d.name)}
-                    className="px-2 py-1 rounded-full text-[11px] font-semibold border cursor-pointer disabled:opacity-50"
-                    style={{
-                      borderColor: 'var(--status-danger, #ef4444)',
-                      color: 'var(--status-danger, #ef4444)',
-                    }}
-                  >
-                    {isDeleting ? '...' : 'Excluir'}
-                  </button>
+                {isPopoverOpen && popoverState && (
+                  <DisciplineContextPopover
+                    discipline={d}
+                    state={popoverState}
+                    canRename={Boolean(onRenameDiscipline)}
+                    canDelete={Boolean(onDeleteDiscipline)}
+                    onStartRename={() =>
+                      dispatchPopover({ type: 'START_RENAME', currentName: d.name })
+                    }
+                    onStartDeleteConfirm={() =>
+                      dispatchPopover({ type: 'START_DELETE_CONFIRM' })
+                    }
+                    onRenameValueChange={(value) =>
+                      dispatchPopover({ type: 'SET_RENAME_VALUE', value })
+                    }
+                    onSubmitRename={(e) => handleRenameDisciplineSubmit(e, d)}
+                    onConfirmDelete={() => handleDeleteDiscipline(d.id, d.name)}
+                    onCancel={() => dispatchPopover({ type: 'CLOSE' })}
+                  />
                 )}
               </div>
             );
