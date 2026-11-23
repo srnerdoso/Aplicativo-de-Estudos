@@ -277,34 +277,13 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
         }));
       }
 
-      let attempt: AttemptDto;
-
-      try {
-        if (typeof runner.startAttempt === 'function') {
-          // Attempt both calling conventions: positional (with simultaneous paused coexistence) and object
-          if (attemptId) {
-            try {
-              attempt = await runner.startAttempt(simulationId, attemptId, {
-                allowPausedCoexistence: true,
-              });
-            } catch {
-              attempt = await runner.startAttempt({ simulationId, attemptId });
-            }
-          } else {
-            try {
-              attempt = await runner.startAttempt(simulationId, undefined, {
-                allowPausedCoexistence: true,
-              });
-            } catch {
-              attempt = await runner.startAttempt({ simulationId });
-            }
-          }
-        } else {
-          throw new Error('runner does not provide startAttempt');
-        }
-      } catch (err) {
-        throw err;
+      if (typeof runner.startAttempt !== 'function') {
+        throw new Error('runner does not provide startAttempt');
       }
+
+      const attempt: AttemptDto = await runner.startAttempt(simulationId, attemptId, {
+        allowPausedCoexistence: true,
+      });
 
       set((state) => ({
         activeAttempt: attempt,
@@ -477,12 +456,7 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
     startAndFinishQuickAttempt: async (attemptId, simulationId, answers) => {
       const runner = resolveAttemptApp();
 
-      let attempt: AttemptDto;
-      try {
-        attempt = await runner.startAttempt({ attemptId, simulationId });
-      } catch {
-        attempt = await runner.startAttempt(simulationId, attemptId);
-      }
+      const attempt: AttemptDto = await runner.startAttempt(simulationId, attemptId);
       set({ activeAttempt: attempt });
 
       for (const item of answers) {

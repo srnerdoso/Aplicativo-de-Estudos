@@ -71,8 +71,8 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
     if (snapshot.questionType === 'true_false') {
       const selectedValue = submitted?.kind === 'true_false' ? submitted.value : null;
       const items: ReadonlyArray<{ label: string; value: boolean }> = [
-        { label: '[1 / A] Certo (Verdadeiro)', value: true },
-        { label: '[2 / B] Errado (Falso)', value: false },
+        { label: 'Certo (Verdadeiro)', value: true },
+        { label: 'Errado (Falso)', value: false },
       ];
 
       return (
@@ -139,7 +139,7 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
                 style={getOptionStyle(isSelected)}
               >
                 <span>
-                  <span className="font-bold mr-2">[{idx + 1} / {letter}]</span>
+                  <span className="font-bold mr-2">[{letter}]</span>
                   {opt.text}
                 </span>
                 {isSelected && <SelectedIndicator />}
@@ -180,7 +180,7 @@ export const SimulationQuestionOptions: React.FC<SimulationQuestionOptionsProps>
               style={getOptionStyle(isSelected)}
             >
               <span>
-                <span className="font-bold mr-2">[{idx + 1} / {letter}]</span>
+                <span className="font-bold mr-2">[{letter}]</span>
                 {opt.text}
               </span>
               {isSelected && <SelectedIndicator />}

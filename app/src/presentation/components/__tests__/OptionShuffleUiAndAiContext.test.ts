@@ -11,7 +11,7 @@ import { parseQuestionImportRecord } from '../../../domain/lifecycle/LifecycleDo
 import { createStandaloneOptionOrder, orderOptionsByIds } from '../../../domain/question/OptionShuffler';
 
 describe('Option Shuffling UI, AI Context & Import (Issue #27)', () => {
-  it('renders positional letters [1 / A], [2 / B] based on displayed order rather than opt.id', () => {
+  it('renders clean positional letters [A], [B] without numeric prefix based on displayed order rather than opt.id', () => {
     expect(formatOptionDisplayLetter(0)).toBe('A');
     expect(formatOptionDisplayLetter(1)).toBe('B');
 
@@ -46,8 +46,73 @@ describe('Option Shuffling UI, AI Context & Import (Issue #27)', () => {
     expect(idxSegundo).toBeGreaterThan(-1);
     expect(idxPrimeiro).toBeGreaterThan(-1);
     expect(idxSegundo).toBeLessThan(idxPrimeiro);
-    expect(html).toContain('[1 / A]');
-    expect(html).toContain('[2 / B]');
+    expect(html).toContain('[A]');
+    expect(html).toContain('[B]');
+    expect(html).not.toContain('[1 / A]');
+    expect(html).not.toContain('[2 / B]');
+  });
+
+  it('renders clean labels without numeric prefix for multiple_choice and true_false (Issue #39)', () => {
+    const mcSnapshot = QuestionSnapshot.create({
+      questionId: 'q-ui-mc',
+      version: 1,
+      questionType: 'multiple_choice',
+      statement: 'Escolha várias',
+      statementFormat: 'PLAIN_TEXT',
+      difficulty: 'MEDIUM',
+      options: [
+        { id: 'opt-1', text: 'Primeira' },
+        { id: 'opt-2', text: 'Segunda' },
+        { id: 'opt-3', text: 'Terceira' },
+      ],
+      optionOrder: ['opt-1', 'opt-2', 'opt-3'],
+      correctOptionIds: ['opt-1'],
+      contentData: {},
+      classifications: [],
+      capturedAt: new Date().toISOString(),
+    });
+
+    const mcHtml = renderToStaticMarkup(
+      React.createElement(SimulationQuestionOptions, {
+        snapshot: mcSnapshot,
+        response: null,
+        onSubmitAnswer: () => {},
+      })
+    );
+
+    expect(mcHtml).toContain('[A]');
+    expect(mcHtml).toContain('[B]');
+    expect(mcHtml).toContain('[C]');
+    expect(mcHtml).not.toContain('[1 / A]');
+    expect(mcHtml).not.toContain('[2 / B]');
+    expect(mcHtml).not.toContain('[3 / C]');
+
+    const tfSnapshot = QuestionSnapshot.create({
+      questionId: 'q-ui-tf',
+      version: 1,
+      questionType: 'true_false',
+      statement: 'Afirmativa verdadeira?',
+      statementFormat: 'PLAIN_TEXT',
+      difficulty: 'EASY',
+      options: [],
+      correctBoolean: true,
+      contentData: {},
+      classifications: [],
+      capturedAt: new Date().toISOString(),
+    });
+
+    const tfHtml = renderToStaticMarkup(
+      React.createElement(SimulationQuestionOptions, {
+        snapshot: tfSnapshot,
+        response: null,
+        onSubmitAnswer: () => {},
+      })
+    );
+
+    expect(tfHtml).toContain('Certo (Verdadeiro)');
+    expect(tfHtml).toContain('Errado (Falso)');
+    expect(tfHtml).not.toContain('[1 / A]');
+    expect(tfHtml).not.toContain('[2 / B]');
   });
 
   it('orders standalone practice options deterministically with pinned items preserved', () => {

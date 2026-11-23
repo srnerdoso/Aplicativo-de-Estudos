@@ -5,9 +5,19 @@ import {
   WeakPointRecoveryStatus,
 } from '../../../domain/analytics/WeakPointModels';
 
+export type KnowledgeNodeNameResolver = (nodeKey: string) => string | undefined;
+
+export interface KnowledgeNodeNameLookup {
+  readonly disciplines?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly subjects?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly subtopics?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly resolveName?: KnowledgeNodeNameResolver;
+}
+
 export interface AccessibleAnalyticsTableRow {
   readonly id: string;
   readonly nodeKey: string;
+  readonly nodeLabel: string;
   readonly severityScoreFormatted: string;
   readonly severityScoreRaw: number;
   readonly severityLabel: string;
@@ -30,6 +40,7 @@ export interface FactorDetailItem {
 
 export interface ChartDiagnosticModel {
   readonly nodeKey: string;
+  readonly nodeLabel: string;
   readonly severityScore: number;
   readonly severityLevel: WeakPointSeverityLevel;
   readonly factors: FactorDetailItem[];
@@ -62,10 +73,58 @@ export const FACTOR_METADATA: Record<keyof FactorBreakdown, { label: string; wei
  */
 export class AccessibleAnalyticsPresenter {
   /**
+   * Resolves a technical KnowledgeNodeRef key (e.g. "discipline:disc-1") into a human-friendly name
+   * using BC-01 knowledge entities, falling back to the raw nodeKey when not found.
+   */
+  public static resolveFriendlyNodeName(
+    nodeKey: string,
+    lookup?: KnowledgeNodeNameLookup | KnowledgeNodeNameResolver
+  ): string {
+    if (!lookup) return nodeKey;
+
+    if (typeof lookup === 'function') {
+      const resolved = lookup(nodeKey);
+      return resolved && resolved.trim().length > 0 ? resolved : nodeKey;
+    }
+
+    if (lookup.resolveName) {
+      const resolved = lookup.resolveName(nodeKey);
+      if (resolved && resolved.trim().length > 0) {
+        return resolved;
+      }
+    }
+
+    const colonIndex = nodeKey.indexOf(':');
+    if (colonIndex > 0) {
+      const kind = nodeKey.slice(0, colonIndex);
+      const id = nodeKey.slice(colonIndex + 1);
+      if (kind === 'discipline') {
+        const found = lookup.disciplines?.find((d) => d.id === id);
+        if (found?.name?.trim()) return found.name;
+      } else if (kind === 'subject') {
+        const found = lookup.subjects?.find((s) => s.id === id);
+        if (found?.name?.trim()) return found.name;
+      } else if (kind === 'subtopic') {
+        const found = lookup.subtopics?.find((st) => st.id === id);
+        if (found?.name?.trim()) return found.name;
+      }
+    } else {
+      const found =
+        lookup.disciplines?.find((d) => d.id === nodeKey) ??
+        lookup.subjects?.find((s) => s.id === nodeKey) ??
+        lookup.subtopics?.find((st) => st.id === nodeKey);
+      if (found?.name?.trim()) return found.name;
+    }
+
+    return nodeKey;
+  }
+
+  /**
    * Transforms domain WeakPointRecords into WCAG-accessible semantic table rows.
    */
   public static toAccessibleTableRows(
-    records: ReadonlyArray<WeakPointRecord>
+    records: ReadonlyArray<WeakPointRecord>,
+    lookup?: KnowledgeNodeNameLookup | KnowledgeNodeNameResolver
   ): AccessibleAnalyticsTableRow[] {
     return records.map((rec) => {
       const fb = rec.factorsBreakdown;
@@ -93,12 +152,14 @@ export class AccessibleAnalyticsPresenter {
         typeof (rec as any).nodeRef?.toKey === 'function'
           ? (rec as any).nodeRef.toKey()
           : (rec as any).nodeRefId || rec.id;
+      const nodeLabel = AccessibleAnalyticsPresenter.resolveFriendlyNodeName(nodeKey, lookup);
 
-      const ariaRowLabel = `Tópico ${nodeKey}: severidade ${severityLabel} (${severityScoreFormatted}), status ${recoveryLabel}, fator principal: ${dominant.label} (${Math.round(dominant.value * 100)}%), com base em ${rec.sampleSize} questões avaliadas.`;
+      const ariaRowLabel = `Tópico ${nodeLabel}: severidade ${severityLabel} (${severityScoreFormatted}), status ${recoveryLabel}, fator principal: ${dominant.label} (${Math.round(dominant.value * 100)}%), com base em ${rec.sampleSize} questões avaliadas.`;
 
       return {
         id: rec.id,
         nodeKey,
+        nodeLabel,
         severityScoreFormatted,
         severityScoreRaw: rec.severityScore,
         severityLabel,
@@ -116,7 +177,10 @@ export class AccessibleAnalyticsPresenter {
   /**
    * Transforms a single WeakPointRecord into a 5-factor diagnostic model for radar/bar charts.
    */
-  public static toChartDiagnosticModel(record: WeakPointRecord): ChartDiagnosticModel {
+  public static toChartDiagnosticModel(
+    record: WeakPointRecord,
+    lookup?: KnowledgeNodeNameLookup | KnowledgeNodeNameResolver
+  ): ChartDiagnosticModel {
     const fb = record.factorsBreakdown;
     const factorKeys: Array<keyof FactorBreakdown> = [
       'accuracyFactor',
@@ -138,9 +202,11 @@ export class AccessibleAnalyticsPresenter {
       typeof (record as any).nodeRef?.toKey === 'function'
         ? (record as any).nodeRef.toKey()
         : (record as any).nodeRefId || record.id;
+    const nodeLabel = AccessibleAnalyticsPresenter.resolveFriendlyNodeName(nodeKey, lookup);
 
     return {
       nodeKey,
+      nodeLabel,
       severityScore: record.severityScore,
       severityLevel: record.severityLevel,
       factors,
