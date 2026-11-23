@@ -8,6 +8,8 @@ import { SingleChoiceContent } from '../../../domain/question/QuestionContent';
 import { ThematicClassification } from '../../../domain/question/ThematicClassification';
 import { InMemoryQuestionRepository } from '../../../infrastructure/repositories/InMemoryQuestionRepository';
 import { InMemorySimulationRepository } from '../../../infrastructure/repositories/simulation/InMemorySimulationRepository';
+import { InMemoryKnowledgeRepository } from '../../../infrastructure/repositories/InMemoryKnowledgeRepository';
+import { Discipline } from '../../../domain/knowledge/Discipline';
 import { createTestingCompositionRoot } from '../../../infrastructure/composition/CompositionRoot';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
@@ -45,9 +47,18 @@ describe('ApproveStagedSimulationUseCase — Atomic Simulation + New Questions (
 
     const questionRepo = new InMemoryQuestionRepository();
     const simulationRepo = new InMemorySimulationRepository();
-    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo]);
+    const disciplineRepo = new InMemoryKnowledgeRepository();
+    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo, disciplineRepo]);
     const executeSpy = vi.spyOn(uow, 'execute');
     const clock = new HybridLogicalClock('device-atomic');
+
+    await disciplineRepo.save(
+      Discipline.create({
+        id: 'disc-1',
+        name: 'Direito Constitucional',
+        syncMetadata: SyncMetadata.createInitial(clock.now().toString(), 'hash-disc-1'),
+      }),
+    );
 
     const existing = createExistingQuestion('q-existing', 'disc-1');
     await questionRepo.save(existing);
@@ -56,7 +67,7 @@ describe('ApproveStagedSimulationUseCase — Atomic Simulation + New Questions (
       uow,
       questionRepo,
       simulationRepo,
-      async () => ['disc-1'],
+      disciplineRepo,
       clock,
     );
 
@@ -112,14 +123,23 @@ describe('ApproveStagedSimulationUseCase — Atomic Simulation + New Questions (
 
     const questionRepo = new InMemoryQuestionRepository();
     const simulationRepo = new InMemorySimulationRepository();
-    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo]);
+    const disciplineRepo = new InMemoryKnowledgeRepository();
+    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo, disciplineRepo]);
     const clock = new HybridLogicalClock('device-rollback');
+
+    await disciplineRepo.save(
+      Discipline.create({
+        id: 'disc-1',
+        name: 'Direito Constitucional',
+        syncMetadata: SyncMetadata.createInitial(clock.now().toString(), 'hash-disc-1'),
+      }),
+    );
 
     const useCase = new ApproveStagedSimulationUseCase(
       uow,
       questionRepo,
       simulationRepo,
-      async () => ['disc-1'],
+      disciplineRepo,
       clock,
     );
 
@@ -180,29 +200,126 @@ describe('ApproveStagedSimulationUseCase — Atomic Simulation + New Questions (
     expect(publishSpy).not.toHaveBeenCalled();
   });
 
-  it('fails with Q-11 when newQuestions omits disciplineId and no active discipline exists', async () => {
+  it('auto-creates proposedDiscipline atomically when no disciplines exist and dispatches events post-commit (Issue #38)', async () => {
     const bus = new InProcessEventBus();
+    const publishedNames: string[] = [];
+    bus.subscribe('DisciplineCreated', (evt) => {
+      publishedNames.push(evt.eventName);
+    });
     const questionRepo = new InMemoryQuestionRepository();
     const simulationRepo = new InMemorySimulationRepository();
-    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo]);
-    const clock = new HybridLogicalClock('device-nodisc');
+    const disciplineRepo = new InMemoryKnowledgeRepository();
+    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo, disciplineRepo]);
+    const clock = new HybridLogicalClock('device-autocreate');
 
     const useCase = new ApproveStagedSimulationUseCase(
       uow,
       questionRepo,
       simulationRepo,
-      async () => [],
+      disciplineRepo,
       clock,
     );
 
-    try {
-      await useCase.execute({
-        title: 'Simulado sem disciplina',
+    const result = await useCase.execute({
+      title: 'Simulado Direito Administrativo',
+      proposedDiscipline: { name: 'Direito Administrativo' },
+      newQuestions: [
+        {
+          statement: 'Questão sem disciplineId',
+          kind: 'single_choice',
+          difficulty: 'medium',
+          options: [
+            { id: 'a', text: 'A' },
+            { id: 'b', text: 'B' },
+          ],
+          correctOptionId: 'a',
+        },
+      ],
+    });
+
+    expect(result.createdDisciplineId).toBeTruthy();
+    expect(result.createdDisciplineName).toBe('Direito Administrativo');
+    expect(result.createdQuestionIds).toHaveLength(1);
+    const savedDisciplines = await disciplineRepo.listAll(false);
+    expect(savedDisciplines).toHaveLength(1);
+    expect(savedDisciplines[0].name).toBe('Direito Administrativo');
+    expect(publishedNames).toContain('DisciplineCreated');
+  });
+
+  it('reuses existing active discipline with same case-insensitive name (K-02) without duplicating (Issue #38)', async () => {
+    const bus = new InProcessEventBus();
+    const questionRepo = new InMemoryQuestionRepository();
+    const simulationRepo = new InMemorySimulationRepository();
+    const disciplineRepo = new InMemoryKnowledgeRepository();
+    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo, disciplineRepo]);
+    const clock = new HybridLogicalClock('device-reuse');
+
+    await disciplineRepo.save(
+      Discipline.create({
+        id: 'disc-existing',
+        name: 'Direito Administrativo',
+        syncMetadata: SyncMetadata.createInitial(clock.now().toString(), 'hash-disc-existing'),
+      }),
+    );
+
+    const useCase = new ApproveStagedSimulationUseCase(
+      uow,
+      questionRepo,
+      simulationRepo,
+      disciplineRepo,
+      clock,
+    );
+
+    const result = await useCase.execute({
+      title: 'Simulado Reuso',
+      proposedDiscipline: { name: '  direito administrativo  ' },
+      newQuestions: [
+        {
+          statement: 'Questão reutilizando disciplina',
+          kind: 'single_choice',
+          difficulty: 'easy',
+          options: [
+            { id: 'a', text: 'A' },
+            { id: 'b', text: 'B' },
+          ],
+          correctOptionId: 'a',
+        },
+      ],
+    });
+
+    expect(result.createdDisciplineId).toBeUndefined();
+    const savedDisciplines = await disciplineRepo.listAll(false);
+    expect(savedDisciplines).toHaveLength(1);
+    const savedQ = await questionRepo.findById(result.createdQuestionIds[0]);
+    expect(savedQ?.classifications[0].disciplineId).toBe('disc-existing');
+  });
+
+  it('falls back to creating Geral and rolls back discipline + events on mid-tx failure (Issue #38)', async () => {
+    const bus = new InProcessEventBus();
+    const publishSpy = vi.spyOn(bus, 'publish');
+    const questionRepo = new InMemoryQuestionRepository();
+    const simulationRepo = new InMemorySimulationRepository();
+    const disciplineRepo = new InMemoryKnowledgeRepository();
+    const uow = new InMemoryUnitOfWork(bus, [questionRepo, simulationRepo, disciplineRepo]);
+    const clock = new HybridLogicalClock('device-fallback-rollback');
+
+    const useCase = new ApproveStagedSimulationUseCase(
+      uow,
+      questionRepo,
+      simulationRepo,
+      disciplineRepo,
+      clock,
+    );
+
+    // Failure mid-tx (empty simulation title) must roll back auto-created discipline
+    await expect(
+      useCase.execute({
+        title: '   ',
         newQuestions: [
           {
-            statement: 'Questão sem disciplina',
+            statement: 'Questão válida mas simulado inválido',
             kind: 'single_choice',
-            difficulty: 'medium',
+            difficulty: 'easy',
             options: [
               { id: 'a', text: 'A' },
               { id: 'b', text: 'B' },
@@ -210,15 +327,32 @@ describe('ApproveStagedSimulationUseCase — Atomic Simulation + New Questions (
             correctOptionId: 'a',
           },
         ],
-      });
-      expect.fail('Expected Q-11 violation');
-    } catch (err) {
-      expect(err).toBeInstanceOf(InvariantViolationException);
-      expect((err as InvariantViolationException).code).toBe('INVARIANT_Q-11_VIOLATION');
-    }
+      }),
+    ).rejects.toThrowError(InvariantViolationException);
 
+    expect(await disciplineRepo.listAll(false)).toHaveLength(0);
     expect(await questionRepo.countByFilter()).toBe(0);
     expect(await simulationRepo.listAll()).toHaveLength(0);
+    expect(publishSpy).not.toHaveBeenCalled();
+
+    // Valid execution without proposedDiscipline creates "Geral"
+    const ok = await useCase.execute({
+      title: 'Simulado Fallback Geral',
+      newQuestions: [
+        {
+          statement: 'Questão sem disciplina',
+          kind: 'single_choice',
+          difficulty: 'easy',
+          options: [
+            { id: 'a', text: 'A' },
+            { id: 'b', text: 'B' },
+          ],
+          correctOptionId: 'a',
+        },
+      ],
+    });
+    expect(ok.createdDisciplineName).toBe('Geral');
+    expect(await disciplineRepo.listAll(false)).toHaveLength(1);
   });
 
   it('does not persist questions or simulation when staged operation is rejected (AI-05)', async () => {

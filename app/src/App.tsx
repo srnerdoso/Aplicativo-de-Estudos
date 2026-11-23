@@ -1143,18 +1143,32 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   messages={chatMessages}
                   stagedOperations={stagedOperations}
                   activitySteps={aiActivitySteps}
+                  availableSkills={skills.map((s) => ({
+                    id: s.id,
+                    slug: s.slug,
+                    name: s.name,
+                    enabled: s.enabled,
+                  }))}
+                  availableMaterials={studyMaterials.map((m) => ({
+                    id: m.id,
+                    title: m.title,
+                    indexingStatus: m.indexingStatus,
+                  }))}
                   input={chatInput}
                   isProcessing={isAiProcessing}
                   error={aiError}
                   hasConfiguredAiKey={hasConfiguredAiKey}
                   onInputChange={setChatInput}
-                  onSendMessage={async (message) => {
-                    await supportingStore.getState().sendAiMessage(message);
+                  onSendMessage={async (message, options) => {
                     setChatInput('');
+                    await supportingStore.getState().sendAiMessage(message, options);
                   }}
                   onNewConversation={() => supportingStore.getState().startNewConversation()}
                   onOpenMaterials={() => setActiveSection('materials_rag')}
                   onOpenSettings={() => setActiveSection('sync_settings')}
+                  onUpdateStagedOperationPayload={(opId, nextPayloadJson) =>
+                    supportingStore.getState().updateStagedOperationPayload(opId, nextPayloadJson)
+                  }
                   onApproveStagedOperation={async (opId) => {
                     await supportingStore.getState().resolveStagedOperation(opId, 'approved');
                     await Promise.all([

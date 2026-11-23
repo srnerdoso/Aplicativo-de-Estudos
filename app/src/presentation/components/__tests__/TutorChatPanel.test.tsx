@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatMessage, StagedOperation } from '../../../domain/ai/AiDomainModels';
-import { TutorChatPanel } from '../TutorChatPanel';
+import {
+  TutorChatPanel,
+  detectActiveMentionTrigger,
+  shouldShowAnswerOrderQuickPills,
+} from '../TutorChatPanel';
 
 describe('TutorChatPanel', () => {
   it('renders user bubble on the right and assistant bubble with S avatar and embedded staged cards on the left', () => {
@@ -243,5 +247,67 @@ describe('TutorChatPanel', () => {
     expect(posLegacy1).toBeLessThan(posM3);
     expect(posM4).toBeGreaterThan(posM3);
     expect(posLinked2).toBeGreaterThan(posM4);
+  });
+
+  it('renders keyboard-accessible /skill and @material popovers with empty states (Issue #42) and quick order pills (Issue #44)', () => {
+    expect(detectActiveMentionTrigger('/ger')).toEqual({
+      kind: 'skill',
+      query: 'ger',
+      startIndex: 0,
+    });
+    expect(detectActiveMentionTrigger('estude @const')).toEqual({
+      kind: 'material',
+      query: 'const',
+      startIndex: 7,
+    });
+    expect(shouldShowAnswerOrderQuickPills([], '/gerador-questoes crie 2 questões')).toBe(true);
+
+    const skillPopoverHtml = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        availableSkills={[
+          { id: 's1', slug: 'gerador-questoes', name: 'Gerador de Questões', enabled: true },
+          { id: 's2', slug: 'desabilitada', name: 'Desabilitada', enabled: false },
+        ]}
+        availableMaterials={[
+          { id: 'm1', title: 'Constitucional.pdf', indexingStatus: 'indexed' },
+        ]}
+        input="/ger"
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+
+    expect(skillPopoverHtml).toContain('role="listbox"');
+    expect(skillPopoverHtml).toContain('/gerador-questoes');
+    expect(skillPopoverHtml).not.toContain('/desabilitada');
+    expect(skillPopoverHtml).toContain('aria-label="Anexar material RAG (@)"');
+
+    const emptyMaterialPopoverHtml = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: 'Você prefere gabarito e ordem das alternativas aleatórios ou fixos?',
+            timestamp: '2026-11-23T10:00:00Z',
+          },
+        ]}
+        stagedOperations={[]}
+        availableMaterials={[]}
+        input="@inexistente"
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+
+    expect(emptyMaterialPopoverHtml).toContain('Nenhum material indexado encontrado.');
+    expect(emptyMaterialPopoverHtml).toContain('🎲 Gabarito e Ordem Aleatórios');
+    expect(emptyMaterialPopoverHtml).toContain('📌 Gabarito e Ordem Fixos');
   });
 });

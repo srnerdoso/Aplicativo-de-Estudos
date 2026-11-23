@@ -1,3 +1,5 @@
+import { Discipline } from '../../domain/knowledge/Discipline';
+import { IDisciplineRepository } from '../../domain/knowledge/IDisciplineRepository';
 import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
 import { Question } from '../../domain/question/Question';
 import { ThematicClassification } from '../../domain/question/ThematicClassification';
@@ -13,8 +15,14 @@ import {
   QuestionCreationInput,
 } from '../question/QuestionApplicationService';
 
+export interface ProposedDisciplineInput {
+  name: string;
+  subjectName?: string;
+}
+
 export interface StagedNewQuestionInput extends Omit<QuestionCreationInput, 'isDraft'> {
   disciplineId?: string;
+  proposedDiscipline?: ProposedDisciplineInput;
   subjectId?: string | null;
   subtopicId?: string | null;
 }
@@ -26,8 +34,16 @@ export interface StagedSimulationWithNewQuestionsPayload {
   mode?: 'manual' | 'criteria' | 'recovery';
   questionIds?: string[];
   newQuestions?: StagedNewQuestionInput[];
+  proposedDiscipline?: ProposedDisciplineInput;
   criteria?: { nodeRefIds: string[]; difficulties?: string[]; count?: number };
   timeLimitSeconds?: number | null;
+}
+
+export interface ApproveStagedSimulationResult {
+  simulationId: string;
+  createdQuestionIds: string[];
+  createdDisciplineId?: string;
+  createdDisciplineName?: string;
 }
 
 export class ApproveStagedSimulationUseCase {
@@ -35,28 +51,15 @@ export class ApproveStagedSimulationUseCase {
     private readonly uow: IUnitOfWork,
     private readonly questionRepo: IQuestionRepository,
     private readonly simulationRepo: ISimulationRepository,
-    private readonly listActiveDisciplineIds: () => Promise<ReadonlyArray<string>>,
+    private readonly disciplineRepo: IDisciplineRepository,
     private readonly clock: HybridLogicalClock,
   ) {}
 
-  public async execute(payload: StagedSimulationWithNewQuestionsPayload): Promise<{
-    simulationId: string;
-    createdQuestionIds: string[];
-  }> {
+  public async execute(
+    payload: StagedSimulationWithNewQuestionsPayload,
+  ): Promise<ApproveStagedSimulationResult> {
     const newQuestions = Array.isArray(payload.newQuestions) ? payload.newQuestions : [];
     const existingQuestionIds = Array.isArray(payload.questionIds) ? [...payload.questionIds] : [];
-
-    // Resolve default disciplineId outside UnitOfWork (read-only) if any newQuestion lacks one
-    const needsFallbackDiscipline = newQuestions.some(
-      (q) =>
-        (!q.disciplineId || !q.disciplineId.trim()) &&
-        (!Array.isArray(q.classifications) || q.classifications.length === 0),
-    );
-    let fallbackDisciplineId: string | null = null;
-    if (needsFallbackDiscipline) {
-      const activeDisciplines = await this.listActiveDisciplineIds();
-      fallbackDisciplineId = activeDisciplines[0] ?? null;
-    }
 
     return this.uow.execute(async (txId) => {
       // 1. Validate existing questionIds inside the same transaction (A-03)
@@ -76,7 +79,72 @@ export class ApproveStagedSimulationUseCase {
         }
       }
 
-      // 2. Create and persist all newQuestions as published (ACTIVE, ai_staged) inside the same transaction
+      // 2. Read active disciplines inside the same transaction for resolution/auto-creation (Issue #38)
+      const activeDisciplines = await this.disciplineRepo.listAll(false);
+      const createdDisciplines: Discipline[] = [];
+      let createdDisciplineId: string | undefined;
+      let createdDisciplineName: string | undefined;
+
+      const resolveOrCreateDisciplineId = async (
+        proposed?: ProposedDisciplineInput,
+      ): Promise<string> => {
+        const requestedName = proposed?.name?.trim() || payload.proposedDiscipline?.name?.trim();
+        if (requestedName) {
+          const normalized = requestedName.toLowerCase();
+          const existing = activeDisciplines.find(
+            (d) => d.name.trim().toLowerCase() === normalized,
+          );
+          if (existing) {
+            return existing.id;
+          }
+          const newDiscId = `disc-ai-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+          const discSync = SyncMetadata.createInitial(
+            this.clock.now().toString(),
+            `disc-hash-${newDiscId}`,
+          );
+          const discipline = Discipline.create({
+            id: newDiscId,
+            name: requestedName,
+            orderIndex: activeDisciplines.length,
+            syncMetadata: discSync,
+          });
+          await this.disciplineRepo.save(discipline, txId);
+          activeDisciplines.push(discipline);
+          createdDisciplines.push(discipline);
+          if (!createdDisciplineId) {
+            createdDisciplineId = discipline.id;
+            createdDisciplineName = discipline.name;
+          }
+          return discipline.id;
+        }
+
+        if (activeDisciplines.length > 0) {
+          return activeDisciplines[0].id;
+        }
+
+        // Fallback: create "Geral" when no active discipline exists
+        const fallbackId = `disc-ai-geral-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        const discSync = SyncMetadata.createInitial(
+          this.clock.now().toString(),
+          `disc-hash-${fallbackId}`,
+        );
+        const fallbackDiscipline = Discipline.create({
+          id: fallbackId,
+          name: 'Geral',
+          orderIndex: 0,
+          syncMetadata: discSync,
+        });
+        await this.disciplineRepo.save(fallbackDiscipline, txId);
+        activeDisciplines.push(fallbackDiscipline);
+        createdDisciplines.push(fallbackDiscipline);
+        if (!createdDisciplineId) {
+          createdDisciplineId = fallbackDiscipline.id;
+          createdDisciplineName = fallbackDiscipline.name;
+        }
+        return fallbackDiscipline.id;
+      };
+
+      // 3. Create and persist all newQuestions as published (ACTIVE, ai_staged) inside the same transaction
       const createdQuestionIds: string[] = [];
       const createdQuestions: Question[] = [];
 
@@ -92,13 +160,8 @@ export class ApproveStagedSimulationUseCase {
             item.classifications,
           );
         } else {
-          const discId = item.disciplineId?.trim() || fallbackDisciplineId;
-          if (!discId) {
-            throw new InvariantViolationException(
-              'Q-11',
-              'Cannot publish staged question without a valid disciplineId and no active discipline exists.',
-            );
-          }
+          const explicitDiscId = item.disciplineId?.trim();
+          const discId = explicitDiscId || (await resolveOrCreateDisciplineId(item.proposedDiscipline));
           classifications = [
             new ThematicClassification({
               disciplineId: discId,
@@ -113,6 +176,7 @@ export class ApproveStagedSimulationUseCase {
           {
             kind: item.kind,
             options: item.options,
+            shuffleLocked: item.shuffleLocked,
             correctOptionId: item.correctOptionId,
             correctOptionIds: item.correctOptionIds,
             items: item.items,
@@ -150,7 +214,7 @@ export class ApproveStagedSimulationUseCase {
         createdQuestionIds.push(question.id);
       }
 
-      // 3. Create and persist Simulation referencing existing + newly created questions
+      // 4. Create and persist Simulation referencing existing + newly created questions
       const allQuestionIds = [...existingQuestionIds, ...createdQuestionIds];
       const simId =
         payload.id?.trim() ||
@@ -171,7 +235,10 @@ export class ApproveStagedSimulationUseCase {
 
       await this.simulationRepo.save(simulation, txId);
 
-      // 4. Collect domain events from all aggregates (dispatched only after commit)
+      // 5. Collect domain events from all aggregates (dispatched only after commit)
+      for (const disc of createdDisciplines) {
+        this.uow.collectEventsFrom(disc);
+      }
       for (const q of createdQuestions) {
         this.uow.collectEventsFrom(q);
       }
@@ -180,6 +247,9 @@ export class ApproveStagedSimulationUseCase {
       return {
         simulationId: simulation.id,
         createdQuestionIds,
+        ...(createdDisciplineId
+          ? { createdDisciplineId, createdDisciplineName }
+          : {}),
       };
     });
   }

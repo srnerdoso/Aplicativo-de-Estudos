@@ -474,7 +474,7 @@ export function createStudyAppCompositionRoot(
     uow,
     questionRepo,
     simulationRepo,
-    () => knowledgeApp.listDisciplines({ includeTrashed: false }).then((list) => list.map((d) => d.id)),
+    knowledgeRepo,
     clock,
   );
   const rawAiApp = new AiApplicationService(
@@ -617,7 +617,7 @@ export function createProductionCompositionRoot(
     uow,
     questionRepo,
     simRepo,
-    () => knowledgeApp.listDisciplines({ includeTrashed: false }).then((list) => list.map((d) => d.id)),
+    discRepo,
     root.clock,
   );
   const aiApp = new AiApplicationService(
