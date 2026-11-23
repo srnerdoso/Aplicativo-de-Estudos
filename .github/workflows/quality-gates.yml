@@ -105,8 +105,9 @@ jobs:
       - name: Run Rust Core Unit Tests (SQLite Pragmas, TransactionToken, Redactor)
         run: cargo test
 
+      - name: Install cargo-audit (prebuilt binary)
+        uses: taiki-e/install-action@cargo-audit
+
       - name: Rust Security Advisory Audit (RustSec)
-        uses: actions-rs/audit-check@v1
+        run: cargo audit
         continue-on-error: true
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
