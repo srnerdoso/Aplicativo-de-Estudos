@@ -187,26 +187,50 @@ impl ModelCatalogFetcher for GeminiModelCatalogClient {
 
                 let status = resp.status();
                 if status == reqwest::StatusCode::BAD_REQUEST {
+                    let body = resp.text().await.unwrap_or_default();
+                    let sanitized = sanitize_secret(&body, trimmed_key);
+                    let excerpt: String = sanitized.chars().take(300).collect();
+                    eprintln!("[ai][gemini-catalog] HTTP 400 (sanitized): {}", excerpt);
                     return Err(CatalogFetchError::InvalidApiKey(
-                        "Chave de API Gemini inválida (HTTP 400).".into(),
+                        "Chave de API Gemini inválida. Verifique em Sync & Ajustes.".into(),
                     ));
                 } else if status == reqwest::StatusCode::UNAUTHORIZED
                     || status == reqwest::StatusCode::FORBIDDEN
                 {
+                    let body = resp.text().await.unwrap_or_default();
+                    let sanitized = sanitize_secret(&body, trimmed_key);
+                    let excerpt: String = sanitized.chars().take(300).collect();
+                    eprintln!(
+                        "[ai][gemini-catalog] HTTP {} (sanitized): {}",
+                        status.as_u16(),
+                        excerpt
+                    );
                     return Err(CatalogFetchError::Forbidden(
-                        "Chave de API sem permissão para listar modelos (HTTP 401/403).".into(),
+                        "Chave de API sem permissão para listar modelos. Verifique em Sync & Ajustes.".into(),
                     ));
                 } else if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                    let body = resp.text().await.unwrap_or_default();
+                    let sanitized = sanitize_secret(&body, trimmed_key);
+                    let excerpt: String = sanitized.chars().take(300).collect();
+                    eprintln!("[ai][gemini-catalog] HTTP 429 (sanitized): {}", excerpt);
                     return Err(CatalogFetchError::RateLimited(
-                        "Limite de requisições da API Gemini atingido (HTTP 429).".into(),
+                        "Limite de requisições da API Gemini atingido. Aguarde alguns instantes e tente novamente.".into(),
                     ));
                 } else if !status.is_success() {
                     let body = resp.text().await.unwrap_or_default();
                     let sanitized = sanitize_secret(&body, trimmed_key);
-                    return Err(CatalogFetchError::Network(format!(
-                        "Erro na API Gemini (HTTP {}): {}",
-                        status, sanitized
-                    )));
+                    let excerpt: String = sanitized.chars().take(300).collect();
+                    eprintln!(
+                        "[ai][gemini-catalog] HTTP {} (sanitized): {}",
+                        status.as_u16(),
+                        excerpt
+                    );
+                    let friendly = match status.as_u16() {
+                        408 | 504 => "O serviço Gemini demorou mais do que o esperado para responder.",
+                        500 | 502 | 503 => "O serviço Gemini está temporariamente indisponível. Tente novamente em instantes.",
+                        _ => "Não foi possível consultar o catálogo de modelos Gemini agora. Tente novamente.",
+                    };
+                    return Err(CatalogFetchError::Network(friendly.to_string()));
                 }
 
                 let body = resp.text().await.map_err(|e| {

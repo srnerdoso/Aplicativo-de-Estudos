@@ -105,6 +105,7 @@ pub fn run() {
             ai::ai_get_model_catalog,
             ai::ai_clear_model_catalog,
             ai::ai_generate_content,
+            ai::ai_list_ollama_models,
             rag::rag_extract_document_text,
             db::rag_replace_chunks_batch,
             sync::sync_validate_local_folder,

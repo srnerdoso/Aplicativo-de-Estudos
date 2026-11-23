@@ -3,6 +3,7 @@ import {
   ThemeMode,
   LayoutDensity,
   ReadingFontFamily,
+  LocalAiProvider,
 } from '../../domain/settings/LocalDeviceSettings';
 
 export const LOCAL_DEVICE_SETTINGS_STORAGE_KEY = 'studyapp:local-device-settings:v1';
@@ -25,6 +26,10 @@ interface PersistedDeviceSettingsPayload {
   readingFontFamily: ReadingFontFamily;
   backupIntervalMinutes?: number;
   pinLockEnabled?: boolean;
+  aiProvider?: LocalAiProvider;
+  ollamaBaseUrl?: string;
+  ollamaModel?: string;
+  ollamaFallbackOnQuota?: boolean;
 }
 
 function resolveDefaultStorage(): StorageLike | null {
@@ -65,6 +70,10 @@ export class BrowserLocalDeviceSettingsStorage implements LocalDeviceSettingsSto
         readingFontFamily: parsed.readingFontFamily ?? defaults.readingFontFamily,
         backupIntervalMinutes: parsed.backupIntervalMinutes ?? defaults.backupIntervalMinutes,
         pinLockEnabled: parsed.pinLockEnabled ?? defaults.pinLockEnabled,
+        aiProvider: parsed.aiProvider ?? defaults.aiProvider,
+        ollamaBaseUrl: parsed.ollamaBaseUrl ?? defaults.ollamaBaseUrl,
+        ollamaModel: parsed.ollamaModel ?? defaults.ollamaModel,
+        ollamaFallbackOnQuota: parsed.ollamaFallbackOnQuota ?? defaults.ollamaFallbackOnQuota,
       });
     } catch {
       return defaults;
@@ -84,6 +93,10 @@ export class BrowserLocalDeviceSettingsStorage implements LocalDeviceSettingsSto
         readingFontFamily: settings.readingFontFamily,
         backupIntervalMinutes: settings.backupIntervalMinutes,
         pinLockEnabled: settings.pinLockEnabled,
+        aiProvider: settings.aiProvider,
+        ollamaBaseUrl: settings.ollamaBaseUrl,
+        ollamaModel: settings.ollamaModel,
+        ollamaFallbackOnQuota: settings.ollamaFallbackOnQuota,
       };
       this.storage.setItem(LOCAL_DEVICE_SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {

@@ -44,10 +44,16 @@ export interface AiProviderResponse {
   readonly toolCalls: ReadonlyArray<AiToolCall>;
 }
 
+export type AiProviderKind = 'gemini' | 'ollama';
+
 export interface AiProviderGenerateOptions {
   systemInstruction?: string;
   tools?: ReadonlyArray<string>;
   modelId?: string;
+  provider?: AiProviderKind;
+  ollamaBaseUrl?: string;
+  fallbackToOllamaOnQuota?: boolean;
+  ollamaFallbackModel?: string;
   history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
   ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
   toolDeclarations?: ReadonlyArray<AiToolDeclaration>;

@@ -120,6 +120,10 @@ export interface SendMessageInput {
   conversationId: string;
   userMessage: string;
   modelId?: string;
+  provider?: 'gemini' | 'ollama';
+  ollamaBaseUrl?: string;
+  fallbackToOllamaOnQuota?: boolean;
+  ollamaFallbackModel?: string;
   skillIds?: ReadonlyArray<string>;
   ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
   attemptContext?: {
@@ -563,6 +567,14 @@ export class AiApplicationService {
           providerResponse = await this.aiProvider.generateWithTools(input.userMessage, {
             systemInstruction,
             ...(input.modelId ? { modelId: input.modelId } : {}),
+            ...(input.provider ? { provider: input.provider } : {}),
+            ...(input.ollamaBaseUrl ? { ollamaBaseUrl: input.ollamaBaseUrl } : {}),
+            ...(input.fallbackToOllamaOnQuota
+              ? { fallbackToOllamaOnQuota: input.fallbackToOllamaOnQuota }
+              : {}),
+            ...(input.ollamaFallbackModel
+              ? { ollamaFallbackModel: input.ollamaFallbackModel }
+              : {}),
             ...(history.length > 0 ? { history } : {}),
             ...(input.ragContext ? { ragContext: input.ragContext } : {}),
             toolDeclarations,

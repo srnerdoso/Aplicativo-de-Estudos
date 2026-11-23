@@ -12,6 +12,124 @@ pub const GEMINI_API_KEY_REF: &str = "keychain://studyapp/gemini-api-key";
 pub const GEMINI_API_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 pub const GENERATE_TIMEOUT_SECS: u64 = 45;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AiErrorCode {
+    InvalidKey,
+    RateLimited,
+    Network,
+    Timeout,
+    ServerUnavailable,
+    BadRequest,
+    SafetyBlocked,
+    EmptyResponse,
+    MalformedResponse,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCommandError {
+    pub code: AiErrorCode,
+    pub message: String,
+}
+
+impl AiCommandError {
+    pub fn new(code: AiErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn sanitized(mut self, api_key: &str) -> Self {
+        self.message = sanitize_secret(&self.message, api_key);
+        self
+    }
+}
+
+impl std::fmt::Display for AiCommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for AiCommandError {}
+
+/// Maps a non-2xx HTTP status from Gemini into a typed `AiCommandError` with a
+/// friendly PT-BR message. Raw Google API JSON bodies are NEVER exposed to the
+/// frontend — they are logged only after secret redaction.
+pub fn map_gemini_http_error(
+    status: reqwest::StatusCode,
+    raw_body: &str,
+    api_key: &str,
+) -> AiCommandError {
+    let sanitized_body = sanitize_secret(raw_body, api_key);
+    let excerpt: String = sanitized_body.chars().take(400).collect();
+    if !excerpt.trim().is_empty() {
+        eprintln!(
+            "[ai][gemini] HTTP {} error body (sanitized): {}",
+            status.as_u16(),
+            excerpt
+        );
+    }
+
+    match status.as_u16() {
+        401 | 403 => AiCommandError::new(
+            AiErrorCode::InvalidKey,
+            "Chave de API Gemini inválida ou sem permissão. Verifique em Sync & Ajustes.",
+        ),
+        400 => {
+            let lower = sanitized_body.to_ascii_lowercase();
+            if lower.contains("api_key_invalid")
+                || lower.contains("api key not valid")
+                || lower.contains("invalid api key")
+            {
+                AiCommandError::new(
+                    AiErrorCode::InvalidKey,
+                    "Chave de API Gemini inválida. Verifique sua chave em Sync & Ajustes.",
+                )
+            } else {
+                AiCommandError::new(
+                    AiErrorCode::BadRequest,
+                    "Não foi possível processar a solicitação enviada ao modelo de IA. Tente reformular a mensagem.",
+                )
+            }
+        }
+        429 => AiCommandError::new(
+            AiErrorCode::RateLimited,
+            "Limite de requisições da API Gemini atingido. Aguarde alguns instantes e tente novamente.",
+        ),
+        408 | 504 => AiCommandError::new(
+            AiErrorCode::Timeout,
+            "O Tutor demorou mais do que o esperado para responder. Tente novamente.",
+        ),
+        500 | 502 | 503 => AiCommandError::new(
+            AiErrorCode::ServerUnavailable,
+            "O serviço de IA está temporariamente indisponível. Tente novamente em instantes.",
+        ),
+        _ => AiCommandError::new(
+            AiErrorCode::Unknown,
+            "Não foi possível obter resposta do Tutor agora. Tente novamente.",
+        ),
+    }
+}
+
+pub fn map_reqwest_transport_error(err: &reqwest::Error, api_key: &str) -> AiCommandError {
+    let sanitized = sanitize_secret(&err.to_string(), api_key);
+    eprintln!("[ai][gemini] transport error (sanitized): {}", sanitized);
+    if err.is_timeout() {
+        AiCommandError::new(
+            AiErrorCode::Timeout,
+            "O Tutor demorou mais do que o esperado para responder. Tente novamente.",
+        )
+    } else {
+        AiCommandError::new(
+            AiErrorCode::Network,
+            "Não foi possível conectar ao serviço de IA. Verifique sua conexão com a internet e tente novamente.",
+        )
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatTurnInput {
@@ -80,6 +198,10 @@ pub struct GenerateContentRequest {
     pub tool_declarations: Vec<ToolDeclarationInput>,
     #[serde(default)]
     pub tool_turns: Vec<ToolTurnInput>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub ollama_base_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -91,7 +213,8 @@ pub struct GenerateContentResponse {
     pub tool_calls: Vec<ToolCallPayload>,
 }
 
-pub type GenerateFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
+pub type GenerateFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<String, AiCommandError>> + Send + 'a>>;
 
 pub trait GenerateTransport: Send + Sync {
     fn send_generate<'a>(
@@ -110,13 +233,13 @@ fn model_id_regex() -> &'static Regex {
 /// Validates `model_id` strictly against `^[a-zA-Z0-9._-]+$` (and rejects `..`)
 /// and builds the Gemini `generateContent` endpoint URL.
 /// NEVER includes the API key in the URL.
-pub fn build_generate_url(model_id: &str) -> Result<String, String> {
+pub fn build_generate_url(model_id: &str) -> Result<String, AiCommandError> {
     let trimmed = model_id.trim();
     if trimmed.is_empty() || trimmed.contains("..") || !model_id_regex().is_match(trimmed) {
-        return Err(
-            "Identificador de modelo Gemini inválido. Use apenas letras, números, '.', '_' ou '-'."
-                .to_string(),
-        );
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "Identificador de modelo Gemini inválido. Use apenas letras, números, '.', '_' ou '-'.",
+        ));
     }
 
     Ok(format!("{}/{}:generateContent", GEMINI_API_BASE_URL, trimmed))
@@ -298,33 +421,42 @@ struct RawPart {
 /// Returns clear Portuguese errors for safety blocks or completely empty responses.
 pub fn parse_generate_response_parts(
     json_str: &str,
-) -> Result<(String, Vec<ToolCallPayload>), String> {
-    let parsed: RawGenerateResponse = serde_json::from_str(json_str)
-        .map_err(|e| format!("Resposta JSON inválida retornada pela API Gemini: {}", e))?;
+) -> Result<(String, Vec<ToolCallPayload>), AiCommandError> {
+    let parsed: RawGenerateResponse = serde_json::from_str(json_str).map_err(|e| {
+        eprintln!("[ai][gemini] malformed JSON response: {}", e);
+        AiCommandError::new(
+            AiErrorCode::MalformedResponse,
+            "Recebemos uma resposta inesperada do serviço de IA. Tente novamente.",
+        )
+    })?;
 
     if let Some(feedback) = parsed.prompt_feedback {
         if let Some(reason) = feedback.block_reason {
             if !reason.trim().is_empty() {
-                return Err(format!(
-                    "A solicitação foi bloqueada pelas políticas de segurança do Gemini ({}).",
-                    reason
+                eprintln!("[ai][gemini] prompt blocked: {}", reason);
+                return Err(AiCommandError::new(
+                    AiErrorCode::SafetyBlocked,
+                    "A solicitação foi bloqueada pelas políticas de segurança da IA. Reformule a pergunta.",
                 ));
             }
         }
     }
 
     let candidate = parsed.candidates.into_iter().next().ok_or_else(|| {
-        "A API Gemini retornou uma resposta vazia (nenhum candidato gerado).".to_string()
+        AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo de IA não retornou resposta. Tente novamente.",
+        )
     })?;
 
     if matches!(
         candidate.finish_reason.as_deref(),
         Some("SAFETY") | Some("PROHIBITED_CONTENT") | Some("BLOCKLIST")
     ) {
-        return Err(
-            "A resposta foi bloqueada pelos filtros de segurança do Gemini. Reformule a pergunta."
-                .to_string(),
-        );
+        return Err(AiCommandError::new(
+            AiErrorCode::SafetyBlocked,
+            "A resposta foi bloqueada pelos filtros de segurança da IA. Reformule a pergunta.",
+        ));
     }
 
     let mut text_parts = Vec::new();
@@ -355,7 +487,10 @@ pub fn parse_generate_response_parts(
     let text = text_parts.join("");
 
     if text.trim().is_empty() && tool_calls.is_empty() {
-        return Err("A API Gemini não retornou texto na resposta.".to_string());
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo de IA retornou uma resposta vazia. Tente novamente.",
+        ));
     }
 
     Ok((text, tool_calls))
@@ -363,11 +498,14 @@ pub fn parse_generate_response_parts(
 
 /// Parses the JSON response from Gemini `generateContent`, extracting `candidates[0].content.parts[].text`
 /// and returning clear Portuguese errors for safety blocks or empty responses.
-pub fn parse_generate_response(json_str: &str) -> Result<String, String> {
+pub fn parse_generate_response(json_str: &str) -> Result<String, AiCommandError> {
     let (text, _tool_calls) = parse_generate_response_parts(json_str)?;
 
     if text.trim().is_empty() {
-        return Err("A API Gemini não retornou texto na resposta.".to_string());
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo de IA retornou uma resposta vazia. Tente novamente.",
+        ));
     }
 
     Ok(text)
@@ -377,17 +515,30 @@ pub async fn generate_with_vault(
     vault: &Arc<dyn SecretVault>,
     request: &GenerateContentRequest,
     transport: &dyn GenerateTransport,
-) -> Result<GenerateContentResponse, String> {
+) -> Result<GenerateContentResponse, AiCommandError> {
     if request.user_prompt.trim().is_empty() {
-        return Err("A mensagem do usuário não pode estar vazia.".to_string());
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "A mensagem do usuário não pode estar vazia.",
+        ));
     }
 
     let api_key = vault
-        .get_secret(GEMINI_API_KEY_REF)?
+        .get_secret(GEMINI_API_KEY_REF)
+        .map_err(|e| {
+            eprintln!("[ai][gemini] vault read error: {}", e);
+            AiCommandError::new(
+                AiErrorCode::InvalidKey,
+                "Não foi possível acessar a chave de API Gemini no cofre do sistema. Verifique em Sync & Ajustes.",
+            )
+        })?
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
         .ok_or_else(|| {
-            "Chave de API Gemini não configurada. Configure em Sync & Ajustes.".to_string()
+            AiCommandError::new(
+                AiErrorCode::InvalidKey,
+                "Chave de API Gemini não configurada. Configure em Sync & Ajustes.",
+            )
         })?;
 
     let url = build_generate_url(&request.model_id)?;
@@ -396,10 +547,10 @@ pub async fn generate_with_vault(
     let raw_body = transport
         .send_generate(&url, &api_key, payload)
         .await
-        .map_err(|err| sanitize_secret(&err, &api_key))?;
+        .map_err(|err| err.sanitized(&api_key))?;
 
     let (text, tool_calls) = parse_generate_response_parts(&raw_body)
-        .map_err(|err| sanitize_secret(&err, &api_key))?;
+        .map_err(|err| err.sanitized(&api_key))?;
 
     Ok(GenerateContentResponse {
         text,
@@ -414,12 +565,18 @@ pub struct GeminiChatClient {
 }
 
 impl GeminiChatClient {
-    pub fn new() -> Result<Self, String> {
+    pub fn new() -> Result<Self, AiCommandError> {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(GENERATE_TIMEOUT_SECS))
             .build()
-            .map_err(|e| format!("Falha ao inicializar cliente HTTP Gemini: {}", e))?;
+            .map_err(|e| {
+                eprintln!("[ai][gemini] failed to build HTTP client: {}", e);
+                AiCommandError::new(
+                    AiErrorCode::Unknown,
+                    "Não foi possível inicializar a conexão com o serviço de IA.",
+                )
+            })?;
 
         Ok(Self { client })
     }
@@ -440,45 +597,17 @@ impl GenerateTransport for GeminiChatClient {
                 .json(&payload)
                 .send()
                 .await
-                .map_err(|e| {
-                    format!(
-                        "Falha de rede ao comunicar com a API Gemini: {}",
-                        sanitize_secret(&e.to_string(), api_key)
-                    )
-                })?;
+                .map_err(|e| map_reqwest_transport_error(&e, api_key))?;
 
             let status = resp.status();
-            if status == reqwest::StatusCode::UNAUTHORIZED
-                || status == reqwest::StatusCode::FORBIDDEN
-            {
-                return Err(
-                    "Chave de API Gemini inválida ou sem permissão (HTTP 401/403). Verifique em Sync & Ajustes."
-                        .to_string(),
-                );
-            }
-            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                return Err(
-                    "Limite de requisições da API Gemini atingido (HTTP 429). Aguarde alguns instantes e tente novamente."
-                        .to_string(),
-                );
-            }
             if !status.is_success() {
                 let body = resp.text().await.unwrap_or_default();
-                let sanitized = sanitize_secret(&body, api_key);
-                let excerpt: String = sanitized.chars().take(300).collect();
-                return Err(format!(
-                    "Erro na API Gemini (HTTP {}): {}",
-                    status.as_u16(),
-                    excerpt
-                ));
+                return Err(map_gemini_http_error(status, &body, api_key));
             }
 
-            resp.text().await.map_err(|e| {
-                format!(
-                    "Falha ao ler resposta da API Gemini: {}",
-                    sanitize_secret(&e.to_string(), api_key)
-                )
-            })
+            resp.text()
+                .await
+                .map_err(|e| map_reqwest_transport_error(&e, api_key))
         })
     }
 }
@@ -489,7 +618,7 @@ mod tests {
     use crate::security::InMemorySecretVault;
 
     struct MockTransport {
-        result: Result<String, String>,
+        result: Result<String, AiCommandError>,
     }
 
     impl GenerateTransport for MockTransport {
@@ -551,6 +680,8 @@ mod tests {
             }],
             tool_declarations: vec![],
             tool_turns: vec![],
+            provider: None,
+            ollama_base_url: None,
         };
 
         let payload = build_generate_payload(&req);
@@ -602,10 +733,12 @@ mod tests {
             ]
         }"#;
         let safety_err = parse_generate_response(safety_json).expect_err("safety must error");
-        assert!(safety_err.to_lowercase().contains("segurança"));
+        assert_eq!(safety_err.code, AiErrorCode::SafetyBlocked);
+        assert!(safety_err.message.to_lowercase().contains("segurança"));
 
         let empty_json = r#"{ "candidates": [] }"#;
-        assert!(parse_generate_response(empty_json).is_err());
+        let empty_err = parse_generate_response(empty_json).expect_err("empty must error");
+        assert_eq!(empty_err.code, AiErrorCode::EmptyResponse);
     }
 
     #[test]
@@ -623,13 +756,16 @@ mod tests {
                 rag_context: vec![],
                 tool_declarations: vec![],
                 tool_turns: vec![],
+                provider: None,
+                ollama_base_url: None,
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
                 .await
                 .expect_err("missing key must fail");
+            assert_eq!(err.code, AiErrorCode::InvalidKey);
             assert_eq!(
-                err,
+                err.message,
                 "Chave de API Gemini não configurada. Configure em Sync & Ajustes."
             );
         });
@@ -645,7 +781,10 @@ mod tests {
                 .expect("set secret");
 
             let transport = MockTransport {
-                result: Err(format!("Network error with key {}", secret_key)),
+                result: Err(AiCommandError::new(
+                    AiErrorCode::Network,
+                    format!("Network error with key {}", secret_key),
+                )),
             };
             let req = GenerateContentRequest {
                 model_id: "gemini-2.5-flash".to_string(),
@@ -655,13 +794,16 @@ mod tests {
                 rag_context: vec![],
                 tool_declarations: vec![],
                 tool_turns: vec![],
+                provider: None,
+                ollama_base_url: None,
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
                 .await
                 .expect_err("transport error must propagate");
-            assert!(!err.contains(secret_key));
-            assert!(err.contains("[REDACTED_API_KEY]"));
+            assert_eq!(err.code, AiErrorCode::Network);
+            assert!(!err.message.contains(secret_key));
+            assert!(err.message.contains("[REDACTED_API_KEY]"));
         });
     }
 
@@ -697,6 +839,8 @@ mod tests {
                     result: json!({ "count": 2, "items": ["Q1", "Q2"] }),
                 }],
             }],
+            provider: None,
+            ollama_base_url: None,
         };
 
         let payload = build_generate_payload(&req);
@@ -831,6 +975,8 @@ mod tests {
                     parameters_schema: json!({ "type": "object" }),
                 }],
                 tool_turns: vec![],
+                provider: None,
+                ollama_base_url: None,
             };
 
             let resp = generate_with_vault(&vault, &req, &transport)
@@ -889,11 +1035,62 @@ mod tests {
                     result: json!({ "matches": 1 }),
                 }],
             }],
+            provider: None,
+            ollama_base_url: None,
         };
 
         let payload = build_generate_payload(&req);
         let model_part = &payload["contents"][1]["parts"][0];
         assert_eq!(model_part["functionCall"]["name"], "search_documents");
         assert_eq!(model_part["thoughtSignature"], "A3Qt_sig==");
+    }
+
+    #[test]
+    fn map_gemini_http_error_returns_typed_codes_without_leaking_raw_json() {
+        let raw_google_json = r#"{"error":{"code":429,"message":"Quota exceeded for quota metric 'generativelanguage.googleapis.com/generate_content_free_tier_requests'","status":"RESOURCE_EXHAUSTED"}}"#;
+        let api_key = "AIzaSySecretKey12345";
+
+        let err_401 = map_gemini_http_error(reqwest::StatusCode::UNAUTHORIZED, raw_google_json, api_key);
+        assert_eq!(err_401.code, AiErrorCode::InvalidKey);
+        assert!(!err_401.message.contains("RESOURCE_EXHAUSTED"));
+
+        let err_403 = map_gemini_http_error(reqwest::StatusCode::FORBIDDEN, raw_google_json, api_key);
+        assert_eq!(err_403.code, AiErrorCode::InvalidKey);
+
+        let err_400_key = map_gemini_http_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"error":{"status":"INVALID_ARGUMENT","message":"API key not valid. Please pass a valid API key."}}"#,
+            api_key,
+        );
+        assert_eq!(err_400_key.code, AiErrorCode::InvalidKey);
+        assert!(!err_400_key.message.contains("INVALID_ARGUMENT"));
+
+        let err_400_bad = map_gemini_http_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"error":{"status":"INVALID_ARGUMENT","message":"Invalid JSON payload received"}}"#,
+            api_key,
+        );
+        assert_eq!(err_400_bad.code, AiErrorCode::BadRequest);
+        assert!(!err_400_bad.message.contains("INVALID_ARGUMENT"));
+
+        let err_429 = map_gemini_http_error(reqwest::StatusCode::TOO_MANY_REQUESTS, raw_google_json, api_key);
+        assert_eq!(err_429.code, AiErrorCode::RateLimited);
+        assert!(!err_429.message.contains("RESOURCE_EXHAUSTED"));
+        assert!(!err_429.message.contains("generativelanguage"));
+
+        let err_503 = map_gemini_http_error(reqwest::StatusCode::SERVICE_UNAVAILABLE, raw_google_json, api_key);
+        assert_eq!(err_503.code, AiErrorCode::ServerUnavailable);
+        assert!(!err_503.message.contains("RESOURCE_EXHAUSTED"));
+
+        let err_504 = map_gemini_http_error(reqwest::StatusCode::GATEWAY_TIMEOUT, raw_google_json, api_key);
+        assert_eq!(err_504.code, AiErrorCode::Timeout);
+
+        let err_unknown = map_gemini_http_error(reqwest::StatusCode::IM_A_TEAPOT, raw_google_json, api_key);
+        assert_eq!(err_unknown.code, AiErrorCode::Unknown);
+
+        // Verify JSON serialization shape { code, message }
+        let serialized = serde_json::to_value(&err_429).expect("serialize AiCommandError");
+        assert_eq!(serialized["code"], "RateLimited");
+        assert!(serialized["message"].as_str().unwrap().contains("Limite"));
     }
 }

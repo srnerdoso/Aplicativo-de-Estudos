@@ -2,13 +2,18 @@ pub mod catalog_service;
 pub mod gemini_chat;
 pub mod gemini_client;
 pub mod model_catalog;
+pub mod ollama_chat;
 
 use crate::security::SecretVault;
 use catalog_service::ModelCatalogService;
 use gemini_chat::{
-    generate_with_vault, GeminiChatClient, GenerateContentRequest, GenerateContentResponse,
+    generate_with_vault, AiCommandError, GeminiChatClient, GenerateContentRequest,
+    GenerateContentResponse,
 };
 use model_catalog::AiModelCatalogResponse;
+use ollama_chat::{
+    generate_with_ollama, list_ollama_models_with_transport, OllamaChatClient, OllamaModelInfo,
+};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::Emitter;
@@ -32,9 +37,27 @@ pub fn ai_clear_model_catalog(
 pub async fn ai_generate_content(
     vault: tauri::State<'_, Arc<dyn SecretVault>>,
     request: GenerateContentRequest,
-) -> Result<GenerateContentResponse, String> {
+) -> Result<GenerateContentResponse, AiCommandError> {
+    if request
+        .provider
+        .as_deref()
+        .map(|p| p.trim().eq_ignore_ascii_case("ollama"))
+        .unwrap_or(false)
+    {
+        let client = OllamaChatClient::new()?;
+        return generate_with_ollama(&request, &client).await;
+    }
+
     let client = GeminiChatClient::new()?;
     generate_with_vault(&vault, &request, &client).await
+}
+
+#[tauri::command]
+pub async fn ai_list_ollama_models(
+    base_url: Option<String>,
+) -> Result<Vec<OllamaModelInfo>, AiCommandError> {
+    let client = OllamaChatClient::new()?;
+    list_ollama_models_with_transport(base_url.as_deref(), &client).await
 }
 
 pub fn spawn_periodic_catalog_refresh(

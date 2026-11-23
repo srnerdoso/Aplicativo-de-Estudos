@@ -5,6 +5,9 @@ import { DomainEvent } from '../shared/DomainEvent';
 export type ThemeMode = 'light' | 'dark' | 'high_contrast';
 export type LayoutDensity = 'compact' | 'comfortable' | 'spacious';
 export type ReadingFontFamily = 'inter' | 'lexend';
+export type LocalAiProvider = 'gemini' | 'ollama';
+
+export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434';
 
 export interface AccessibilityPreferences {
   themeMode: ThemeMode;
@@ -20,6 +23,10 @@ export interface LocalDeviceSettingsProps {
   readingFontFamily: ReadingFontFamily;
   backupIntervalMinutes: number;
   pinLockEnabled: boolean;
+  aiProvider?: LocalAiProvider;
+  ollamaBaseUrl?: string;
+  ollamaModel?: string;
+  ollamaFallbackOnQuota?: boolean;
 }
 
 export class LocalDeviceSettings extends AggregateRoot<string> {
@@ -29,6 +36,10 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
   private _readingFontFamily: ReadingFontFamily;
   private _backupIntervalMinutes: number;
   private _pinLockEnabled: boolean;
+  private _aiProvider: LocalAiProvider;
+  private _ollamaBaseUrl: string;
+  private _ollamaModel: string;
+  private _ollamaFallbackOnQuota: boolean;
 
   constructor(deviceId: string, props: LocalDeviceSettingsProps) {
     if (!deviceId || typeof deviceId !== 'string' || deviceId.trim().length === 0) {
@@ -46,6 +57,10 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
     this._readingFontFamily = props.readingFontFamily || 'inter';
     this._backupIntervalMinutes = props.backupIntervalMinutes ?? 30;
     this._pinLockEnabled = !!props.pinLockEnabled;
+    this._aiProvider = props.aiProvider === 'ollama' ? 'ollama' : 'gemini';
+    this._ollamaBaseUrl = (props.ollamaBaseUrl?.trim() || DEFAULT_OLLAMA_BASE_URL);
+    this._ollamaModel = props.ollamaModel?.trim() || '';
+    this._ollamaFallbackOnQuota = Boolean(props.ollamaFallbackOnQuota);
   }
 
   public get deviceId(): string {
@@ -76,6 +91,22 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
     return this._pinLockEnabled;
   }
 
+  public get aiProvider(): LocalAiProvider {
+    return this._aiProvider;
+  }
+
+  public get ollamaBaseUrl(): string {
+    return this._ollamaBaseUrl;
+  }
+
+  public get ollamaModel(): string {
+    return this._ollamaModel;
+  }
+
+  public get ollamaFallbackOnQuota(): boolean {
+    return this._ollamaFallbackOnQuota;
+  }
+
   public updatePreferences(params: Partial<LocalDeviceSettingsProps>): void {
     if (params.fontScalePercent !== undefined) {
       LocalDeviceSettings.validateFontScale(params.fontScalePercent);
@@ -97,6 +128,18 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
     }
     if (params.pinLockEnabled !== undefined) {
       this._pinLockEnabled = params.pinLockEnabled;
+    }
+    if (params.aiProvider !== undefined) {
+      this._aiProvider = params.aiProvider === 'ollama' ? 'ollama' : 'gemini';
+    }
+    if (params.ollamaBaseUrl !== undefined) {
+      this._ollamaBaseUrl = params.ollamaBaseUrl.trim() || DEFAULT_OLLAMA_BASE_URL;
+    }
+    if (params.ollamaModel !== undefined) {
+      this._ollamaModel = params.ollamaModel.trim();
+    }
+    if (params.ollamaFallbackOnQuota !== undefined) {
+      this._ollamaFallbackOnQuota = Boolean(params.ollamaFallbackOnQuota);
     }
 
     const event: DomainEvent = {
