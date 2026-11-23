@@ -13,35 +13,37 @@ function makeSnapshot(
   questionType: 'single_choice' | 'true_false' = 'single_choice'
 ): QuestionSnapshot {
   if (questionType === 'true_false') {
-    return {
+    return QuestionSnapshot.create({
       questionId,
+      version: 1,
       questionType: 'true_false',
       statement: `Statement for ${questionId}`,
-      correctBoolean: true,
+      statementFormat: 'PLAIN_TEXT',
+      trueFalseValue: true,
       explanation: 'TF explanation',
-      difficulty: 'medium',
-      disciplineIds: ['disc-1'],
-      subjectIds: [],
-      subtopicIds: [],
-      tags: [],
-    };
+      difficulty: 'MEDIUM',
+      contentData: {},
+      classifications: [],
+      capturedAt: '2026-11-22T10:00:00.000Z',
+    });
   }
-  return {
+  return QuestionSnapshot.create({
     questionId,
+    version: 1,
     questionType: 'single_choice',
     statement: `Statement for ${questionId}`,
+    statementFormat: 'PLAIN_TEXT',
     options: [
       { id: 'opt-1', text: 'Option A' },
       { id: 'opt-2', text: 'Option B' },
     ],
     correctOptionId: 'opt-1',
     explanation: 'SC explanation',
-    difficulty: 'easy',
-    disciplineIds: ['disc-1'],
-    subjectIds: [],
-    subtopicIds: [],
-    tags: [],
-  };
+    difficulty: 'EASY',
+    contentData: {},
+    classifications: [],
+    capturedAt: '2026-11-22T10:00:00.000Z',
+  });
 }
 
 function makeAttemptDto(overrides: Partial<AttemptDto> = {}): AttemptDto {

@@ -8,7 +8,7 @@ describe('SyncTargetValidationUi WCAG 3.3.1 (#30)', () => {
   it('renders required input and disabled Connect button when sync target is empty', () => {
     const root = createTestingCompositionRoot({ deviceId: 'ui-sync-val-1' });
     const html = renderToStaticMarkup(
-      React.createElement(App, {
+      React.createElement(App as React.FC<any>, {
         compositionRoot: root,
         initialSection: 'sync_settings',
       })

@@ -476,12 +476,20 @@ describe('Plan 12: Supporting UI Flows & Composition Root E2E Integration', () =
       };
 
       const aiProvider = new DefaultStubAiProvider();
+      const fakeUow = {
+        begin: async () => 'tx-prod-test',
+        commit: async () => {},
+        rollback: async () => {},
+        getActiveTransactionId: () => 'tx-prod-test',
+        collectEventsFrom: () => {},
+        addDomainEvents: () => {},
+        execute: async <TResult>(work: (txId: string, uow: any) => Promise<TResult>) =>
+          work('tx-prod-test', fakeUow),
+      };
       const prodRoot = createProductionCompositionRoot(fakeSqliteConn, {
         deviceId: 'dev-prod-wiring',
         aiProvider,
-        uow: {
-          execute: async (work) => work('tx-prod-test'),
-        },
+        uow: fakeUow,
       });
 
       await prodRoot.aiApp.askContextualTutor({

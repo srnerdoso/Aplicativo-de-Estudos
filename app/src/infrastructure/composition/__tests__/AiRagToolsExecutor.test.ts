@@ -99,7 +99,7 @@ describe('CompositionRoot & Store — AI RAG Tools Executor & Observability (Iss
     const result = await root.aiApp.sendMessage({
       conversationId: 'conv-rag-33',
       userMessage: 'Leia minha apostila de Direito Constitucional e explique controle difuso.',
-      activeSkillId: 'skill-builtin-explicador-rag',
+      skillIds: ['skill-builtin-explicador-rag'],
     });
 
     expect(result.assistantReply).toContain('controle difuso');
@@ -140,7 +140,7 @@ describe('CompositionRoot & Store — AI RAG Tools Executor & Observability (Iss
     await root.aiApp.sendMessage({
       conversationId: 'conv-trash-33',
       userMessage: 'Leia o material mat-trashed-33',
-      activeSkillId: 'skill-builtin-explicador-rag',
+      skillIds: ['skill-builtin-explicador-rag'],
     });
 
     expect(provider.toolResults).toHaveLength(1);

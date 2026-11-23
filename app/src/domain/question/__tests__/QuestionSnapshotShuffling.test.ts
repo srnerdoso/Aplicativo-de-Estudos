@@ -136,9 +136,9 @@ describe('QuestionSnapshot Shuffling & Attempt Evaluation Invariance (Issue #27)
     expect(attempt.responses[0].snapshot.optionOrder).toBeDefined();
     expect(attempt.responses[1].snapshot.optionOrder).toBeDefined();
 
-    attempt.submitAnswer('q-sc-eval', { kind: 'single_choice', selectedOptionId: 'opt-3' });
-    attempt.submitAnswer('q-mc-eval', { kind: 'multiple_choice', selectedOptionIds: ['m4', 'm2'] });
-    attempt.finish(makeSync('att-eval-1-fin'));
+    attempt.submitAnswer('q-sc-eval', { kind: 'single_choice', selectedOptionId: 'opt-3' }, 10);
+    attempt.submitAnswer('q-mc-eval', { kind: 'multiple_choice', selectedOptionIds: ['m4', 'm2'] }, 10);
+    attempt.finish(20);
 
     expect(attempt.scorePercentage).toBe(100);
     expect(attempt.responses[0].isCorrect).toBe(true);

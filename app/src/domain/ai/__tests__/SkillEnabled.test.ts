@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Skill } from '../AiDomainModels';
 import { SyncMetadata } from '../../shared/SyncMetadata';
 import { SqliteSkillRepository } from '../../../infrastructure/repositories/ai/SqliteAiRepositories';
-import { ISqliteConnection } from '../../../infrastructure/db/ISqliteConnection';
+import { ISqliteConnection } from '../../../infrastructure/repositories/ISqliteConnection';
 
 describe('Skill enabled state & SqliteSkillRepository persistence (#17)', () => {
   const baseInput = () => ({
@@ -55,9 +55,9 @@ describe('Skill enabled state & SqliteSkillRepository persistence (#17)', () => 
     const mockConnection: ISqliteConnection = {
       execute: vi.fn(async (_sql: string, params?: unknown[]) => {
         if (params) executedParams.push(params);
-        return { changes: 1, lastInsertRowid: 1 };
+        return 1;
       }),
-      query: vi.fn(async () => [
+      query: (async () => [
         {
           id: 'skill-1',
           slug: 'tutor-socratico',
@@ -75,10 +75,7 @@ describe('Skill enabled state & SqliteSkillRepository persistence (#17)', () => 
           created_at: '2026-11-21T12:00:00.000Z',
           updated_at: '2026-11-21T12:00:00.000Z',
         },
-      ]),
-      beginTransaction: vi.fn(async () => 'tx-1'),
-      commitTransaction: vi.fn(async () => {}),
-      rollbackTransaction: vi.fn(async () => {}),
+      ]) as unknown as ISqliteConnection['query'],
     };
 
     const repo = new SqliteSkillRepository(mockConnection);

@@ -11,7 +11,7 @@ class FakeSqliteConnection implements ISqliteConnection {
   public readonly conversations = new Map<string, Record<string, unknown>>();
   public readonly skills = new Map<string, Record<string, unknown>>();
 
-  async execute(sql: string, params: unknown[] = []): Promise<void> {
+  async execute(sql: string, params: unknown[] = []): Promise<number> {
     if (sql.includes('INSERT INTO ai_conversations')) {
       const [
         id,
@@ -43,12 +43,12 @@ class FakeSqliteConnection implements ISqliteConnection {
         created_at,
         updated_at,
       });
-      return;
+      return 1;
     }
 
     if (sql.includes('DELETE FROM ai_conversations')) {
       this.conversations.delete(String(params[0]));
-      return;
+      return 1;
     }
 
     if (sql.includes('INSERT INTO skills')) {
@@ -86,12 +86,14 @@ class FakeSqliteConnection implements ISqliteConnection {
         created_at,
         updated_at,
       });
-      return;
+      return 1;
     }
 
     if (sql.includes('DELETE FROM skills')) {
       this.skills.delete(String(params[0]));
+      return 1;
     }
+    return 0;
   }
 
   async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {

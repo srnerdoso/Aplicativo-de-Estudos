@@ -9,52 +9,55 @@ import {
 import { QuestionSnapshot } from '../../../domain/question/QuestionSnapshot';
 
 function makeFinishedAttempt(): AttemptDto {
-  const snap1: QuestionSnapshot = {
+  const snap1 = QuestionSnapshot.create({
     questionId: 'q-1',
+    version: 1,
     questionType: 'single_choice',
     statement: 'Qual a complexidade de busca binária?',
+    statementFormat: 'PLAIN_TEXT',
     options: [
       { id: 'o1', text: 'O(n)' },
       { id: 'o2', text: 'O(log n)' },
     ],
     correctOptionId: 'o2',
     explanation: 'Busca binária divide o espaço de busca pela metade a cada passo.',
-    difficulty: 'easy',
-    disciplineIds: ['disc-1'],
-    subjectIds: [],
-    subtopicIds: [],
-    tags: [],
-  };
+    difficulty: 'EASY',
+    contentData: {},
+    classifications: [],
+    capturedAt: '2026-11-22T10:00:00.000Z',
+  });
 
-  const snap2: QuestionSnapshot = {
+  const snap2 = QuestionSnapshot.create({
     questionId: 'q-2',
+    version: 1,
     questionType: 'true_false',
     statement: 'SQLite suporta modo WAL.',
-    correctBoolean: true,
+    statementFormat: 'PLAIN_TEXT',
+    trueFalseValue: true,
     explanation: 'PRAGMA journal_mode = WAL habilita leitura e escrita concorrentes.',
-    difficulty: 'easy',
-    disciplineIds: ['disc-1'],
-    subjectIds: [],
-    subtopicIds: [],
-    tags: [],
-  };
+    difficulty: 'EASY',
+    contentData: {},
+    classifications: [],
+    capturedAt: '2026-11-22T10:00:00.000Z',
+  });
 
-  const snap3: QuestionSnapshot = {
+  const snap3 = QuestionSnapshot.create({
     questionId: 'q-3',
+    version: 1,
     questionType: 'single_choice',
     statement: 'Qual estrutura segue LIFO?',
+    statementFormat: 'PLAIN_TEXT',
     options: [
       { id: 'p1', text: 'Fila' },
       { id: 'p2', text: 'Pilha' },
     ],
     correctOptionId: 'p2',
     explanation: 'Pilha (Stack) é Last-In, First-Out.',
-    difficulty: 'medium',
-    disciplineIds: ['disc-1'],
-    subjectIds: [],
-    subtopicIds: [],
-    tags: [],
-  };
+    difficulty: 'MEDIUM',
+    contentData: {},
+    classifications: [],
+    capturedAt: '2026-11-22T10:00:00.000Z',
+  });
 
   const responses = new Map<string, QuestionResponseDto>([
     [

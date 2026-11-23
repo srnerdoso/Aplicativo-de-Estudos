@@ -8,7 +8,7 @@ import { createCoreStudyStore } from '../presentation/stores/createCoreStudyStor
 import { createSupportingFlowsStore } from '../presentation/stores/createSupportingFlowsStore';
 import { SyncEngineService } from '../domain/sync/SyncDomainModels';
 import { ToolExecutionGuard, AntiSpoilerPolicy } from '../domain/ai/AiDomainModels';
-import { DEFAULT_STATIC_AI_MODELS, IAiModelCatalogPort } from '../domain/ai';
+import { IAiModelCatalogPort } from '../domain/ai';
 import { InvariantViolationException } from '../domain/shared/DomainException';
 import {
   resolveSimulationKeyAction,

@@ -8,13 +8,15 @@ import {
 import { Question } from '../Question';
 import { SingleChoiceContent } from '../QuestionContent';
 import { ThematicClassification } from '../ThematicClassification';
+import { SyncMetadata } from '../../shared/SyncMetadata';
 import { SelectionCriteria } from '../../simulation/SelectionCriteria';
 import { QuestionSelectionService } from '../../simulation/QuestionSelectionService';
 
 function createEligibleQuestion(id: string): Question {
+  const sync = SyncMetadata.createInitial(`rev-${id}`, `hash-${id}`, '2026-11-21T12:00:00.000Z');
   const q = Question.createDraft({
     id,
-    originKind: 'authored',
+    originKind: 'manual',
     difficulty: 'medium',
     statement: `Enunciado ${id}`,
     content: new SingleChoiceContent(
@@ -34,8 +36,9 @@ function createEligibleQuestion(id: string): Question {
         isPrimary: true,
       }),
     ],
+    syncMetadata: sync,
   });
-  q.publish(q.classifications);
+  q.publish(q.classifications, sync);
   return q;
 }
 

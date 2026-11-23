@@ -41,7 +41,7 @@ describe('SqliteStudyMaterialRepository', () => {
 
   beforeEach(() => {
     conn = createMockConnection();
-    repo = new SqliteStudyMaterialRepository(conn);
+    repo = new SqliteStudyMaterialRepository(conn as unknown as ISqliteConnection);
   });
 
   it('saves a StudyMaterial with all study_materials columns and upsert', async () => {
@@ -170,7 +170,7 @@ describe('SqliteDerivedRagIndexRepository', () => {
 
   beforeEach(() => {
     conn = createMockConnection();
-    repo = new SqliteDerivedRagIndexRepository(conn);
+    repo = new SqliteDerivedRagIndexRepository(conn as unknown as ISqliteConnection);
   });
 
   it('replaces chunks in both derived_rag_chunks and derived_rag_chunks_fts', async () => {
@@ -185,7 +185,7 @@ describe('SqliteDerivedRagIndexRepository', () => {
 
   it('delegates replaceChunksForMaterial to batchReplaceFn in a single call when provided', async () => {
     const batchReplaceFn = vi.fn().mockResolvedValue(2);
-    const batchRepo = new SqliteDerivedRagIndexRepository(conn, batchReplaceFn);
+    const batchRepo = new SqliteDerivedRagIndexRepository(conn as unknown as ISqliteConnection, batchReplaceFn);
     const emptyVecChunk: DocumentChunk = {
       ...sampleChunk,
       id: 'mat-1:v1:c1',

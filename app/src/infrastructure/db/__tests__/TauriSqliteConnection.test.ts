@@ -5,7 +5,7 @@ describe('TauriSqliteConnection', () => {
   describe('execute', () => {
     it('invokes db_execute with defaults when params and txId are omitted', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue(1);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       const affected = await connection.execute('DELETE FROM disciplines');
 
@@ -20,7 +20,7 @@ describe('TauriSqliteConnection', () => {
 
     it('invokes db_execute with defaults when params and txId are explicitly undefined', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue(2);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       const affected = await connection.execute('UPDATE disciplines SET name = "X"', undefined, undefined);
 
@@ -34,7 +34,7 @@ describe('TauriSqliteConnection', () => {
 
     it('forwards sql, params, and txId to db_execute', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue(3);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       const affected = await connection.execute(
         'INSERT INTO disciplines (id, name) VALUES (?1, ?2)',
@@ -52,7 +52,7 @@ describe('TauriSqliteConnection', () => {
 
     it('normalizes undefined elements inside params to null', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue(1);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       await connection.execute(
         'INSERT INTO disciplines (id, name, description) VALUES (?1, ?2, ?3)',
@@ -69,7 +69,7 @@ describe('TauriSqliteConnection', () => {
 
     it('returns 0 when zero rows are affected', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue(0);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       const affected = await connection.execute('DELETE FROM disciplines WHERE id = ?1', ['missing']);
 
@@ -78,7 +78,7 @@ describe('TauriSqliteConnection', () => {
 
     it('wraps Rust IPC string errors into Error instances', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockRejectedValue('UNIQUE constraint failed: disciplines.id');
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       await expect(connection.execute('INSERT INTO disciplines (id) VALUES (?1)', ['dup'])).rejects.toThrowError(
         new Error('UNIQUE constraint failed: disciplines.id')
@@ -88,7 +88,7 @@ describe('TauriSqliteConnection', () => {
     it('rethrows Error instances as-is', async () => {
       const originalError = new Error('IPC channel closed');
       const invokeFn = vi.fn<TauriInvokeFn>().mockRejectedValue(originalError);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       await expect(connection.execute('SELECT 1')).rejects.toBe(originalError);
     });
@@ -98,7 +98,7 @@ describe('TauriSqliteConnection', () => {
     it('invokes db_query with defaults when params and txId are omitted', async () => {
       const rows = [{ id: 'disc-1', name: 'Cardiologia' }];
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue(rows);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       const result = await connection.query<{ id: string; name: string }>('SELECT id, name FROM disciplines');
 
@@ -118,7 +118,7 @@ describe('TauriSqliteConnection', () => {
       }
       const rows: DisciplineRow[] = [{ id: 'disc-2', name: 'Neurologia' }];
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue(rows);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       const result = await connection.query<DisciplineRow>(
         'SELECT id, name FROM disciplines WHERE id = ?1',
@@ -136,7 +136,7 @@ describe('TauriSqliteConnection', () => {
 
     it('normalizes undefined elements inside params to null', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue([]);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       await connection.query('SELECT * FROM disciplines WHERE name = ?1 AND description = ?2', [
         'Cardio',
@@ -152,7 +152,7 @@ describe('TauriSqliteConnection', () => {
 
     it('returns empty array on empty result set', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockResolvedValue([]);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       const result = await connection.query('SELECT * FROM disciplines WHERE id = ?1', ['none']);
 
@@ -161,7 +161,7 @@ describe('TauriSqliteConnection', () => {
 
     it('wraps Rust IPC string errors into Error instances', async () => {
       const invokeFn = vi.fn<TauriInvokeFn>().mockRejectedValue('no such table: unknown_table');
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       await expect(connection.query('SELECT * FROM unknown_table')).rejects.toThrowError(
         new Error('no such table: unknown_table')
@@ -171,7 +171,7 @@ describe('TauriSqliteConnection', () => {
     it('rethrows Error instances as-is', async () => {
       const originalError = new Error('Connection lost');
       const invokeFn = vi.fn<TauriInvokeFn>().mockRejectedValue(originalError);
-      const connection = new TauriSqliteConnection(invokeFn);
+      const connection = new TauriSqliteConnection(invokeFn as unknown as TauriInvokeFn);
 
       await expect(connection.query('SELECT 1')).rejects.toBe(originalError);
     });

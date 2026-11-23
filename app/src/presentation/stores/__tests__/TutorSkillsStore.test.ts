@@ -56,6 +56,12 @@ function createTestStore() {
     generateResponse: vi.fn(async () => 'ok'),
   };
   const uow: IUnitOfWork = {
+    begin: async () => 'tx-test',
+    commit: async () => {},
+    rollback: async () => {},
+    getActiveTransactionId: () => 'tx-test',
+    collectEventsFrom: () => {},
+    addDomainEvents: () => {},
     execute: async <TResult>(work: (txId: string, unit: IUnitOfWork) => Promise<TResult>) =>
       work('tx-test', uow),
   };

@@ -33,9 +33,9 @@ describe('MultiSkillComposition in AiApplicationService', () => {
     let capturedSystemInstruction = '';
 
     const { aiApp } = createHarness(async (_prompt, ctx) => {
-      capturedToolDecls = ctx.toolDeclarations;
-      capturedSystemInstruction = ctx.systemInstruction;
-      return { text: 'Ok, vou montar um simulado.' };
+      capturedToolDecls = ctx?.toolDeclarations ?? [];
+      capturedSystemInstruction = ctx?.systemInstruction ?? '';
+      return { text: 'Ok, vou montar um simulado.', toolCalls: [] };
     });
 
     await aiApp.ensureBuiltinSkills();
@@ -122,7 +122,7 @@ describe('MultiSkillComposition in AiApplicationService', () => {
     let callCount = 0;
 
     const { aiApp } = createHarness(async (_prompt, ctx) => {
-      capturedToolDecls = ctx.toolDeclarations;
+      capturedToolDecls = ctx?.toolDeclarations ?? [];
       callCount += 1;
       if (callCount === 1) {
         return {
@@ -151,7 +151,7 @@ describe('MultiSkillComposition in AiApplicationService', () => {
           ],
         };
       }
-      return { text: 'Simulado com questões inéditas preparado em staging!' };
+      return { text: 'Simulado com questões inéditas preparado em staging!', toolCalls: [] };
     });
 
     await aiApp.ensureBuiltinSkills();
@@ -202,8 +202,8 @@ describe('MultiSkillComposition in AiApplicationService', () => {
     let capturedToolDecls: ReadonlyArray<AiToolDeclaration> = [];
 
     const { aiApp } = createHarness(async (_prompt, ctx) => {
-      capturedToolDecls = ctx.toolDeclarations;
-      return { text: 'Explicação conceitual sem spoiler.' };
+      capturedToolDecls = ctx?.toolDeclarations ?? [];
+      return { text: 'Explicação conceitual sem spoiler.', toolCalls: [] };
     });
 
     await aiApp.ensureBuiltinSkills();

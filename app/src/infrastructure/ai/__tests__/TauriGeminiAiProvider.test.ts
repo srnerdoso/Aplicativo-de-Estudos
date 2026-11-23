@@ -9,7 +9,7 @@ describe('TauriGeminiAiProvider', () => {
       modelId: 'gemini-2.5-pro',
     });
 
-    const provider = new TauriGeminiAiProvider(invokeFn);
+    const provider = new TauriGeminiAiProvider(invokeFn as unknown as TauriInvokeFn);
     const result = await provider.generateResponse('Explique controle de constitucionalidade', {
       modelId: 'gemini-2.5-pro',
       systemInstruction: 'Você é um tutor socrático.',
@@ -54,7 +54,7 @@ describe('TauriGeminiAiProvider', () => {
       modelId: 'gemini-4-hydrogen',
     });
 
-    const provider = new TauriGeminiAiProvider(invokeFn);
+    const provider = new TauriGeminiAiProvider(invokeFn as unknown as TauriInvokeFn);
     const result = await provider.generateResponse('Olá');
 
     expect(result).toBe('Resposta padrão.');
@@ -74,7 +74,7 @@ describe('TauriGeminiAiProvider', () => {
       .fn<TauriInvokeFn>()
       .mockRejectedValue('Chave de API Gemini não configurada no cofre.');
 
-    const provider = new TauriGeminiAiProvider(invokeFn);
+    const provider = new TauriGeminiAiProvider(invokeFn as unknown as TauriInvokeFn);
 
     await expect(provider.generateResponse('Teste')).rejects.toThrow(Error);
     await expect(provider.generateResponse('Teste')).rejects.toThrow(
@@ -95,7 +95,7 @@ describe('TauriGeminiAiProvider', () => {
       ],
     });
 
-    const provider = new TauriGeminiAiProvider(invokeFn);
+    const provider = new TauriGeminiAiProvider(invokeFn as unknown as TauriInvokeFn);
     const toolDeclarations = [
       {
         name: 'create_draft_question',
@@ -151,7 +151,7 @@ describe('TauriGeminiAiProvider', () => {
         toolCalls: [],
       });
 
-    const provider = new TauriGeminiAiProvider(invokeFn);
+    const provider = new TauriGeminiAiProvider(invokeFn as unknown as TauriInvokeFn);
     const firstRes = await provider.generateWithTools('Pesquise no PDF');
 
     expect(firstRes.toolCalls[0].opaqueMetadata).toEqual({

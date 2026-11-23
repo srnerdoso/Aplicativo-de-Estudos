@@ -28,7 +28,7 @@ function makeQuestion(overrides: Partial<QuestionDto> & { id: string; statement:
     version: 1,
     kind: overrides.kind ?? 'single_choice',
     statement: overrides.statement,
-    statementFormat: 'markdown',
+    statementFormat: 'MARKDOWN',
     difficulty: overrides.difficulty ?? 'MEDIUM',
     status: overrides.status ?? 'ACTIVE',
     publicationStatus: overrides.publicationStatus ?? 'published',

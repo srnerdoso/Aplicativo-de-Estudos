@@ -6,10 +6,12 @@ import { QuestionSnapshot } from '../../../domain/question/QuestionSnapshot';
 import { QuestionResponseDto } from '../../../application/simulation/AttemptApplicationService';
 
 function makeSingleChoiceSnapshot(): QuestionSnapshot {
-  return {
+  return QuestionSnapshot.create({
     questionId: 'q-sc-1',
+    version: 1,
     questionType: 'single_choice',
     statement: 'Qual é a capital do Brasil?',
+    statementFormat: 'PLAIN_TEXT',
     options: [
       { id: 'opt-1', text: 'Rio de Janeiro' },
       { id: 'opt-2', text: 'Brasília' },
@@ -17,34 +19,36 @@ function makeSingleChoiceSnapshot(): QuestionSnapshot {
     ],
     correctOptionId: 'opt-2',
     explanation: 'Brasília foi inaugurada em 1960.',
-    difficulty: 'easy',
-    disciplineIds: ['disc-1'],
-    subjectIds: [],
-    subtopicIds: [],
-    tags: [],
-  };
+    difficulty: 'EASY',
+    contentData: {},
+    classifications: [],
+    capturedAt: '2026-11-22T10:00:00.000Z',
+  });
 }
 
 function makeTrueFalseSnapshot(): QuestionSnapshot {
-  return {
+  return QuestionSnapshot.create({
     questionId: 'q-tf-1',
+    version: 1,
     questionType: 'true_false',
     statement: 'A água ferve a 100°C ao nível do mar.',
-    correctBoolean: true,
+    statementFormat: 'PLAIN_TEXT',
+    trueFalseValue: true,
     explanation: 'Ao nível do mar (1 atm), o ponto de ebulição da água é 100°C.',
-    difficulty: 'easy',
-    disciplineIds: ['disc-1'],
-    subjectIds: [],
-    subtopicIds: [],
-    tags: [],
-  };
+    difficulty: 'EASY',
+    contentData: {},
+    classifications: [],
+    capturedAt: '2026-11-22T10:00:00.000Z',
+  });
 }
 
 function makeMultipleChoiceSnapshot(): QuestionSnapshot {
-  return {
+  return QuestionSnapshot.create({
     questionId: 'q-mc-1',
+    version: 1,
     questionType: 'multiple_choice',
     statement: 'Quais são números primos?',
+    statementFormat: 'PLAIN_TEXT',
     options: [
       { id: 'opt-1', text: '2' },
       { id: 'opt-2', text: '4' },
@@ -52,12 +56,11 @@ function makeMultipleChoiceSnapshot(): QuestionSnapshot {
     ],
     correctOptionIds: ['opt-1', 'opt-3'],
     explanation: '2 e 5 são primos.',
-    difficulty: 'medium',
-    disciplineIds: ['disc-1'],
-    subjectIds: [],
-    subtopicIds: [],
-    tags: [],
-  };
+    difficulty: 'MEDIUM',
+    contentData: {},
+    classifications: [],
+    capturedAt: '2026-11-22T10:00:00.000Z',
+  });
 }
 
 function makeResponse(

@@ -77,7 +77,7 @@ describe('AgentActivityProgress (Issue #32)', () => {
           ],
         };
       }
-      return { text: 'Simulado proposto em rascunho com base no seu desempenho.' };
+      return { text: 'Simulado proposto em rascunho com base no seu desempenho.', toolCalls: [] };
     });
 
     const toolExecutor: AiToolExecutorPort = vi.fn(async () => ({ weakPoints: ['Crase'] }));
@@ -187,7 +187,7 @@ describe('AgentActivityProgress (Issue #32)', () => {
           ],
         };
       }
-      return { text: 'Questão criada em rascunho.' };
+      return { text: 'Questão criada em rascunho.', toolCalls: [] };
     });
 
     const { aiApp } = createHarness(generateWithTools);
@@ -209,6 +209,7 @@ describe('AgentActivityProgress (Issue #32)', () => {
   it('does not abort sendMessage or conversation persistence if onStep callback throws', async () => {
     const generateWithTools = vi.fn(async (): Promise<AiProviderResponse> => ({
       text: 'Resposta salva normalmente.',
+      toolCalls: [],
     }));
 
     const { aiApp, convRepo } = createHarness(generateWithTools);

@@ -95,7 +95,7 @@ describe('Option Shuffling UI, AI Context & Import (Issue #27)', () => {
       statementFormat: 'PLAIN_TEXT',
       difficulty: 'EASY',
       options: [],
-      correctBoolean: true,
+      trueFalseValue: true,
       contentData: {},
       classifications: [],
       capturedAt: new Date().toISOString(),
