@@ -1225,6 +1225,11 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               }}
               onRestoreBackup={async (backupId) => {
                 await supportingStore.getState().restoreBackupSnapshot(backupId);
+                await Promise.all([
+                  coreStore.getState().loadDisciplines(),
+                  coreStore.getState().loadQuestions(),
+                  coreStore.getState().loadSimulations(),
+                ]);
               }}
             />
           </section>
