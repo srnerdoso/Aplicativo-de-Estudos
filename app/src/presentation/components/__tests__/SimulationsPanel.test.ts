@@ -87,3 +87,54 @@ describe('SimulationsPanel startAttempt loading & error alert (Issue #35)', () =
     expect(setStarting).toHaveBeenLastCalledWith(null);
   });
 });
+
+describe('SimulationsPanel edit simulation UI (Issue #47)', () => {
+  it('renders an Editar button for each simulation when onUpdateSimulation is provided', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SimulationsPanel, {
+        simulations: [makeSimulation('sim-1', 'Simulado Constitucional')],
+        activeAttempt: null,
+        activeAttempts: [],
+        disciplines: [],
+        questions: [],
+        onCreateSimulation: vi.fn(),
+        onUpdateSimulation: vi.fn(),
+        onStartAttempt: vi.fn(),
+        onSwitchAttempt: vi.fn(),
+      })
+    );
+
+    expect(html).toContain('aria-label="Editar simulado Simulado Constitucional"');
+    expect(html).toContain('>Editar<');
+  });
+
+  it('pre-populates form in edit mode with Salvar Alterações and Cancelar buttons when initialEditingSimulationId is set', () => {
+    const sim: SimulationDto = {
+      ...makeSimulation('sim-edit-1', 'Simulado Administrativo'),
+      correctionTiming: 'after_each_question',
+      timeLimitSeconds: 1800,
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(SimulationsPanel, {
+        simulations: [sim],
+        activeAttempt: null,
+        activeAttempts: [],
+        disciplines: [],
+        questions: [],
+        onCreateSimulation: vi.fn(),
+        onUpdateSimulation: vi.fn(),
+        onStartAttempt: vi.fn(),
+        onSwitchAttempt: vi.fn(),
+        initialEditingSimulationId: 'sim-edit-1',
+      })
+    );
+
+    expect(html).toContain('Editar Simulado');
+    expect(html).toContain('Modo edição');
+    expect(html).toContain('value="Simulado Administrativo"');
+    expect(html).toContain('value="30"');
+    expect(html).toContain('Salvar Alterações');
+    expect(html).toContain('Cancelar');
+  });
+});
