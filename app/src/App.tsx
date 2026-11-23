@@ -197,6 +197,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const currentQuestionIndex = useStore(coreStore, (s: CoreStudyState) => s.currentQuestionIndex);
   const simulations = useStore(coreStore, (s: CoreStudyState) => s.simulations);
   const disciplines = useStore(coreStore, (s: CoreStudyState) => s.disciplines);
+  const knowledgeTree = useStore(coreStore, (s: CoreStudyState) => s.knowledgeTree);
   const selectedDisciplineId = useStore(coreStore, (s: CoreStudyState) => s.selectedDisciplineId);
   const questions = useStore(coreStore, (s: CoreStudyState) => s.questions);
   const weakPoints = useStore(coreStore, (s: CoreStudyState) => s.weakPoints);
@@ -709,7 +710,11 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
         );
 
       case 'analytics': {
-        const tableRows = AccessibleAnalyticsPresenter.toAccessibleTableRows(weakPoints);
+        const tableRows = AccessibleAnalyticsPresenter.toAccessibleTableRows(weakPoints, {
+          disciplines: knowledgeTree?.disciplines ?? disciplines,
+          subjects: knowledgeTree?.subjects ?? [],
+          subtopics: knowledgeTree?.subtopics ?? [],
+        });
         const meta = AccessibleAnalyticsPresenter.getTableMetadata();
         return (
           <section aria-labelledby="analytics-heading" className="space-y-6">
@@ -737,7 +742,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   ) : (
                     tableRows.map((row) => (
                       <tr key={row.id} aria-label={row.ariaRowLabel} className="hover:bg-slate-500/5">
-                        <td className="p-3 font-medium">{row.nodeKey}</td>
+                        <td className="p-3 font-medium">{row.nodeLabel}</td>
                         <td className="p-3">
                           <SemanticStatusBadge
                             kind={row.severityScoreRaw >= 0.70 ? 'critical_weak_point' : 'moderate_weak_point'}

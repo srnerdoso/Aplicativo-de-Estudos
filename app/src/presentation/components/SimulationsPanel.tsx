@@ -16,6 +16,33 @@ export interface SimulationsPanelProps {
   readonly onCreateSimulation: (input: CreateSimulationStoreInput) => Promise<SimulationDto>;
   readonly onStartAttempt: (simulationId: string) => Promise<void>;
   readonly onSwitchAttempt: (attemptId: string) => Promise<void>;
+  readonly initialStartingSimulationId?: string | null;
+  readonly initialStartAttemptError?: string | null;
+}
+
+export async function executeStartSimulationAttempt(
+  simulationId: string,
+  currentStartingSimulationId: string | null,
+  onStartAttempt: (simulationId: string) => Promise<void>,
+  callbacks: {
+    readonly setStartingSimulationId: (id: string | null) => void;
+    readonly setStartAttemptError: (message: string | null) => void;
+  }
+): Promise<void> {
+  if (currentStartingSimulationId !== null) {
+    return;
+  }
+  callbacks.setStartingSimulationId(simulationId);
+  callbacks.setStartAttemptError(null);
+  try {
+    await onStartAttempt(simulationId);
+  } catch (err: any) {
+    callbacks.setStartAttemptError(
+      err?.message || 'Não foi possível iniciar a tentativa do simulado.'
+    );
+  } finally {
+    callbacks.setStartingSimulationId(null);
+  }
 }
 
 function countAnswered(attempt: AttemptDto): number {
@@ -45,6 +72,8 @@ export function SimulationsPanel({
   onCreateSimulation,
   onStartAttempt,
   onSwitchAttempt,
+  initialStartingSimulationId = null,
+  initialStartAttemptError = null,
 }: SimulationsPanelProps) {
   const [title, setTitle] = useState('');
   const [mode, setMode] = useState<'criteria' | 'manual'>('criteria');
@@ -56,6 +85,19 @@ export function SimulationsPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [startingSimulationId, setStartingSimulationId] = useState<string | null>(
+    initialStartingSimulationId
+  );
+  const [startAttemptError, setStartAttemptError] = useState<string | null>(
+    initialStartAttemptError
+  );
+
+  const handleStartAttempt = async (simulationId: string) => {
+    await executeStartSimulationAttempt(simulationId, startingSimulationId, onStartAttempt, {
+      setStartingSimulationId,
+      setStartAttemptError,
+    });
+  };
 
   const toggleQuestionId = (qId: string) => {
     setSelectedQuestionIds((prev) =>
@@ -374,33 +416,43 @@ export function SimulationsPanel({
             <h3 className="text-sm font-semibold">Simulados Disponíveis ({simulations.length})</h3>
           </div>
 
+          {startAttemptError && (
+            <p role="alert" className="text-xs text-red-500 font-medium">
+              {startAttemptError}
+            </p>
+          )}
+
           {simulations.length === 0 ? (
             <p className="text-xs opacity-65">
               Nenhum simulado criado ainda. Use o formulário ao lado para criar seu primeiro simulado.
             </p>
           ) : (
             <ul className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-              {simulations.map((sim) => (
-                <li key={sim.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium truncate">{sim.title}</p>
-                    <p className="text-xs opacity-70">
-                      Modo: {sim.mode} · {sim.questionIds.length} questão(ões) ·{' '}
-                      {sim.correctionTiming === 'after_each_question'
-                        ? 'Correção imediata'
-                        : 'Correção ao finalizar'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onStartAttempt(sim.id)}
-                    className="px-3 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer hover:bg-slate-500/10"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    Iniciar Tentativa
-                  </button>
-                </li>
-              ))}
+              {simulations.map((sim) => {
+                const isStarting = startingSimulationId === sim.id;
+                return (
+                  <li key={sim.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{sim.title}</p>
+                      <p className="text-xs opacity-70">
+                        Modo: {sim.mode} · {sim.questionIds.length} questão(ões) ·{' '}
+                        {sim.correctionTiming === 'after_each_question'
+                          ? 'Correção imediata'
+                          : 'Correção ao finalizar'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={startingSimulationId !== null}
+                      onClick={() => handleStartAttempt(sim.id)}
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold border whitespace-nowrap cursor-pointer hover:bg-slate-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      {isStarting ? 'Iniciando...' : 'Iniciar Tentativa'}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
