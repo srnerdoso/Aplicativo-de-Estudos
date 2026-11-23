@@ -1,0 +1,109 @@
+name: "StudyApp Security & Quality Gates"
+
+on:
+  push:
+    branches: [ "main", "master", "dev" ]
+  pull_request:
+    branches: [ "main", "master", "dev" ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # 1. Auditoria Formal das 27 Especificações (Wikilinks, Decisões, Casos de Uso, Invariantes e Tabelas DDL)
+  docs-audit:
+    name: "Docs & Specs Integrity Audit"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run StudyApp Docs Auditor (PowerShell Core)
+        shell: pwsh
+        run: |
+          ./.agents/skills/studyapp-docs-auditor/scripts/verify-docs.ps1
+
+  # 2. Frontend, Domínio Puro (Guardrail 1..5), Typecheck e Testes Vitest
+  frontend-and-domain:
+    name: "Domain Purity, Typecheck & Vitest"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Domain Purity, Unit & Integration Tests (Vitest)
+        run: pnpm test
+
+      - name: TypeScript Strict Build Verification
+        run: pnpm build
+
+  # 3. Core Nativo Rust / Tauri (SQLite WAL Pragmas, Keyring, Redactor & Cargo Audit)
+  rust-core:
+    name: "Rust Core Tests & Security Audit"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux System Dependencies (Tauri 2 & Keyring/libsecret)
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libsecret-1-dev \
+            pkg-config
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Build Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "app/src-tauri -> target"
+
+      - name: Run Rust Core Unit Tests (SQLite Pragmas, TransactionToken, Redactor)
+        run: cargo test
+
+      - name: Rust Security Advisory Audit (RustSec)
+        uses: actions-rs/audit-check@v1
+        continue-on-error: true
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
