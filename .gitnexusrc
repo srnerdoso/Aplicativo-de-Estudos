@@ -1,0 +1,9 @@
+{
+  "analyze": {
+    "indexOnly": true,
+    "skipAgentsMd": true,
+    "skipSkills": true,
+    "pdg": true,
+    "name": "studyapp"
+  }
+}
