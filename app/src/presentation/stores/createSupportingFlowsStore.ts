@@ -17,7 +17,8 @@ import {
   StagedOperation,
 } from '../../domain/ai/AiDomainModels';
 import { AgentActivityStep } from '../../application/ai/AiUseCases';
-import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
+import { BackupSnapshot, DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
+import { TrashedEntityType, TrashedItemDto } from '../../application/lifecycle/LifecycleUseCases';
 import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
 import { PullReconcileResult } from '../../application/sync/SyncUseCases';
 import { LocalDeviceSettings, AccessibilityPreferences } from '../../domain/settings/LocalDeviceSettings';
@@ -130,6 +131,7 @@ export interface SupportingFlowsState {
   inspectedChunksError: string | null;
   openMaterialChunksViewer: (materialId: string) => Promise<void>;
   closeMaterialChunksViewer: () => void;
+  trashStudyMaterial: (materialId: string) => Promise<void>;
 
   // --- BC-05: IA Tutor, Anti-Spoiler & Staging ---
   conversations: Conversation[];
@@ -172,11 +174,20 @@ export interface SupportingFlowsState {
 
   // --- BC-06: Ciclo de Vida, Lixeira & Deduplicação ---
   activeTrashBatchId: string | null;
+  trashedItems: TrashedItemDto[];
+  backupSnapshots: BackupSnapshot[];
   duplicateCandidates: DuplicateCheckResult[];
   isProcessingLifecycle: boolean;
   lifecycleError: string | null;
+  lifecycleSuccessMessage: string | null;
+  loadTrashedItems: () => Promise<void>;
   moveDisciplineToTrashCascade: (disciplineId: string, trashBatchId?: string) => Promise<string>;
   restoreBatchFromTrash: (trashBatchId: string) => Promise<void>;
+  restoreTrashedItem: (entityType: TrashedEntityType, id: string) => Promise<void>;
+  permanentlyDeleteTrashedItem: (entityType: TrashedEntityType, id: string) => Promise<void>;
+  loadBackupSnapshots: () => Promise<void>;
+  createManualBackup: (label?: string) => Promise<BackupSnapshot>;
+  restoreBackupSnapshot: (backupId: string) => Promise<void>;
   checkImportDuplicates: (statements: ReadonlyArray<string>) => Promise<DuplicateCheckResult[]>;
 
   // --- BC-07: Sincronização & Resolução de Conflitos ---
@@ -494,6 +505,27 @@ export function createSupportingFlowsStore(
         isLoadingMaterialChunks: false,
         inspectedChunksError: null,
       }),
+
+    trashStudyMaterial: async (materialId) => {
+      const batch = `trash-mat-${Date.now()}`;
+      set({ ragError: null });
+      try {
+        await root.ragApp.trashMaterial(materialId, batch);
+        const list = await root.repositories.studyMaterial.listAll(false);
+        const trashed =
+          typeof root.lifecycleApp?.listTrashedItems === 'function'
+            ? await root.lifecycleApp.listTrashedItems()
+            : get().trashedItems;
+        set({
+          studyMaterials: list,
+          trashedItems: trashed,
+          ragSuccessMessage: 'Material movido para a lixeira e chunks removidos do índice.',
+        });
+      } catch (err: unknown) {
+        set({ ragError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
+    },
 
     // BC-05 State
     conversations: [],
@@ -894,16 +926,34 @@ export function createSupportingFlowsStore(
 
     // BC-06 State
     activeTrashBatchId: null,
+    trashedItems: [],
+    backupSnapshots: [],
     duplicateCandidates: [],
     isProcessingLifecycle: false,
     lifecycleError: null,
+    lifecycleSuccessMessage: null,
+
+    loadTrashedItems: async () => {
+      try {
+        if (typeof root.lifecycleApp?.listTrashedItems === 'function') {
+          const items = await root.lifecycleApp.listTrashedItems();
+          set({ trashedItems: items });
+        }
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+      }
+    },
 
     moveDisciplineToTrashCascade: async (disciplineId, trashBatchId) => {
       const batch = trashBatchId || `batch-${Date.now()}`;
-      set({ isProcessingLifecycle: true, lifecycleError: null });
+      set({ isProcessingLifecycle: true, lifecycleError: null, lifecycleSuccessMessage: null });
       try {
         await root.lifecycleApp.moveDisciplineCascadeToTrash(disciplineId, batch);
-        set({ activeTrashBatchId: batch });
+        const trashed =
+          typeof root.lifecycleApp?.listTrashedItems === 'function'
+            ? await root.lifecycleApp.listTrashedItems()
+            : get().trashedItems;
+        set({ activeTrashBatchId: batch, trashedItems: trashed });
         return batch;
       } catch (err: unknown) {
         set({ lifecycleError: err instanceof Error ? err.message : String(err) });
@@ -914,12 +964,102 @@ export function createSupportingFlowsStore(
     },
 
     restoreBatchFromTrash: async (trashBatchId) => {
-      set({ isProcessingLifecycle: true, lifecycleError: null });
+      set({ isProcessingLifecycle: true, lifecycleError: null, lifecycleSuccessMessage: null });
       try {
         await root.lifecycleApp.restoreBatchFromTrash(trashBatchId);
-        if (get().activeTrashBatchId === trashBatchId) {
-          set({ activeTrashBatchId: null });
+        const trashed =
+          typeof root.lifecycleApp?.listTrashedItems === 'function'
+            ? await root.lifecycleApp.listTrashedItems()
+            : get().trashedItems;
+        set({
+          trashedItems: trashed,
+          lifecycleSuccessMessage: `Lote "${trashBatchId}" restaurado com sucesso.`,
+          ...(get().activeTrashBatchId === trashBatchId ? { activeTrashBatchId: null } : {}),
+        });
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isProcessingLifecycle: false });
+      }
+    },
+
+    restoreTrashedItem: async (entityType, id) => {
+      set({ isProcessingLifecycle: true, lifecycleError: null, lifecycleSuccessMessage: null });
+      try {
+        await root.lifecycleApp.restoreItem(entityType, id);
+        const trashed = await root.lifecycleApp.listTrashedItems();
+        if (entityType === 'study_material') {
+          const materials = await root.repositories.studyMaterial.listAll(false);
+          set({ studyMaterials: materials });
         }
+        set({
+          trashedItems: trashed,
+          lifecycleSuccessMessage: 'Item restaurado da lixeira com sucesso.',
+        });
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isProcessingLifecycle: false });
+      }
+    },
+
+    permanentlyDeleteTrashedItem: async (entityType, id) => {
+      set({ isProcessingLifecycle: true, lifecycleError: null, lifecycleSuccessMessage: null });
+      try {
+        await root.lifecycleApp.permanentlyDeleteItem(entityType, id);
+        const trashed = await root.lifecycleApp.listTrashedItems();
+        set({
+          trashedItems: trashed,
+          lifecycleSuccessMessage: 'Item excluído permanentemente com registro de Tombstone.',
+        });
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isProcessingLifecycle: false });
+      }
+    },
+
+    loadBackupSnapshots: async () => {
+      try {
+        if (typeof root.lifecycleApp?.listBackupSnapshots === 'function') {
+          const list = await root.lifecycleApp.listBackupSnapshots();
+          set({ backupSnapshots: list });
+        }
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
+    createManualBackup: async (label) => {
+      set({ isProcessingLifecycle: true, lifecycleError: null, lifecycleSuccessMessage: null });
+      try {
+        const snap = await root.lifecycleApp.createManualBackupSnapshot(label);
+        const list = await root.lifecycleApp.listBackupSnapshots();
+        set({
+          backupSnapshots: list,
+          lifecycleSuccessMessage: `Backup manual criado (${snap.id}).`,
+        });
+        return snap;
+      } catch (err: unknown) {
+        set({ lifecycleError: err instanceof Error ? err.message : String(err) });
+        throw err;
+      } finally {
+        set({ isProcessingLifecycle: false });
+      }
+    },
+
+    restoreBackupSnapshot: async (backupId) => {
+      set({ isProcessingLifecycle: true, lifecycleError: null, lifecycleSuccessMessage: null });
+      try {
+        const res = await root.lifecycleApp.restoreBackupSnapshot(backupId);
+        const list = await root.lifecycleApp.listBackupSnapshots();
+        set({
+          backupSnapshots: list,
+          lifecycleSuccessMessage: `Backup "${res.restoredBackup.id}" restaurado com snapshot pré-restauração "${res.preRestoreSnapshot.id}".`,
+        });
       } catch (err: unknown) {
         set({ lifecycleError: err instanceof Error ? err.message : String(err) });
         throw err;

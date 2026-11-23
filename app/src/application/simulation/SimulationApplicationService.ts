@@ -232,4 +232,19 @@ export class SimulationApplicationService {
       this.uow.collectEventsFrom(sim);
     });
   }
+
+  public async restoreSimulation(id: string): Promise<SimulationDto> {
+    return this.uow.execute(async (txId) => {
+      const sim = await this.simulationRepo.findById(id, txId);
+      if (!sim) {
+        throw new Error(`Simulation ${id} not found.`);
+      }
+
+      sim.restore();
+      await this.simulationRepo.save(sim, txId);
+      this.uow.collectEventsFrom(sim);
+
+      return this.mapSimulationToDto(sim);
+    });
+  }
 }

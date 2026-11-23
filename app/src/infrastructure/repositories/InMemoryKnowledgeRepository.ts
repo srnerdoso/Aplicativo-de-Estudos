@@ -64,6 +64,18 @@ export class InMemoryKnowledgeRepository
     });
   }
 
+  public async deleteDiscipline(id: string, _txId?: string | null): Promise<void> {
+    this.disciplines.delete(id);
+  }
+
+  public async deleteSubject(id: string, _txId?: string | null): Promise<void> {
+    this.subjects.delete(id);
+  }
+
+  public async deleteSubtopic(id: string, _txId?: string | null): Promise<void> {
+    this.subtopics.delete(id);
+  }
+
   public createSnapshot(): unknown {
     const dMap = new Map<string, Discipline>();
     for (const [id, d] of this.disciplines.entries()) {

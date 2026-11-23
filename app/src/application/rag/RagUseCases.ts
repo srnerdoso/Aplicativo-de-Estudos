@@ -261,6 +261,18 @@ export class RagApplicationService {
     await this.indexRepo.deleteChunksForMaterial(materialId);
   }
 
+  public async restoreMaterial(materialId: string): Promise<StudyMaterial> {
+    return this.uow.execute(async (txId) => {
+      const mat = await this.materialRepo.findById(materialId, txId);
+      if (!mat) {
+        throw new InvariantViolationException('M-01', `Material ${materialId} not found`);
+      }
+      mat.restore();
+      await this.materialRepo.save(mat, txId);
+      return mat;
+    });
+  }
+
   public async listMaterialChunks(materialId: string): Promise<DocumentChunk[]> {
     const chunks = await this.indexRepo.listChunksForMaterial(materialId);
     return [...chunks].sort((a, b) => a.chunkIndex - b.chunkIndex);

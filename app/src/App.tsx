@@ -15,6 +15,7 @@ import { SimulationsPanel } from './presentation/components/SimulationsPanel';
 import { SimulationQuestionOptions } from './presentation/components/SimulationQuestionOptions';
 import { AttemptResultView } from './presentation/components/AttemptResultView';
 import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQuestionsPanel';
+import { LifecycleBackupPanel } from './presentation/components/LifecycleBackupPanel';
 
 // Composition Root & Stores
 import {
@@ -238,6 +239,11 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const globalAiModel = useStore(supportingStore, (s: SupportingFlowsState) => s.globalAiModel);
   const credentialError = useStore(supportingStore, (s: SupportingFlowsState) => s.credentialError);
   const availableAiModels = useStore(supportingStore, (s: SupportingFlowsState) => s.availableAiModels);
+  const trashedItems = useStore(supportingStore, (s: SupportingFlowsState) => s.trashedItems);
+  const backupSnapshots = useStore(supportingStore, (s: SupportingFlowsState) => s.backupSnapshots);
+  const isProcessingLifecycle = useStore(supportingStore, (s: SupportingFlowsState) => s.isProcessingLifecycle);
+  const lifecycleError = useStore(supportingStore, (s: SupportingFlowsState) => s.lifecycleError);
+  const lifecycleSuccessMessage = useStore(supportingStore, (s: SupportingFlowsState) => s.lifecycleSuccessMessage);
 
   // 4. Initial Data Hydration
   useEffect(() => {
@@ -251,6 +257,8 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
     supportingStore.getState().loadStudyMaterials().catch(() => {});
     supportingStore.getState().loadSkills().catch(() => {});
     supportingStore.getState().loadConversations().catch(() => {});
+    supportingStore.getState().loadTrashedItems().catch(() => {});
+    supportingStore.getState().loadBackupSnapshots().catch(() => {});
   }, [coreStore, supportingStore]);
 
   // 5. ThemeEngine Synchronization
@@ -529,7 +537,18 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               selectedDisciplineId={selectedDisciplineId}
               onSelectDiscipline={(disciplineId) => coreStore.getState().selectDiscipline(disciplineId)}
               onCreateDiscipline={(id, name) => coreStore.getState().createDiscipline(id, name)}
+              onDeleteDiscipline={async (disciplineId) => {
+                await supportingStore.getState().moveDisciplineToTrashCascade(disciplineId);
+                await coreStore.getState().loadDisciplines();
+              }}
               onCreateQuestion={(input) => coreStore.getState().createQuestion(input)}
+              onUpdateQuestion={(questionId, updates) =>
+                coreStore.getState().updateQuestion(questionId, updates)
+              }
+              onDeleteQuestion={async (questionId) => {
+                await coreStore.getState().trashQuestion(questionId);
+                await supportingStore.getState().loadTrashedItems();
+              }}
               onMoveQuestionToDiscipline={(questionId, targetDisciplineId) =>
                 coreStore.getState().moveQuestionToDiscipline(questionId, targetDisciplineId)
               }
@@ -552,6 +571,10 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               disciplines={disciplines}
               questions={questions}
               onCreateSimulation={(input) => coreStore.getState().createSimulation(input)}
+              onDeleteSimulation={async (simulationId) => {
+                await coreStore.getState().trashSimulation(simulationId);
+                await supportingStore.getState().loadTrashedItems();
+              }}
               onStartAttempt={(simulationId) => coreStore.getState().startAttempt(simulationId)}
               onSwitchAttempt={(attemptId) => coreStore.getState().switchActiveAttempt(attemptId)}
             />
@@ -970,6 +993,18 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                         >
                           Ver chunks
                         </button>
+                        <button
+                          type="button"
+                          aria-label={`Excluir material ${mat.title}`}
+                          onClick={() => supportingStore.getState().trashStudyMaterial(mat.id).catch(() => {})}
+                          className="px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer"
+                          style={{
+                            borderColor: 'var(--status-danger, #ef4444)',
+                            color: 'var(--status-danger, #ef4444)',
+                          }}
+                        >
+                          Excluir
+                        </button>
                       </div>
                     </li>
                   ))}
@@ -1133,15 +1168,41 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
           <section aria-labelledby="life-heading" className="space-y-6">
             <header className="border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
               <h2 id="life-heading" className="text-2xl font-bold tracking-tight">Lixeira & Backup Atômico</h2>
-              <p className="text-sm opacity-75 mt-1">Exclusão em cascata atômica e detecção de duplicatas (BC-06)</p>
+              <p className="text-sm opacity-75 mt-1">Exclusão em cascata atômica, restauração, tombstones e snapshots locais (BC-06)</p>
             </header>
 
-            <div className="p-4 rounded-xl border space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
-              <h3 className="font-semibold text-sm">Lixeira com Cascade Soft-Delete</h3>
-              <p className="text-xs opacity-75">
-                Exclusão com preservação de lote (TrashBatchId) para reversão e restauração integral.
-              </p>
-            </div>
+            <LifecycleBackupPanel
+              trashedItems={trashedItems}
+              backupSnapshots={backupSnapshots}
+              isProcessing={isProcessingLifecycle}
+              error={lifecycleError}
+              successMessage={lifecycleSuccessMessage}
+              onRestoreItem={async (entityType, id) => {
+                await supportingStore.getState().restoreTrashedItem(entityType, id);
+                await Promise.all([
+                  coreStore.getState().loadDisciplines(),
+                  coreStore.getState().loadQuestions(),
+                  coreStore.getState().loadSimulations(),
+                ]);
+              }}
+              onRestoreBatch={async (trashBatchId) => {
+                await supportingStore.getState().restoreBatchFromTrash(trashBatchId);
+                await Promise.all([
+                  coreStore.getState().loadDisciplines(),
+                  coreStore.getState().loadQuestions(),
+                  coreStore.getState().loadSimulations(),
+                ]);
+              }}
+              onPermanentlyDeleteItem={async (entityType, id) => {
+                await supportingStore.getState().permanentlyDeleteTrashedItem(entityType, id);
+              }}
+              onCreateManualBackup={async (label) => {
+                await supportingStore.getState().createManualBackup(label);
+              }}
+              onRestoreBackup={async (backupId) => {
+                await supportingStore.getState().restoreBackupSnapshot(backupId);
+              }}
+            />
           </section>
         );
 

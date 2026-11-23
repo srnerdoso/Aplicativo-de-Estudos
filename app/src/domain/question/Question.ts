@@ -479,6 +479,18 @@ export class Question extends AggregateRoot<string> {
     this._syncMetadata = nextSync;
   }
 
+  public updateDifficulty(
+    difficulty: DifficultyLevelType | DifficultyLevelVo | string,
+    nextSync: SyncMetadata
+  ): void {
+    this.assertNotTrashed('update difficulty');
+    this._difficulty =
+      difficulty instanceof DifficultyLevelVo
+        ? difficulty
+        : DifficultyLevelVo.from(difficulty);
+    this._syncMetadata = nextSync;
+  }
+
   /**
    * UC-09: Reclassify question thematic classifications (Q-03, Q-06, Q-10).
    * Does NOT mutate any existing QuestionSnapshot (Guardrail 4).
