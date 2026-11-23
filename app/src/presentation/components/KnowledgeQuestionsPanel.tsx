@@ -9,6 +9,121 @@ import { QuestionType } from '../../domain/question/QuestionSnapshot';
 
 export const UNASSIGNED_DISCIPLINE_FILTER = '__unassigned__';
 export const LONG_PRESS_DELAY_MS = 500;
+export const DEFAULT_QUESTIONS_PAGE_SIZE = 10;
+export const DEFAULT_DISCIPLINES_PAGE_SIZE = 6;
+export const PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;
+
+export interface PaginationResult<T> {
+  items: ReadonlyArray<T>;
+  currentPage: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  startItem: number;
+  endItem: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+}
+
+export function paginateItems<T>(
+  items: ReadonlyArray<T>,
+  page: number,
+  pageSize: number
+): PaginationResult<T> {
+  const safePageSize = Math.max(1, Math.floor(pageSize) || 1);
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safePageSize));
+  const currentPage = Math.min(Math.max(1, Math.floor(page) || 1), totalPages);
+  const startIndex = (currentPage - 1) * safePageSize;
+  const sliced = items.slice(startIndex, startIndex + safePageSize);
+
+  return {
+    items: sliced,
+    currentPage,
+    pageSize: safePageSize,
+    totalItems,
+    totalPages,
+    startItem: totalItems === 0 ? 0 : startIndex + 1,
+    endItem: totalItems === 0 ? 0 : startIndex + sliced.length,
+    hasPrevious: currentPage > 1,
+    hasNext: currentPage < totalPages,
+  };
+}
+
+export interface PaginationState {
+  page: number;
+  pageSize: number;
+}
+
+export type PaginationAction =
+  | { type: 'NEXT_PAGE'; totalPages: number }
+  | { type: 'PREV_PAGE' }
+  | { type: 'SET_PAGE'; page: number; totalPages: number }
+  | { type: 'SET_PAGE_SIZE'; pageSize: number }
+  | { type: 'RESET' };
+
+export function paginationReducer(
+  state: PaginationState,
+  action: PaginationAction
+): PaginationState {
+  switch (action.type) {
+    case 'NEXT_PAGE':
+      return {
+        ...state,
+        page: Math.min(state.page + 1, Math.max(1, action.totalPages)),
+      };
+    case 'PREV_PAGE':
+      return {
+        ...state,
+        page: Math.max(1, state.page - 1),
+      };
+    case 'SET_PAGE':
+      return {
+        ...state,
+        page: Math.min(Math.max(1, action.page), Math.max(1, action.totalPages)),
+      };
+    case 'SET_PAGE_SIZE':
+      return {
+        page: 1,
+        pageSize: Math.max(1, action.pageSize),
+      };
+    case 'RESET':
+      return {
+        ...state,
+        page: 1,
+      };
+    default:
+      return state;
+  }
+}
+
+export type DisciplineExpansionAction =
+  | { type: 'TOGGLE'; disciplineId: string }
+  | { type: 'EXPAND'; disciplineId: string }
+  | { type: 'COLLAPSE'; disciplineId: string }
+  | { type: 'COLLAPSE_ALL' };
+
+export function disciplineExpansionReducer(
+  expandedIds: ReadonlyArray<string>,
+  action: DisciplineExpansionAction
+): string[] {
+  switch (action.type) {
+    case 'TOGGLE':
+      return expandedIds.includes(action.disciplineId)
+        ? expandedIds.filter((id) => id !== action.disciplineId)
+        : [...expandedIds, action.disciplineId];
+    case 'EXPAND':
+      return expandedIds.includes(action.disciplineId)
+        ? [...expandedIds]
+        : [...expandedIds, action.disciplineId];
+    case 'COLLAPSE':
+      return expandedIds.filter((id) => id !== action.disciplineId);
+    case 'COLLAPSE_ALL':
+      return [];
+    default:
+      return [...expandedIds];
+  }
+}
 
 export type DisciplinePopoverMode = 'menu' | 'rename' | 'confirm_delete';
 
@@ -330,6 +445,11 @@ export interface KnowledgeQuestionsPanelProps {
     questionId: string,
     targetDisciplineId: string
   ) => Promise<QuestionDto>;
+  initialExpandedDisciplineIds?: ReadonlyArray<string>;
+  questionsPageSize?: number;
+  initialQuestionsPage?: number;
+  disciplinesPageSize?: number;
+  initialDisciplinesPage?: number;
 }
 
 type CreatableQuestionType = 'single_choice' | 'multiple_choice' | 'true_false' | 'open_ended';
@@ -407,6 +527,11 @@ export function KnowledgeQuestionsPanel({
   onUpdateQuestion,
   onDeleteQuestion,
   onMoveQuestionToDiscipline,
+  initialExpandedDisciplineIds,
+  questionsPageSize,
+  initialQuestionsPage,
+  disciplinesPageSize,
+  initialDisciplinesPage,
 }: KnowledgeQuestionsPanelProps) {
   // Section 1 — Disciplines state
   const [newDisciplineName, setNewDisciplineName] = useState('');
@@ -415,6 +540,21 @@ export function KnowledgeQuestionsPanel({
   const [disciplineSuccess, setDisciplineSuccess] = useState<string | null>(null);
   const [popoverState, dispatchPopover] = useReducer(disciplinePopoverReducer, null);
   const popoverContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Issue #49 — On-demand discipline expansion & pagination state
+  const [expandedDisciplineIds, dispatchExpansion] = useReducer(
+    disciplineExpansionReducer,
+    initialExpandedDisciplineIds ? [...initialExpandedDisciplineIds] : []
+  );
+  const [disciplinesPagination, dispatchDisciplinesPagination] = useReducer(paginationReducer, {
+    page: initialDisciplinesPage ?? 1,
+    pageSize: disciplinesPageSize ?? DEFAULT_DISCIPLINES_PAGE_SIZE,
+  });
+  const [questionsPagination, dispatchQuestionsPagination] = useReducer(paginationReducer, {
+    page: initialQuestionsPage ?? 1,
+    pageSize: questionsPageSize ?? DEFAULT_QUESTIONS_PAGE_SIZE,
+  });
+  const hasMountedFilterRef = useRef(false);
 
   const longPressController = useMemo(
     () =>
@@ -570,6 +710,50 @@ export function KnowledgeQuestionsPanel({
     if (selectedDisciplineId === UNASSIGNED_DISCIPLINE_FILTER) return 'Sem disciplina';
     return disciplineNameMap.get(selectedDisciplineId) ?? selectedDisciplineId;
   }, [selectedDisciplineId, disciplineNameMap]);
+
+  useEffect(() => {
+    if (!hasMountedFilterRef.current) {
+      hasMountedFilterRef.current = true;
+      return;
+    }
+    dispatchQuestionsPagination({ type: 'RESET' });
+  }, [selectedDisciplineId, searchQuery]);
+
+  const questionsByDiscipline = useMemo(() => {
+    const map = new Map<string, QuestionDto[]>();
+    for (const q of questions) {
+      const discIds = new Set(q.classifications.map((c) => c.disciplineId).filter(Boolean));
+      for (const id of discIds) {
+        const list = map.get(id);
+        if (list) {
+          list.push(q);
+        } else {
+          map.set(id, [q]);
+        }
+      }
+    }
+    return map;
+  }, [questions]);
+
+  const paginatedDisciplines = useMemo(
+    () =>
+      paginateItems(
+        disciplines,
+        disciplinesPagination.page,
+        disciplinesPagination.pageSize
+      ),
+    [disciplines, disciplinesPagination.page, disciplinesPagination.pageSize]
+  );
+
+  const paginatedQuestions = useMemo(
+    () =>
+      paginateItems(
+        filteredQuestions,
+        questionsPagination.page,
+        questionsPagination.pageSize
+      ),
+    [filteredQuestions, questionsPagination.page, questionsPagination.pageSize]
+  );
 
   const handleCreateDiscipline = async (e: FormEvent) => {
     e.preventDefault();
@@ -1120,6 +1304,202 @@ export function KnowledgeQuestionsPanel({
             </button>
           )}
         </div>
+
+        {/* Lista expansível sob demanda de disciplinas (Issue #49) */}
+        {disciplines.length > 0 && (
+          <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-75">
+              <span>Detalhes por disciplina (expansão sob demanda)</span>
+              <span>
+                Exibindo {paginatedDisciplines.startItem}–{paginatedDisciplines.endItem} de{' '}
+                {paginatedDisciplines.totalItems}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {paginatedDisciplines.items.map((d) => {
+                const isExpanded = expandedDisciplineIds.includes(d.id);
+                const panelId = `kq-discipline-details-${d.id}`;
+                const discQuestions = questionsByDiscipline.get(d.id) ?? [];
+                const activeCount = discQuestions.filter((q) => !q.isDraft).length;
+                const draftCount = discQuestions.length - activeCount;
+
+                return (
+                  <div
+                    key={`accordion-${d.id}`}
+                    className="rounded-lg border overflow-hidden"
+                    style={{
+                      borderColor: isExpanded
+                        ? 'var(--accent-primary)'
+                        : 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-sm font-semibold truncate">{d.name}</span>
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          {discQuestions.length}{' '}
+                          {discQuestions.length === 1 ? 'questão' : 'questões'}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={panelId}
+                        aria-label={
+                          isExpanded
+                            ? `Recolher detalhes de ${d.name}`
+                            : `Expandir detalhes de ${d.name}`
+                        }
+                        onClick={() =>
+                          dispatchExpansion({ type: 'TOGGLE', disciplineId: d.id })
+                        }
+                        className="px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer transition-colors"
+                        style={
+                          isExpanded
+                            ? {
+                                backgroundColor: 'var(--accent-primary)',
+                                color: 'var(--accent-primary-fg)',
+                                borderColor: 'var(--accent-primary)',
+                              }
+                            : {
+                                backgroundColor: 'var(--bg-elevated, transparent)',
+                                color: 'var(--text-primary)',
+                                borderColor: 'var(--border-subtle)',
+                              }
+                        }
+                      >
+                        {isExpanded ? 'Recolher' : 'Expandir'}
+                      </button>
+                    </div>
+
+                    {isExpanded && (
+                      <div
+                        id={panelId}
+                        role="region"
+                        aria-label={`Detalhes da disciplina ${d.name}`}
+                        className="px-3 pb-3 pt-2 border-t space-y-2.5 text-xs"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-elevated, var(--bg-surface))',
+                        }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-3 opacity-85">
+                            {d.code && (
+                              <span>
+                                Código: <strong>{d.code}</strong>
+                              </span>
+                            )}
+                            <span>
+                              Ativas: <strong>{activeCount}</strong>
+                            </span>
+                            <span>
+                              Rascunhos: <strong>{draftCount}</strong>
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onSelectDiscipline(d.id)}
+                            className="px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer"
+                            style={{
+                              borderColor: 'var(--accent-primary)',
+                              color: 'var(--accent-primary)',
+                            }}
+                          >
+                            Filtrar no banco
+                          </button>
+                        </div>
+
+                        {d.description && d.description.trim().length > 0 && (
+                          <p className="opacity-85 leading-relaxed">{d.description}</p>
+                        )}
+
+                        {discQuestions.length === 0 ? (
+                          <p className="opacity-70 italic">
+                            Nenhuma questão associada a esta disciplina.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1">
+                            {discQuestions.slice(0, 5).map((q) => (
+                              <li
+                                key={`disc-preview-${d.id}-${q.id}`}
+                                className="px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2"
+                                style={{
+                                  borderColor: 'var(--border-subtle)',
+                                  backgroundColor: 'var(--bg-surface)',
+                                }}
+                              >
+                                <span className="truncate">{q.statement}</span>
+                                <span className="shrink-0 opacity-75">
+                                  {formatDifficulty(q.difficulty)}
+                                </span>
+                              </li>
+                            ))}
+                            {discQuestions.length > 5 && (
+                              <li className="text-[11px] opacity-75 pt-0.5">
+                                + {discQuestions.length - 5} questão(ões) adicional(is). Use
+                                &ldquo;Filtrar no banco&rdquo; para navegar por todas.
+                              </li>
+                            )}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {paginatedDisciplines.totalPages > 1 && (
+              <nav
+                aria-label="Paginação de disciplinas"
+                className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs"
+              >
+                <span className="opacity-80">
+                  Página {paginatedDisciplines.currentPage} de {paginatedDisciplines.totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!paginatedDisciplines.hasPrevious}
+                    onClick={() => dispatchDisciplinesPagination({ type: 'PREV_PAGE' })}
+                    className="px-2.5 py-1 rounded-md border font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    Anterior
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!paginatedDisciplines.hasNext}
+                    onClick={() =>
+                      dispatchDisciplinesPagination({
+                        type: 'NEXT_PAGE',
+                        totalPages: paginatedDisciplines.totalPages,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-md border font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    Próxima
+                  </button>
+                </div>
+              </nav>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Seção 2 — Cadastrar Nova Questão (UC-04) */}
@@ -1462,7 +1842,7 @@ export function KnowledgeQuestionsPanel({
           </div>
         ) : (
           <div className="space-y-4">
-            {filteredQuestions.map((q) => {
+            {paginatedQuestions.items.map((q) => {
               const currentDisciplineId = getPrimaryDisciplineId(q);
               const currentDisciplineName = currentDisciplineId
                 ? disciplineNameMap.get(currentDisciplineId) ?? currentDisciplineId
@@ -1999,6 +2379,81 @@ export function KnowledgeQuestionsPanel({
                 </article>
               );
             })}
+
+            {/* Controles de paginação do Banco de Questões (Issue #49) */}
+            <nav
+              aria-label="Paginação de questões"
+              className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t text-xs"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="opacity-80">
+                  Exibindo {paginatedQuestions.startItem}–{paginatedQuestions.endItem} de{' '}
+                  {paginatedQuestions.totalItems}
+                </span>
+                <label
+                  htmlFor="kq-questions-page-size"
+                  className="inline-flex items-center gap-1.5 opacity-85"
+                >
+                  <span>Por página:</span>
+                  <select
+                    id="kq-questions-page-size"
+                    value={questionsPagination.pageSize}
+                    onChange={(e) =>
+                      dispatchQuestionsPagination({
+                        type: 'SET_PAGE_SIZE',
+                        pageSize: Number(e.target.value),
+                      })
+                    }
+                    className="px-2 py-1 rounded-md border text-xs"
+                    style={SELECT_STYLE}
+                  >
+                    {PAGE_SIZE_OPTIONS.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="font-medium">
+                  Página {paginatedQuestions.currentPage} de {paginatedQuestions.totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={!paginatedQuestions.hasPrevious}
+                  onClick={() => dispatchQuestionsPagination({ type: 'PREV_PAGE' })}
+                  className="px-3 py-1.5 rounded-md border font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                    backgroundColor: 'var(--bg-surface)',
+                  }}
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={!paginatedQuestions.hasNext}
+                  onClick={() =>
+                    dispatchQuestionsPagination({
+                      type: 'NEXT_PAGE',
+                      totalPages: paginatedQuestions.totalPages,
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-md border font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                    backgroundColor: 'var(--bg-surface)',
+                  }}
+                >
+                  Próxima
+                </button>
+              </div>
+            </nav>
           </div>
         )}
       </section>

@@ -4,12 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { DisciplineDto } from '../../../application/knowledge/KnowledgeApplicationService';
 import { QuestionDto } from '../../../application/question/QuestionApplicationService';
 import {
+  DEFAULT_DISCIPLINES_PAGE_SIZE,
+  DEFAULT_QUESTIONS_PAGE_SIZE,
   DisciplineContextPopover,
   KnowledgeQuestionsPanel,
   LONG_PRESS_DELAY_MS,
   UNASSIGNED_DISCIPLINE_FILTER,
   createLongPressController,
+  disciplineExpansionReducer,
   disciplinePopoverReducer,
+  paginateItems,
+  paginationReducer,
   shouldClosePopoverOnKeyDown,
   shouldClosePopoverOnOutsideTarget,
 } from '../KnowledgeQuestionsPanel';
@@ -375,5 +380,192 @@ describe('KnowledgeQuestionsPanel component', () => {
     expect(confirmHtml).toContain('Confirmar exclusão');
     expect(confirmHtml).toContain('Cancelar');
     expect(confirmHtml).toContain('lixeira');
+  });
+
+  // Issue #49 — On-demand discipline expansion & pagination
+  it('starts all disciplines collapsed by default with accessible Expandir buttons (aria-expanded="false")', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(KnowledgeQuestionsPanel, {
+        disciplines,
+        questions,
+        selectedDisciplineId: null,
+        ...baseCallbacks,
+      }),
+    );
+
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Expandir detalhes de Direito Constitucional');
+    expect(html).toContain('Expandir detalhes de Matemática Financeira');
+    // Details panel should NOT be mounted when collapsed
+    expect(html).not.toContain('id="kq-discipline-details-disc-dir"');
+    expect(html).not.toContain('id="kq-discipline-details-disc-mat"');
+  });
+
+  it('mounts discipline details and associated questions on demand when expanded', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(KnowledgeQuestionsPanel, {
+        disciplines,
+        questions,
+        selectedDisciplineId: null,
+        initialExpandedDisciplineIds: ['disc-dir'],
+        ...baseCallbacks,
+      }),
+    );
+
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('Recolher detalhes de Direito Constitucional');
+    expect(html).toContain('id="kq-discipline-details-disc-dir"');
+    expect(html).toContain('Filtrar no banco');
+    // Second discipline remains collapsed
+    expect(html).not.toContain('id="kq-discipline-details-disc-mat"');
+  });
+
+  it('toggles, expands, collapses, and collapses all disciplines via disciplineExpansionReducer', () => {
+    const initial: string[] = [];
+    const expanded1 = disciplineExpansionReducer(initial, {
+      type: 'TOGGLE',
+      disciplineId: 'disc-dir',
+    });
+    expect(expanded1).toEqual(['disc-dir']);
+
+    const expanded2 = disciplineExpansionReducer(expanded1, {
+      type: 'EXPAND',
+      disciplineId: 'disc-mat',
+    });
+    expect(expanded2).toEqual(['disc-dir', 'disc-mat']);
+
+    // Idempotent EXPAND
+    expect(
+      disciplineExpansionReducer(expanded2, { type: 'EXPAND', disciplineId: 'disc-mat' }),
+    ).toEqual(['disc-dir', 'disc-mat']);
+
+    const collapsed1 = disciplineExpansionReducer(expanded2, {
+      type: 'TOGGLE',
+      disciplineId: 'disc-dir',
+    });
+    expect(collapsed1).toEqual(['disc-mat']);
+
+    const collapsedAll = disciplineExpansionReducer(collapsed1, { type: 'COLLAPSE_ALL' });
+    expect(collapsedAll).toEqual([]);
+  });
+
+  it('paginates items accurately, clamping page bounds and computing display ranges', () => {
+    const items = Array.from({ length: 23 }, (_, i) => `item-${i + 1}`);
+
+    const page1 = paginateItems(items, 1, 10);
+    expect(page1.currentPage).toBe(1);
+    expect(page1.totalPages).toBe(3);
+    expect(page1.totalItems).toBe(23);
+    expect(page1.startItem).toBe(1);
+    expect(page1.endItem).toBe(10);
+    expect(page1.hasPrevious).toBe(false);
+    expect(page1.hasNext).toBe(true);
+    expect(page1.items).toHaveLength(10);
+    expect(page1.items[0]).toBe('item-1');
+    expect(page1.items[9]).toBe('item-10');
+
+    const page3 = paginateItems(items, 3, 10);
+    expect(page3.currentPage).toBe(3);
+    expect(page3.startItem).toBe(21);
+    expect(page3.endItem).toBe(23);
+    expect(page3.hasPrevious).toBe(true);
+    expect(page3.hasNext).toBe(false);
+    expect(page3.items).toHaveLength(3);
+
+    // Out-of-bounds page clamps to last page
+    const clamped = paginateItems(items, 99, 10);
+    expect(clamped.currentPage).toBe(3);
+
+    // Empty list returns safe defaults
+    const empty = paginateItems([], 1, 10);
+    expect(empty.currentPage).toBe(1);
+    expect(empty.totalPages).toBe(1);
+    expect(empty.startItem).toBe(0);
+    expect(empty.endItem).toBe(0);
+    expect(empty.items).toEqual([]);
+  });
+
+  it('navigates pages and resets to page 1 on filter/search change or page size change via paginationReducer', () => {
+    let state = { page: 1, pageSize: DEFAULT_QUESTIONS_PAGE_SIZE };
+
+    state = paginationReducer(state, { type: 'NEXT_PAGE', totalPages: 3 });
+    expect(state.page).toBe(2);
+
+    state = paginationReducer(state, { type: 'NEXT_PAGE', totalPages: 3 });
+    expect(state.page).toBe(3);
+
+    // Cannot exceed totalPages
+    state = paginationReducer(state, { type: 'NEXT_PAGE', totalPages: 3 });
+    expect(state.page).toBe(3);
+
+    state = paginationReducer(state, { type: 'PREV_PAGE' });
+    expect(state.page).toBe(2);
+
+    // Reset on search/filter change
+    state = paginationReducer(state, { type: 'RESET' });
+    expect(state.page).toBe(1);
+
+    // Changing pageSize also resets to page 1
+    state = paginationReducer({ page: 3, pageSize: 10 }, { type: 'SET_PAGE_SIZE', pageSize: 20 });
+    expect(state).toEqual({ page: 1, pageSize: 20 });
+  });
+
+  it('renders only the current page of questions and disciplines with pagination controls', () => {
+    const manyDisciplines = Array.from({ length: 8 }, (_, i) =>
+      makeDiscipline(`disc-${i + 1}`, `Disciplina ${i + 1}`),
+    );
+    const manyQuestions = Array.from({ length: 12 }, (_, i) =>
+      makeQuestion({
+        id: `q-pag-${i + 1}`,
+        statement: `Enunciado paginado número ${i + 1}`,
+        classifications: [
+          { disciplineId: 'disc-1', subjectId: null, subtopicId: null, isPrimary: true },
+        ],
+      }),
+    );
+
+    const htmlPage1 = renderToStaticMarkup(
+      React.createElement(KnowledgeQuestionsPanel, {
+        disciplines: manyDisciplines,
+        questions: manyQuestions,
+        selectedDisciplineId: null,
+        questionsPageSize: 5,
+        initialQuestionsPage: 1,
+        disciplinesPageSize: DEFAULT_DISCIPLINES_PAGE_SIZE,
+        initialDisciplinesPage: 1,
+        ...baseCallbacks,
+      }),
+    );
+
+    // Questions page 1: 1..5 mounted, 6..12 NOT mounted
+    expect(htmlPage1).toContain('Enunciado paginado número 1');
+    expect(htmlPage1).toContain('Enunciado paginado número 5');
+    expect(htmlPage1).not.toContain('Enunciado paginado número 6');
+    expect(htmlPage1).toContain('Página 1 de 3');
+    expect(htmlPage1).toContain('Exibindo 1–5 de 12');
+
+    // Disciplines page 1: 1..6 mounted in accordion, 7..8 NOT mounted
+    expect(htmlPage1).toContain('Expandir detalhes de Disciplina 1');
+    expect(htmlPage1).toContain('Expandir detalhes de Disciplina 6');
+    expect(htmlPage1).not.toContain('Expandir detalhes de Disciplina 7');
+
+    // Questions page 2: 6..10 mounted, 1..5 NOT mounted
+    const htmlPage2 = renderToStaticMarkup(
+      React.createElement(KnowledgeQuestionsPanel, {
+        disciplines: manyDisciplines,
+        questions: manyQuestions,
+        selectedDisciplineId: null,
+        questionsPageSize: 5,
+        initialQuestionsPage: 2,
+        ...baseCallbacks,
+      }),
+    );
+
+    expect(htmlPage2).toContain('Enunciado paginado número 6');
+    expect(htmlPage2).toContain('Enunciado paginado número 10');
+    expect(htmlPage2).not.toContain('Enunciado paginado número 1<');
+    expect(htmlPage2).not.toContain('aria-label="Questão q-pag-1"');
+    expect(htmlPage2).toContain('Página 2 de 3');
+    expect(htmlPage2).toContain('Exibindo 6–10 de 12');
   });
 });
