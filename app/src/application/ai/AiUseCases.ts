@@ -161,6 +161,14 @@ const DRAFT_QUESTION_SCHEMA_PROPERTIES: Record<string, unknown> = {
   },
   difficulty: { type: 'string', enum: ['easy', 'medium', 'hard', 'very_hard'] },
   disciplineId: { type: 'string' },
+  proposedDiscipline: {
+    type: 'object',
+    properties: {
+      name: { type: 'string' },
+      subjectName: { type: 'string' },
+    },
+    required: ['name'],
+  },
   subjectId: { type: 'string' },
   subtopicId: { type: 'string' },
   explanation: { type: 'string' },
@@ -299,6 +307,14 @@ export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
         description: { type: 'string' },
         mode: { type: 'string', enum: ['manual', 'criteria', 'recovery'] },
         questionIds: { type: 'array', items: { type: 'string' } },
+        proposedDiscipline: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            subjectName: { type: 'string' },
+          },
+          required: ['name'],
+        },
         newQuestions: {
           type: 'array',
           items: {
@@ -401,10 +417,10 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
     description:
       'Propõe simulados personalizados em rascunho (staging) com base no histórico de desempenho e no banco de questões, exigindo aprovação explícita antes da criação.',
     manifest: {
-      version: '1.0.0',
+      version: '1.1.0',
       targetAgent: 'performance_analyst',
       systemPromptTemplate:
-        'Analise o desempenho do aluno e selecione questões relevantes para propor um simulado em staging via create_draft_simulation. Nunca crie o simulado diretamente sem aprovação explícita do usuário.',
+        'Analise o desempenho do aluno e selecione questões relevantes para propor um simulado em staging via create_draft_simulation. Informe disciplineId quando conhecido ou proposedDiscipline ({ name }) quando uma nova disciplina precisar ser criada. Para newQuestions, respeite a preferência do aluno sobre gabarito/ordem aleatórios (variando correctOptionId entre A/B/C/D ou true/false com shuffleLocked: false, exceto alternativas pinned) ou fixos (shuffleLocked: true). Nunca crie o simulado diretamente sem aprovação explícita do usuário.',
       allowedTools: ['search_questions', 'get_performance', 'create_draft_simulation'],
     },
   },
@@ -415,10 +431,10 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
     description:
       'Elabora questões inéditas em rascunho (staging) fundamentadas nos materiais locais e no banco de questões, exigindo aprovação explícita antes da publicação.',
     manifest: {
-      version: '1.0.0',
+      version: '1.1.0',
       targetAgent: 'question_generator',
       systemPromptTemplate:
-        'Consulte os materiais e questões existentes para propor novas questões em staging via create_draft_question. Nunca salve questões diretamente sem aprovação explícita do usuário.',
+        'Consulte os materiais e questões existentes para propor novas questões em staging via create_draft_question. Antes de chamar create_draft_question, se o aluno ainda não especificou se prefere gabarito e ordem das alternativas aleatórios ou fixos, pergunte diretamente. Para modo aleatório, varie correctOptionId entre A/B/C/D (ou true/false) e defina shuffleLocked: false (marcando pinned: true apenas em alternativas âncora como "Todas as anteriores"). Para modo fixo, defina shuffleLocked: true. Informe disciplineId ou proposedDiscipline ({ name }) quando aplicável. Nunca salve questões diretamente sem aprovação explícita do usuário.',
       allowedTools: ['search_documents', 'search_questions', 'create_draft_question'],
     },
   },
@@ -1070,11 +1086,58 @@ export class AiApplicationService {
     return this.skillRepo.listAll();
   }
 
+  private static isSkillManifestUpToDate(
+    current: SkillManifest,
+    expected: SkillManifest,
+  ): boolean {
+    return (
+      current.version === expected.version &&
+      current.targetAgent === expected.targetAgent &&
+      current.systemPromptTemplate === expected.systemPromptTemplate &&
+      current.allowedTools.length === expected.allowedTools.length &&
+      current.allowedTools.every((tool, idx) => tool === expected.allowedTools[idx])
+    );
+  }
+
   public async ensureBuiltinSkills(): Promise<Skill[]> {
+    const existingAll = await this.skillRepo.listAll();
+    const existingBySlug = new Map(existingAll.map((s) => [s.slug, s]));
+
+    const needsWrite = BUILTIN_SKILLS_SEED.some((seed) => {
+      const existing = existingBySlug.get(seed.slug);
+      if (!existing) return true;
+      if (
+        existing.isBuiltin &&
+        !AiApplicationService.isSkillManifestUpToDate(existing.manifest, seed.manifest)
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (!needsWrite) {
+      return existingAll;
+    }
+
     return this.uow.execute(async (txId) => {
       for (const seed of BUILTIN_SKILLS_SEED) {
         const existing = await this.skillRepo.findBySlug(seed.slug, txId);
-        if (existing) continue;
+        if (existing) {
+          if (
+            existing.isBuiltin &&
+            !AiApplicationService.isSkillManifestUpToDate(existing.manifest, seed.manifest)
+          ) {
+            const nowIso = new Date().toISOString();
+            existing.updateManifest(
+              seed.manifest,
+              this.nextSyncRevision(existing.syncMetadata.syncRevision),
+              `hash-skill-${seed.slug}-${seed.manifest.version}`,
+              nowIso,
+            );
+            await this.skillRepo.save(existing, txId);
+          }
+          continue;
+        }
 
         const nowIso = new Date().toISOString();
         const meta = SyncMetadata.createInitial(

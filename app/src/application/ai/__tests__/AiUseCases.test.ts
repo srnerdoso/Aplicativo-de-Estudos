@@ -535,3 +535,60 @@ describe('AiApplicationService — Material Discovery & Reading Catalog (Issue #
     ]);
   });
 });
+
+describe('AiApplicationService — ensureBuiltinSkills short-circuit & migration (Issues #35 & #44)', () => {
+  it('short-circuits without calling uow.execute when all builtin skills already exist and match seed', async () => {
+    const bus = new InProcessEventBus();
+    const skillRepo = new InMemorySkillRepository();
+    const convRepo = new InMemoryConversationRepository();
+    const uow = new InMemoryUnitOfWork(bus, [skillRepo, convRepo]);
+    const clock = new HybridLogicalClock('dev-issue-35');
+    const aiProvider = new FakeAiProvider();
+    const aiApp = new AiApplicationService(uow, skillRepo, convRepo, aiProvider, clock);
+
+    // First call seeds inside uow.execute
+    const seeded = await aiApp.ensureBuiltinSkills();
+    expect(seeded.length).toBeGreaterThanOrEqual(BUILTIN_SKILLS_SEED.length);
+
+    const executeSpy = vi.spyOn(uow, 'execute');
+
+    // Second call must read-only short-circuit without opening a write transaction
+    const again = await aiApp.ensureBuiltinSkills();
+    expect(again).toHaveLength(seeded.length);
+    expect(executeSpy).not.toHaveBeenCalled();
+  });
+
+  it('updates outdated builtin skill manifest while preserving enabled state', async () => {
+    const bus = new InProcessEventBus();
+    const skillRepo = new InMemorySkillRepository();
+    const convRepo = new InMemoryConversationRepository();
+    const uow = new InMemoryUnitOfWork(bus, [skillRepo, convRepo]);
+    const clock = new HybridLogicalClock('dev-issue-35-mig');
+    const aiProvider = new FakeAiProvider();
+    const aiApp = new AiApplicationService(uow, skillRepo, convRepo, aiProvider, clock);
+
+    await aiApp.ensureBuiltinSkills();
+    const targetSeed = BUILTIN_SKILLS_SEED.find((s) => s.slug === 'gerador-questoes')!;
+    const existing = await skillRepo.findBySlug('gerador-questoes');
+    expect(existing).not.toBeNull();
+
+    // Disable it and downgrade its prompt template to simulate an older DB seed
+    await aiApp.toggleSkillEnabled(existing!.id, false);
+    const downgraded = (await skillRepo.findBySlug('gerador-questoes'))!;
+    (downgraded as unknown as { _manifest: typeof targetSeed.manifest })._manifest = {
+      ...targetSeed.manifest,
+      version: '0.9.0',
+      systemPromptTemplate: 'Old prompt template',
+    };
+    await skillRepo.save(downgraded);
+
+    const executeSpy = vi.spyOn(uow, 'execute');
+    const migrated = await aiApp.ensureBuiltinSkills();
+    expect(executeSpy).toHaveBeenCalledTimes(1);
+
+    const updated = migrated.find((s) => s.slug === 'gerador-questoes')!;
+    expect(updated.manifest.systemPromptTemplate).toBe(targetSeed.manifest.systemPromptTemplate);
+    expect(updated.manifest.version).toBe(targetSeed.manifest.version);
+    expect(updated.enabled).toBe(false);
+  });
+});

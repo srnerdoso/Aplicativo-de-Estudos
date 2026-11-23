@@ -4,8 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { StagedOperation } from '../../../domain/ai/AiDomainModels';
 import {
   StagedOperationsPanel,
+  normalizeEscapedText,
   removeNewQuestionFromSimulationPayload,
+  toggleQuestionShuffleLockedInPayload,
   updateNewQuestionStatementInSimulationPayload,
+  updateQuestionCorrectOptionInPayload,
 } from '../StagedOperationsPanel';
 
 describe('StagedOperationsPanel', () => {
@@ -267,5 +270,100 @@ describe('StagedOperationsPanel', () => {
     expect(removed.questionIds).toEqual(['q-existing']);
     expect(removed.newQuestions).toHaveLength(1);
     expect(removed.newQuestions[0].statement).toBe('Enunciado 2');
+  });
+
+  it('renders expandable details per newQuestion without duplicating statement, normalizes \\\\n and fenced code blocks (Issue #37)', () => {
+    const operations: StagedOperation[] = [
+      {
+        operationId: 'op-sim-expand',
+        kind: 'create_draft_simulation',
+        summary: 'Simulado com detalhes expansíveis',
+        payloadJson: JSON.stringify({
+          title: 'Simulado Algoritmos',
+          mode: 'manual',
+          proposedDiscipline: { name: 'Direito Penal' },
+          newQuestions: [
+            {
+              statement: 'Analise o trecho:\\n```ts\\nconst x = 1;\\n```',
+              kind: 'single_choice',
+              difficulty: 'medium',
+              options: [
+                { id: 'A', text: 'Valor 1' },
+                { id: 'B', text: 'Nenhuma das anteriores', pinned: true },
+              ],
+              correctOptionId: 'A',
+              shuffleLocked: false,
+              explanation: 'Linha 1\\nLinha 2',
+            },
+          ],
+        }),
+        status: 'pending_review',
+        createdAt: '2026-11-23T10:00:00Z',
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      React.createElement(StagedOperationsPanel, {
+        operations,
+        onApprove: vi.fn(),
+        onReject: vi.fn(),
+        onUpdatePayload: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('Será criada a disciplina: Direito Penal');
+    expect(html).toContain('Expandir todas');
+    expect(html).toContain('<details');
+    expect(html).toContain('Ver alternativas e gabarito');
+    expect(html).toContain('<pre');
+    expect(html).toContain('<code>const x = 1;');
+    expect(html).toContain('Valor 1');
+    expect(html).toContain('📌 Fixada');
+    expect(html).toContain('🎲 Alternativas Embaralháveis (Aleatório)');
+    expect(html).toContain('Comentário / Explicação:');
+    expect(html).not.toContain('Linha 1\\nLinha 2');
+    expect(normalizeEscapedText('a\\nb')).toBe('a\nb');
+  });
+
+  it('shows accessible aria-live discipline created feedback upon simulation approval (Issue #38) and toggles shuffleLocked/correctOptionId (Issue #44)', () => {
+    const approvedOp: StagedOperation = {
+      operationId: 'op-sim-approved-disc',
+      kind: 'create_draft_simulation',
+      summary: 'Simulado aprovado com disciplina',
+      payloadJson: JSON.stringify({
+        title: 'Simulado Penal',
+        proposedDiscipline: { name: 'Direito Penal' },
+      }),
+      status: 'approved',
+      createdAt: '2026-11-23T10:00:00Z',
+      resolvedAt: '2026-11-23T10:01:00Z',
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(StagedOperationsPanel, {
+        operations: [approvedOp],
+        onApprove: vi.fn(),
+        onReject: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('Disciplina Direito Penal criada e simulado adicionado a ela');
+
+    const qPayload = JSON.stringify({
+      statement: 'Pergunta teste',
+      kind: 'single_choice',
+      options: [
+        { id: 'A', text: 'A' },
+        { id: 'B', text: 'B' },
+      ],
+      correctOptionId: 'A',
+      shuffleLocked: false,
+    });
+    const toggled = JSON.parse(toggleQuestionShuffleLockedInPayload(qPayload));
+    expect(toggled.shuffleLocked).toBe(true);
+
+    const updatedAnswer = JSON.parse(updateQuestionCorrectOptionInPayload(qPayload, 'B'));
+    expect(updatedAnswer.correctOptionId).toBe('B');
   });
 });

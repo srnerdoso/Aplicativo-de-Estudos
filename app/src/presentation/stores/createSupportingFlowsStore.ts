@@ -16,6 +16,7 @@ import {
   SpecialistAgentRole,
   StagedOperation,
 } from '../../domain/ai/AiDomainModels';
+import { PromptReferenceParser } from '../../domain/ai/PromptReferenceParser';
 import { AgentActivityStep } from '../../application/ai/AiUseCases';
 import { DuplicateCheckResult } from '../../domain/lifecycle/LifecycleDomainModels';
 import { SyncConflict, SyncItemDescriptor } from '../../domain/sync/SyncDomainModels';
@@ -149,7 +150,16 @@ export interface SupportingFlowsState {
   startNewConversation: () => void;
   startAiConversation: (id?: string, title?: string) => Promise<string>;
   renameConversation: (conversationId: string, newTitle: string) => Promise<void>;
-  sendAiMessage: (message: string, contextQuestionId?: string) => Promise<void>;
+  sendAiMessage: (
+    message: string,
+    contextQuestionIdOrOptions?:
+      | string
+      | {
+          contextQuestionId?: string;
+          skillIds?: ReadonlyArray<string>;
+          materialIds?: ReadonlyArray<string>;
+        },
+  ) => Promise<void>;
   generateQuestionDraft: (summary: string, questionDataJson: string) => Promise<StagedOperation>;
   resolveStagedOperation: (
     operationId: string,
@@ -611,7 +621,12 @@ export function createSupportingFlowsStore(
       }
     },
 
-    sendAiMessage: async (message, contextQuestionId) => {
+    sendAiMessage: async (message, contextQuestionIdOrOptions) => {
+      const options =
+        typeof contextQuestionIdOrOptions === 'string'
+          ? { contextQuestionId: contextQuestionIdOrOptions }
+          : contextQuestionIdOrOptions ?? {};
+      const contextQuestionId = options.contextQuestionId;
       let convId = get().activeConversationId;
       if (!convId) {
         convId = await get().startAiConversation();
@@ -676,9 +691,24 @@ export function createSupportingFlowsStore(
           };
         }
 
+        const parsedRefs = PromptReferenceParser.parse(message, {
+          skills: (get().skills ?? []).filter((s) => s.enabled),
+          materials: (get().studyMaterials ?? []).map((m) => ({ id: m.id, title: m.title })),
+        });
+        const combinedSkillIds = Array.from(
+          new Set([...(options.skillIds ?? []), ...parsedRefs.resolvedSkillIds]),
+        );
+        const combinedMaterialIds = Array.from(
+          new Set([...(options.materialIds ?? []), ...parsedRefs.resolvedMaterialIds]),
+        );
+
         let ragContext: Array<{ materialTitle: string; headingPath: string; excerpt: string }> = [];
         try {
-          const citations = await root.ragApp.searchHybridRag(message, 4);
+          const ragQuery = parsedRefs.cleanedQuery || message;
+          const citations =
+            combinedMaterialIds.length > 0
+              ? await root.ragApp.searchHybridRag(ragQuery, 6, combinedMaterialIds)
+              : await root.ragApp.searchHybridRag(ragQuery, 4);
           ragContext = citations.map((c) => ({
             materialTitle: c.materialTitle,
             headingPath: c.headingPath,
@@ -714,6 +744,7 @@ export function createSupportingFlowsStore(
           conversationId: convId,
           userMessage: message,
           modelId: get().globalAiModel,
+          skillIds: combinedSkillIds.length > 0 ? combinedSkillIds : undefined,
           ragContext,
           attemptContext,
           onStep: (step) => {

@@ -1,23 +1,85 @@
-import React, { FormEvent, useEffect, useRef } from 'react';
+import React, { FormEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { ChatMessage, StagedOperation } from '../../domain/ai/AiDomainModels';
 import { AgentActivityStep, formatToolActivityLabel } from '../../application/ai/AiUseCases';
 import { MarkdownMessage } from './MarkdownMessage';
 import { StagedOperationsPanel } from './StagedOperationsPanel';
 
+export interface TutorSkillOption {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly enabled?: boolean;
+}
+
+export interface TutorMaterialOption {
+  readonly id: string;
+  readonly title: string;
+  readonly indexingStatus?: string;
+}
+
+export interface TutorSendMessageOptions {
+  readonly skillIds?: ReadonlyArray<string>;
+  readonly materialIds?: ReadonlyArray<string>;
+}
+
 export interface TutorChatPanelProps {
   readonly messages: ReadonlyArray<ChatMessage>;
   readonly stagedOperations: ReadonlyArray<StagedOperation>;
   readonly activitySteps?: ReadonlyArray<AgentActivityStep>;
+  readonly availableSkills?: ReadonlyArray<TutorSkillOption>;
+  readonly availableMaterials?: ReadonlyArray<TutorMaterialOption>;
   readonly input: string;
   readonly isProcessing?: boolean;
   readonly error?: string | null;
   readonly hasConfiguredAiKey?: boolean;
   readonly onInputChange: (value: string) => void;
-  readonly onSendMessage: (message: string) => void | Promise<void>;
+  readonly onSendMessage: (
+    message: string,
+    options?: TutorSendMessageOptions,
+  ) => void | Promise<void>;
   readonly onNewConversation?: () => void;
   readonly onOpenMaterials?: () => void;
   readonly onApproveStagedOperation: (operationId: string) => void | Promise<void>;
   readonly onRejectStagedOperation: (operationId: string) => void | Promise<void>;
+  readonly onUpdateStagedOperationPayload?: (
+    operationId: string,
+    nextPayloadJson: string,
+  ) => void | Promise<void>;
+}
+
+export interface ActiveMentionTrigger {
+  readonly kind: 'skill' | 'material';
+  readonly query: string;
+  readonly startIndex: number;
+}
+
+export function detectActiveMentionTrigger(input: string): ActiveMentionTrigger | null {
+  const match = input.match(/(?:^|\s)([/@])([^\s/@]*)$/);
+  if (!match) return null;
+  const triggerChar = match[1];
+  const query = match[2] ?? '';
+  const startIndex = input.length - query.length - 1;
+  return {
+    kind: triggerChar === '/' ? 'skill' : 'material',
+    query,
+    startIndex,
+  };
+}
+
+export function shouldShowAnswerOrderQuickPills(
+  messages: ReadonlyArray<ChatMessage>,
+  input: string,
+  selectedSkillSlugs: ReadonlyArray<string> = [],
+): boolean {
+  if (
+    selectedSkillSlugs.includes('gerador-questoes') ||
+    /(?:^|\s)\/gerador-questoes\b/i.test(input)
+  ) {
+    return true;
+  }
+  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+  if (!lastAssistant) return false;
+  return /(?:gabarito|ordem).*(?:aleat[oó]ri|fix)|embaralh/i.test(lastAssistant.content);
 }
 
 function TutorAvatar(): React.ReactElement {
@@ -130,6 +192,8 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   messages,
   stagedOperations,
   activitySteps = [],
+  availableSkills = [],
+  availableMaterials = [],
   input,
   isProcessing = false,
   error = null,
@@ -140,9 +204,112 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   onOpenMaterials,
   onApproveStagedOperation,
   onRejectStagedOperation,
+  onUpdateStagedOperationPayload,
 }) => {
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const lastActivityStep = activitySteps[activitySteps.length - 1];
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+  const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
+  const [popoverDismissed, setPopoverDismissed] = useState(false);
+  const [manualMaterialPickerOpen, setManualMaterialPickerOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+
+  const enabledSkills = availableSkills.filter((s) => s.enabled !== false);
+  const indexedMaterials = availableMaterials.filter(
+    (m) => !m.indexingStatus || m.indexingStatus === 'indexed',
+  );
+
+  const detectedTrigger = popoverDismissed ? null : detectActiveMentionTrigger(input);
+  const activePopoverKind: 'skill' | 'material' | null =
+    detectedTrigger?.kind ?? (manualMaterialPickerOpen ? 'material' : null);
+  const activeQuery = (detectedTrigger?.query ?? '').trim().toLowerCase();
+
+  const filteredSkillOptions =
+    activePopoverKind === 'skill'
+      ? enabledSkills.filter(
+          (s) =>
+            !activeQuery ||
+            s.slug.toLowerCase().includes(activeQuery) ||
+            s.name.toLowerCase().includes(activeQuery),
+        )
+      : [];
+
+  const filteredMaterialOptions =
+    activePopoverKind === 'material'
+      ? indexedMaterials.filter(
+          (m) => !activeQuery || m.title.toLowerCase().includes(activeQuery),
+        )
+      : [];
+
+  const activeItemsCount =
+    activePopoverKind === 'skill'
+      ? filteredSkillOptions.length
+      : activePopoverKind === 'material'
+        ? filteredMaterialOptions.length
+        : 0;
+
+  const selectedSkillObjects = enabledSkills.filter((s) => selectedSkillIds.includes(s.id));
+  const selectedMaterialObjects = indexedMaterials.filter((m) =>
+    selectedMaterialIds.includes(m.id),
+  );
+
+  const showQuickOrderPills = shouldShowAnswerOrderQuickPills(
+    messages,
+    input,
+    selectedSkillObjects.map((s) => s.slug),
+  );
+
+  const selectSkillOption = (skill: TutorSkillOption): void => {
+    setSelectedSkillIds((prev) => (prev.includes(skill.id) ? prev : [...prev, skill.id]));
+    if (detectedTrigger) {
+      const nextInput = `${input.slice(0, detectedTrigger.startIndex)}/${skill.slug} `;
+      onInputChange(nextInput);
+    }
+    setPopoverDismissed(true);
+    setHighlightedIndex(0);
+  };
+
+  const selectMaterialOption = (material: TutorMaterialOption): void => {
+    setSelectedMaterialIds((prev) =>
+      prev.includes(material.id) ? prev : [...prev, material.id],
+    );
+    const formattedMention = /\s/.test(material.title)
+      ? `@"${material.title}"`
+      : `@${material.title}`;
+    if (detectedTrigger) {
+      const nextInput = `${input.slice(0, detectedTrigger.startIndex)}${formattedMention} `;
+      onInputChange(nextInput);
+    }
+    setManualMaterialPickerOpen(false);
+    setPopoverDismissed(true);
+    setHighlightedIndex(0);
+  };
+
+  const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
+    if (!activePopoverKind) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setPopoverDismissed(true);
+      setManualMaterialPickerOpen(false);
+      return;
+    }
+    if (activeItemsCount === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev + 1) % activeItemsCount);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev - 1 + activeItemsCount) % activeItemsCount);
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      const idx = Math.min(highlightedIndex, activeItemsCount - 1);
+      if (activePopoverKind === 'skill') {
+        selectSkillOption(filteredSkillOptions[idx]);
+      } else {
+        selectMaterialOption(filteredMaterialOptions[idx]);
+      }
+    }
+  };
 
   useEffect(() => {
     const anchor = scrollAnchorRef.current;
@@ -169,7 +336,16 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
     if (!trimmed || isProcessing) {
       return;
     }
-    Promise.resolve(onSendMessage(trimmed)).catch(() => {});
+    const sendOptions: TutorSendMessageOptions | undefined =
+      selectedSkillIds.length > 0 || selectedMaterialIds.length > 0
+        ? {
+            skillIds: selectedSkillIds.length > 0 ? [...selectedSkillIds] : undefined,
+            materialIds: selectedMaterialIds.length > 0 ? [...selectedMaterialIds] : undefined,
+          }
+        : undefined;
+    Promise.resolve(
+      sendOptions ? onSendMessage(trimmed, sendOptions) : onSendMessage(trimmed),
+    ).catch(() => {});
   };
 
   return (
@@ -272,6 +448,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
                         isProcessing={isProcessing}
                         onApprove={onApproveStagedOperation}
                         onReject={onRejectStagedOperation}
+                        onUpdatePayload={onUpdateStagedOperationPayload}
                       />
                     )}
                   </div>
@@ -407,7 +584,170 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="pt-2 shrink-0">
+      <form onSubmit={handleSubmit} className="pt-2 shrink-0 relative">
+        {activePopoverKind && (
+          <div
+            role="listbox"
+            aria-label={
+              activePopoverKind === 'skill'
+                ? 'Selecionar skills para invocar'
+                : 'Selecionar materiais RAG para referenciar'
+            }
+            className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border shadow-lg p-1.5 max-h-52 overflow-y-auto z-20"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            {activePopoverKind === 'skill' ? (
+              filteredSkillOptions.length === 0 ? (
+                <p className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Nenhuma skill habilitada encontrada.
+                </p>
+              ) : (
+                filteredSkillOptions.map((skill, idx) => (
+                  <button
+                    key={skill.id}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === highlightedIndex}
+                    onClick={() => selectSkillOption(skill)}
+                    className="w-full text-left px-3 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer"
+                    style={{
+                      backgroundColor:
+                        idx === highlightedIndex
+                          ? 'color-mix(in srgb, var(--accent-primary) 14%, transparent)'
+                          : 'transparent',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <span className="font-semibold">/{skill.slug}</span>
+                    <span className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {skill.name}
+                    </span>
+                  </button>
+                ))
+              )
+            ) : filteredMaterialOptions.length === 0 ? (
+              <p className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                Nenhum material indexado encontrado.
+              </p>
+            ) : (
+              filteredMaterialOptions.map((mat, idx) => (
+                <button
+                  key={mat.id}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === highlightedIndex}
+                  onClick={() => selectMaterialOption(mat)}
+                  className="w-full text-left px-3 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      idx === highlightedIndex
+                        ? 'color-mix(in srgb, var(--accent-primary) 14%, transparent)'
+                        : 'transparent',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <span className="truncate font-medium">@{mat.title}</span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
+        {(selectedSkillObjects.length > 0 || selectedMaterialObjects.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-2" aria-label="Referências selecionadas">
+            {selectedSkillObjects.map((skill) => (
+              <span
+                key={`chip-skill-${skill.id}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--accent-primary) 45%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--accent-primary) 10%, transparent)',
+                  color: 'var(--accent-primary)',
+                }}
+              >
+                <span>/{skill.slug}</span>
+                <button
+                  type="button"
+                  aria-label={`Remover skill ${skill.slug}`}
+                  onClick={() =>
+                    setSelectedSkillIds((prev) => prev.filter((id) => id !== skill.id))
+                  }
+                  className="cursor-pointer font-bold"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {selectedMaterialObjects.map((mat) => (
+              <span
+                key={`chip-mat-${mat.id}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span>@{mat.title}</span>
+                <button
+                  type="button"
+                  aria-label={`Remover material ${mat.title}`}
+                  onClick={() =>
+                    setSelectedMaterialIds((prev) => prev.filter((id) => id !== mat.id))
+                  }
+                  className="cursor-pointer font-bold"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {showQuickOrderPills && !isProcessing && (
+          <div
+            className="flex flex-wrap items-center gap-2 mb-2"
+            role="group"
+            aria-label="Opções rápidas de gabarito e ordem das alternativas"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                void onSendMessage(
+                  'Quero gabarito e ordem das alternativas aleatórios (shuffleLocked: false).',
+                )
+              }
+              className="px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer transition-opacity hover:opacity-90"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--accent-primary) 45%, transparent)',
+                backgroundColor: 'color-mix(in srgb, var(--accent-primary) 10%, transparent)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              🎲 Gabarito e Ordem Aleatórios
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void onSendMessage(
+                  'Quero gabarito e ordem das alternativas fixos (shuffleLocked: true).',
+                )
+              }
+              className="px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer transition-opacity hover:opacity-90"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              📌 Gabarito e Ordem Fixos
+            </button>
+          </div>
+        )}
+
         <div
           className="rounded-2xl border px-2.5 py-2 flex items-center gap-2.5 shadow-sm"
           style={{
@@ -446,13 +786,40 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
           <input
             type="text"
             aria-label="Mensagem para o Tutor IA"
+            aria-autocomplete="list"
+            aria-expanded={Boolean(activePopoverKind)}
             placeholder="Envie uma mensagem para o Tutor IA..."
             value={input}
             disabled={isProcessing}
-            onChange={(e) => onInputChange(e.target.value)}
+            onKeyDown={handleInputKeyDown}
+            onChange={(e) => {
+              setPopoverDismissed(false);
+              setHighlightedIndex(0);
+              onInputChange(e.target.value);
+            }}
             className="flex-1 min-w-0 bg-transparent border-0 text-sm focus:outline-none px-1.5 py-1 disabled:opacity-60"
             style={{ color: 'var(--text-primary)' }}
           />
+
+          {availableMaterials.length > 0 && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => {
+                setManualMaterialPickerOpen((prev) => !prev);
+                setPopoverDismissed(false);
+              }}
+              aria-label="Anexar material RAG (@)"
+              title="Referenciar material RAG (@)"
+              className="px-2 py-1 rounded-full text-xs font-semibold border shrink-0 cursor-pointer disabled:opacity-50"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              @
+            </button>
+          )}
 
           {onOpenMaterials && (
             <button

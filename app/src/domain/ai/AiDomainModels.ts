@@ -211,6 +211,20 @@ export class Skill extends AggregateRoot<string> {
     this._enabled = enabled;
   }
 
+  public updateManifest(
+    manifest: SkillManifest,
+    nextRevision: string,
+    contentHash: string,
+    nowIso: string = new Date().toISOString(),
+  ): void {
+    ToolExecutionGuard.assertAllowedTools(manifest.allowedTools);
+    this._manifest = {
+      ...manifest,
+      allowedTools: [...manifest.allowedTools],
+    };
+    this._syncMetadata = this._syncMetadata.advance(nextRevision, contentHash, nowIso);
+  }
+
   get enabled(): boolean {
     return this._enabled;
   }
