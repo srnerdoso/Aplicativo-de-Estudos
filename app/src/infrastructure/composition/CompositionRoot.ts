@@ -58,6 +58,8 @@ import {
   SqliteStudyMaterialRepository,
   SqliteDerivedRagIndexRepository,
 } from '../repositories/rag/SqliteRagRepositories';
+import { InMemoryBackupStateAdapter } from '../lifecycle/InMemoryBackupStateAdapter';
+import { SqliteBackupStateAdapter } from '../lifecycle/SqliteBackupStateAdapter';
 
 export class DefaultStubAiProvider implements IAiProviderPort {
   public lastPrompt = '';
@@ -489,12 +491,27 @@ export function createStudyAppCompositionRoot(
 
   const aiApp = attachContextualTutor(rawAiApp, conversationRepo, attemptRepo);
 
+  const backupStatePort = new InMemoryBackupStateAdapter([
+    knowledgeRepo,
+    questionRepo,
+    simulationRepo,
+    attemptRepo,
+    studyMaterialRepo,
+    skillRepo,
+    conversationRepo,
+    syncRepo,
+  ]);
+
   const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock, {
     simulationRepo,
     studyMaterialRepo,
     derivedRagIndexRepo,
     syncRepo,
     deviceId,
+    backupStatePort,
+    onAfterBackupRestore: async () => {
+      await analyticsApp.rebuildDerivedWeakPoints();
+    },
   });
   const syncApp = new SyncApplicationService(uow, syncRepo, effectiveCloudSync, clock);
   const desktopRuntime = isTauriRuntime();
@@ -630,6 +647,8 @@ export function createProductionCompositionRoot(
     createStagedOperationApprover(simulationApp, rawQuestionApp, knowledgeApp, sqliteApproveStagedSimUseCase),
     createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
+  const sqliteBackupStatePort = new SqliteBackupStateAdapter(sqliteConn, uow);
+
   const lifecycleApp = new LifecycleApplicationService(
     uow,
     knowledgeRepo,
@@ -641,6 +660,10 @@ export function createProductionCompositionRoot(
       derivedRagIndexRepo: ragIndexRepo,
       syncRepo: root.repositories.sync,
       deviceId: options?.deviceId ?? 'dev-default',
+      backupStatePort: sqliteBackupStatePort,
+      onAfterBackupRestore: async () => {
+        await analyticsApp.rebuildDerivedWeakPoints();
+      },
     },
   );
 

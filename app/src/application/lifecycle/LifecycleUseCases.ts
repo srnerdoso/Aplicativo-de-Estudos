@@ -1,5 +1,9 @@
 import { IKnowledgeRepository } from '../../domain/knowledge/IKnowledgeRepository';
 import {
+  BackupStatePayload,
+  IBackupStatePort,
+} from '../../domain/lifecycle/IBackupStatePort';
+import {
   BackupRestorePolicy,
   BackupSnapshot,
   DuplicateCheckResult,
@@ -38,23 +42,58 @@ export interface LifecycleServiceExtras {
   readonly syncRepo?: ISyncRepository;
   readonly deviceId?: string;
   readonly schemaVersion?: number;
+  readonly backupStatePort?: IBackupStatePort;
+  readonly onAfterBackupRestore?: () => Promise<void>;
 }
 
-function computeDeterministicChecksum(seed: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < seed.length; i++) {
-    const code = seed.charCodeAt(i);
-    h1 ^= code;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= code;
-    h2 = Math.imul(h2, 0x85ebca6b);
+interface DuckSnapshotable {
+  createSnapshot(): unknown;
+  restoreSnapshot(snapshot: unknown): void;
+}
+
+function isDuckSnapshotable(repo: unknown): repo is DuckSnapshotable {
+  return (
+    Boolean(repo) &&
+    typeof repo === 'object' &&
+    typeof (repo as DuckSnapshotable).createSnapshot === 'function' &&
+    typeof (repo as DuckSnapshotable).restoreSnapshot === 'function'
+  );
+}
+
+function serializeCanonical(value: unknown): string {
+  return JSON.stringify(value, (_key, val) => {
+    if (val instanceof Map) {
+      const entries = Array.from(val.entries()).sort(([a], [b]) =>
+        String(a).localeCompare(String(b)),
+      );
+      return { __type: 'Map', entries };
+    }
+    if (val instanceof Set) {
+      const values = Array.from(val.values()).sort((a, b) =>
+        String(a).localeCompare(String(b)),
+      );
+      return { __type: 'Set', values };
+    }
+    return val;
+  });
+}
+
+async function computeSha256Hex(payload: string): Promise<string> {
+  const encoded = new TextEncoder().encode(payload);
+  if (globalThis.crypto?.subtle) {
+    const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
   }
-  return `sha256-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+  const { createHash } = await import('node:crypto');
+  return createHash('sha256').update(encoded).digest('hex');
 }
 
 export class LifecycleApplicationService {
   private readonly backupSnapshots: BackupSnapshot[] = [];
+  private readonly backupPayloads = new Map<string, BackupStatePayload>();
+  private readonly backupStatePort: IBackupStatePort;
   private readonly deviceId: string;
   private readonly schemaVersion: number;
 
@@ -67,6 +106,36 @@ export class LifecycleApplicationService {
   ) {
     this.deviceId = extras.deviceId ?? 'device-local';
     this.schemaVersion = extras.schemaVersion ?? 1;
+    this.backupStatePort = extras.backupStatePort ?? this.createFallbackBackupStatePort();
+  }
+
+  private createFallbackBackupStatePort(): IBackupStatePort {
+    const candidates: unknown[] = [
+      this.knowledgeRepo,
+      this.questionRepo,
+      this.extras.simulationRepo,
+      this.extras.studyMaterialRepo,
+      this.extras.syncRepo,
+    ];
+    const snapshotables = candidates.filter(isDuckSnapshotable);
+
+    return {
+      capturePrimaryState: async () => {
+        const snapshots = snapshotables.map((repo) => repo.createSnapshot());
+        return {
+          serializedState: serializeCanonical(snapshots),
+          rawState: snapshots,
+        };
+      },
+      restorePrimaryState: async (rawState: unknown) => {
+        if (!Array.isArray(rawState) || rawState.length !== snapshotables.length) {
+          throw new Error('Invalid fallback backup snapshot payload.');
+        }
+        for (let i = 0; i < snapshotables.length; i++) {
+          snapshotables[i].restoreSnapshot(rawState[i]);
+        }
+      },
+    };
   }
 
   public async moveDisciplineCascadeToTrash(
@@ -423,14 +492,16 @@ export class LifecycleApplicationService {
   }
 
   /**
-   * UC-51: Create a local atomic backup snapshot
+   * UC-51 / L-08: Create a local atomic backup snapshot capturing real primary state + SHA-256
    */
   public async createManualBackupSnapshot(label?: string): Promise<BackupSnapshot> {
     const createdAt = new Date().toISOString();
     const id = `bkp-manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const safeLabel = label?.trim() ? `-${label.trim().replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
     const archivePath = `backups/${id}${safeLabel}.zip`;
-    const sha256Checksum = computeDeterministicChecksum(`${id}|${archivePath}|${createdAt}`);
+
+    const statePayload = await this.backupStatePort.capturePrimaryState();
+    const sha256Checksum = await computeSha256Hex(statePayload.serializedState);
 
     const snapshot: BackupSnapshot = {
       id,
@@ -441,6 +512,7 @@ export class LifecycleApplicationService {
       createdAt,
     };
     this.backupSnapshots.unshift(snapshot);
+    this.backupPayloads.set(id, statePayload);
     return snapshot;
   }
 
@@ -449,32 +521,37 @@ export class LifecycleApplicationService {
   }
 
   /**
-   * UC-53 / L-09 / L-10 / L-11: Restore backup snapshot with mandatory pre_restore safety snapshot.
+   * UC-53 / L-09 / L-10 / L-11 / RF-115 / RN-25:
+   * Restore backup snapshot with mandatory real pre_restore safety snapshot and integral state replacement.
    */
   public async restoreBackupSnapshot(
     backupId: string,
     options?: { computedSha256Override?: string },
   ): Promise<{ restoredBackup: BackupSnapshot; preRestoreSnapshot: BackupSnapshot }> {
     const targetBackup = this.backupSnapshots.find((b) => b.id === backupId);
-    if (!targetBackup) {
+    const targetPayload = this.backupPayloads.get(backupId);
+    if (!targetBackup || !targetPayload) {
       throw new Error(`Backup snapshot "${backupId}" not found.`);
     }
 
+    // 1. Capture real pre_restore safety snapshot of current state BEFORE mutating anything (L-09 / RN-25)
     const preRestoreCreatedAt = new Date().toISOString();
     const preRestoreId = `bkp-prerestore-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const preRestorePath = `backups/${preRestoreId}.zip`;
+    const preRestorePayload = await this.backupStatePort.capturePrimaryState();
+    const preRestoreSha256 = await computeSha256Hex(preRestorePayload.serializedState);
     const preRestoreSnapshot: BackupSnapshot = {
       id: preRestoreId,
       kind: 'pre_restore',
       archivePath: preRestorePath,
-      sha256Checksum: computeDeterministicChecksum(
-        `${preRestoreId}|${preRestorePath}|${preRestoreCreatedAt}`,
-      ),
+      sha256Checksum: preRestoreSha256,
       schemaVersion: this.schemaVersion,
       createdAt: preRestoreCreatedAt,
     };
 
-    const computedSha256 = options?.computedSha256Override ?? targetBackup.sha256Checksum;
+    // 2. Verify target backup integrity (SHA-256) and schema compatibility before restoring
+    const computedSha256 =
+      options?.computedSha256Override ?? (await computeSha256Hex(targetPayload.serializedState));
 
     BackupRestorePolicy.assertSafeToRestore({
       targetBackup,
@@ -483,7 +560,16 @@ export class LifecycleApplicationService {
       preRestoreSnapshotCreated: preRestoreSnapshot,
     });
 
+    // 3. Persist pre_restore snapshot and replace primary state integrally (RF-115)
     this.backupSnapshots.unshift(preRestoreSnapshot);
+    this.backupPayloads.set(preRestoreId, preRestorePayload);
+
+    await this.backupStatePort.restorePrimaryState(targetPayload.rawState);
+
+    // 4. Rebuild derived local indexes (BC-03 / BC-04) if configured
+    if (this.extras.onAfterBackupRestore) {
+      await this.extras.onAfterBackupRestore();
+    }
 
     return {
       restoredBackup: targetBackup,
