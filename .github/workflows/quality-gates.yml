@@ -99,6 +99,9 @@ jobs:
         with:
           workspaces: "app/src-tauri -> target"
 
+      - name: Prefetch Cargo Dependencies (including optional dev-env crates)
+        run: cargo fetch --locked
+
       - name: Run Rust Core Unit Tests (SQLite Pragmas, TransactionToken, Redactor)
         run: cargo test
 
