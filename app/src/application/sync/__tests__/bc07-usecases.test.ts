@@ -3,7 +3,7 @@ import { HybridLogicalClock } from '../../../domain/shared/HybridLogicalClock';
 import {
   FakeCloudSyncProvider,
   InMemorySyncRepository,
-} from '../../../infrastructure/persistence/in-memory/InMemorySyncRepository';
+} from '../../../infrastructure/repositories/sync/InMemorySyncRepository';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
 import { SyncApplicationService } from '../SyncUseCases';

@@ -8,6 +8,8 @@ interface SubjectRow {
   id: string;
   discipline_id: string;
   name: string;
+  code?: string;
+  order_index?: number;
   description: string;
   prerequisites_json: string;
   lifecycle_status: 'active' | 'trashed';
@@ -26,13 +28,15 @@ export class SqliteSubjectRepository implements ISubjectRepository {
   public async save(subject: Subject, txId?: string | null): Promise<void> {
     const sql = `
       INSERT INTO subjects (
-        id, discipline_id, name, description, prerequisites_json, lifecycle_status,
+        id, discipline_id, name, code, order_index, description, prerequisites_json, lifecycle_status,
         deleted_at, trash_batch_id, sync_revision, sync_base_revision,
         sync_content_hash, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         discipline_id = excluded.discipline_id,
         name = excluded.name,
+        code = excluded.code,
+        order_index = excluded.order_index,
         description = excluded.description,
         prerequisites_json = excluded.prerequisites_json,
         lifecycle_status = excluded.lifecycle_status,
@@ -49,6 +53,8 @@ export class SqliteSubjectRepository implements ISubjectRepository {
       subject.id,
       subject.disciplineId,
       subject.name,
+      subject.code,
+      subject.orderIndex,
       subject.description,
       JSON.stringify(subject.prerequisiteIds),
       lifecycleStatus,
@@ -133,8 +139,8 @@ export class SqliteSubjectRepository implements ISubjectRepository {
       id: row.id,
       disciplineId: row.discipline_id,
       name: row.name,
-      code: '',
-      orderIndex: 0,
+      code: row.code ?? '',
+      orderIndex: row.order_index ?? 0,
       description: row.description,
       prerequisiteIds: prereqs,
       lifecycle,

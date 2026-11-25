@@ -8,7 +8,7 @@ import { HybridLogicalClock } from '../../../domain/shared/HybridLogicalClock';
 import {
   InMemoryConversationRepository,
   InMemorySkillRepository,
-} from '../../../infrastructure/persistence/in-memory/InMemoryAiRepositories';
+} from '../../../infrastructure/repositories/ai/InMemoryAiRepositories';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
 import {

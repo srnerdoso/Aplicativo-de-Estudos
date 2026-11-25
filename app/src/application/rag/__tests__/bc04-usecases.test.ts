@@ -4,7 +4,7 @@ import { KnowledgeNodeRef } from '../../../domain/shared/KnowledgeNodeRef';
 import {
   InMemoryDerivedRagIndexRepository,
   InMemoryStudyMaterialRepository,
-} from '../../../infrastructure/persistence/in-memory/InMemoryRagRepositories';
+} from '../../../infrastructure/repositories/rag/InMemoryRagRepositories';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
 import { RagApplicationService } from '../RagUseCases';

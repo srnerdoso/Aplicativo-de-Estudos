@@ -101,11 +101,57 @@ impl SqliteDbManager {
         conn.execute_batch(INITIAL_SCHEMA_SQL)
             .map_err(|e| format!("Failed to execute V001__initial_schema.sql: {}", e))?;
 
+        // Run idempotent V002 schema alignment for pre-existing databases (Issue #55)
+        Self::apply_schema_alignment_migrations(&conn)?;
+
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             tx_state: Arc::new(Mutex::new(ActiveTxState::default())),
             timeout_duration,
         })
+    }
+
+    fn apply_schema_alignment_migrations(conn: &Connection) -> Result<(), String> {
+        let migrations: &[(&str, &str, &str)] = &[
+            ("disciplines", "code", "ALTER TABLE disciplines ADD COLUMN code TEXT NOT NULL DEFAULT ''"),
+            ("disciplines", "order_index", "ALTER TABLE disciplines ADD COLUMN order_index INTEGER NOT NULL DEFAULT 0"),
+            ("subjects", "code", "ALTER TABLE subjects ADD COLUMN code TEXT NOT NULL DEFAULT ''"),
+            ("subjects", "order_index", "ALTER TABLE subjects ADD COLUMN order_index INTEGER NOT NULL DEFAULT 0"),
+            ("subtopics", "code", "ALTER TABLE subtopics ADD COLUMN code TEXT NOT NULL DEFAULT ''"),
+            ("subtopics", "order_index", "ALTER TABLE subtopics ADD COLUMN order_index INTEGER NOT NULL DEFAULT 0"),
+            ("questions", "prompt", "ALTER TABLE questions ADD COLUMN prompt TEXT NOT NULL DEFAULT ''"),
+            ("questions", "statement_format", "ALTER TABLE questions ADD COLUMN statement_format TEXT NOT NULL DEFAULT 'PLAIN_TEXT'"),
+            ("questions", "difficulty_source", "ALTER TABLE questions ADD COLUMN difficulty_source TEXT CHECK (difficulty_source IN ('user', 'ai'))"),
+            ("questions", "explanation", "ALTER TABLE questions ADD COLUMN explanation TEXT NOT NULL DEFAULT ''"),
+            ("questions", "tags_json", "ALTER TABLE questions ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'"),
+            ("questions", "bibliography_reference", "ALTER TABLE questions ADD COLUMN bibliography_reference TEXT"),
+            ("questions", "bibliography_page", "ALTER TABLE questions ADD COLUMN bibliography_page TEXT"),
+            ("simulations", "correction_timing", "ALTER TABLE simulations ADD COLUMN correction_timing TEXT NOT NULL DEFAULT 'on_finish' CHECK (correction_timing IN ('after_each_question', 'on_finish'))"),
+            ("attempts", "current_question_index", "ALTER TABLE attempts ADD COLUMN current_question_index INTEGER NOT NULL DEFAULT 0"),
+            ("attempts", "paused_at", "ALTER TABLE attempts ADD COLUMN paused_at TEXT"),
+            ("attempts", "result_json", "ALTER TABLE attempts ADD COLUMN result_json TEXT"),
+            ("attempt_responses", "evaluation_json", "ALTER TABLE attempt_responses ADD COLUMN evaluation_json TEXT"),
+            ("answer_revisions", "previous_answer_json", "ALTER TABLE answer_revisions ADD COLUMN previous_answer_json TEXT"),
+            ("answer_revisions", "new_answer_json", "ALTER TABLE answer_revisions ADD COLUMN new_answer_json TEXT"),
+        ];
+
+        for (table, column, alter_sql) in migrations {
+            let mut stmt = conn
+                .prepare(&format!("PRAGMA table_info({})", table))
+                .map_err(|e| format!("Failed to inspect table {}: {}", table, e))?;
+            let cols: Vec<String> = stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| format!("Failed to read columns of {}: {}", table, e))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("Failed to collect columns of {}: {}", table, e))?;
+
+            if !cols.iter().any(|c| c == column) {
+                conn.execute_batch(alter_sql)
+                    .map_err(|e| format!("Failed to apply V002 migration ({}.{}): {}", table, column, e))?;
+            }
+        }
+
+        Ok(())
     }
 
     pub fn verify_pragmas(&self) -> Result<PragmaReport, String> {
@@ -699,6 +745,36 @@ pub mod tests {
                 "Derived table {} must NOT have sync_content_hash (Guardrail 3)",
                 derived
             );
+        }
+
+        // Verify Issue #55 schema alignment columns
+        let expected_columns: &[(&str, &[&str])] = &[
+            ("disciplines", &["code", "order_index"]),
+            ("subjects", &["code", "order_index"]),
+            ("subtopics", &["code", "order_index"]),
+            ("questions", &["prompt", "statement_format", "difficulty_source", "explanation", "tags_json", "bibliography_reference", "bibliography_page"]),
+            ("simulations", &["correction_timing"]),
+            ("attempts", &["current_question_index", "paused_at", "result_json"]),
+            ("attempt_responses", &["evaluation_json"]),
+            ("answer_revisions", &["previous_answer_json", "new_answer_json"]),
+        ];
+        for (table, required_cols) in expected_columns {
+            let mut stmt = conn
+                .prepare(&format!("PRAGMA table_info({})", table))
+                .unwrap();
+            let cols = stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            for req in *required_cols {
+                assert!(
+                    cols.contains(&req.to_string()),
+                    "Table {} missing aligned column {} (Issue #55)",
+                    table,
+                    req
+                );
+            }
         }
     }
 
