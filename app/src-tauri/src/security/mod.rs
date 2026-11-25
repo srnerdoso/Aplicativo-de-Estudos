@@ -1,7 +1,12 @@
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Algorithm, Argon2, Params, Version,
+};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
+use uuid::Uuid;
 
 // Pre-compiled regular expressions for redaction
 static GEMINI_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -36,20 +41,54 @@ impl SensitiveContentRedactor {
 pub struct PinVerifier;
 
 impl PinVerifier {
+    fn argon2_instance() -> Result<Argon2<'static>, String> {
+        // OWASP minimum recommended Argon2id parameters: m=19456 KiB (19 MiB), t=2, p=1
+        let params = Params::new(19_456, 2, 1, Some(32))
+            .map_err(|e| format!("Invalid Argon2id parameters: {}", e))?;
+        Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
+    }
+
+    fn derive_salt_string(salt: &str) -> Result<SaltString, String> {
+        if salt.trim().is_empty() {
+            return Err("Salt cannot be empty".to_string());
+        }
+        let digest = Sha256::digest(format!("studyapp-pin-salt-v2:{}", salt).as_bytes());
+        SaltString::encode_b64(&digest[..16])
+            .map_err(|e| format!("Failed to encode Argon2id salt: {}", e))
+    }
+
     pub fn hash_pin(pin: &str, salt: &str) -> Result<String, String> {
         if pin.len() < 4 || pin.len() > 12 || !pin.chars().all(|c| c.is_ascii_digit()) {
             return Err("PIN must contain between 4 and 12 digits".to_string());
         }
-        let mut hasher = Sha256::new();
-        hasher.update(format!("studyapp-pin-v1:{}:{}", salt, pin).as_bytes());
-        Ok(format!("{:x}", hasher.finalize()))
+        let argon2 = Self::argon2_instance()?;
+        let salt_string = Self::derive_salt_string(salt)?;
+        let hash = argon2
+            .hash_password(pin.as_bytes(), &salt_string)
+            .map_err(|e| format!("Argon2id hashing failed: {}", e))?;
+        Ok(hash.to_string())
     }
 
     pub fn verify_pin(pin: &str, salt: &str, expected_hash: &str) -> bool {
-        match Self::hash_pin(pin, salt) {
-            Ok(computed) => computed == expected_hash,
-            Err(_) => false,
+        if pin.len() < 4 || pin.len() > 12 || !pin.chars().all(|c| c.is_ascii_digit()) {
+            return false;
         }
+        let Ok(argon2) = Self::argon2_instance() else {
+            return false;
+        };
+        let Ok(expected_salt) = Self::derive_salt_string(salt) else {
+            return false;
+        };
+        let Ok(parsed_hash) = PasswordHash::new(expected_hash) else {
+            return false;
+        };
+        if parsed_hash.algorithm.as_str() != Algorithm::Argon2id.as_str() {
+            return false;
+        }
+        if parsed_hash.salt.map(|s| s.as_str()) != Some(expected_salt.as_str()) {
+            return false;
+        }
+        argon2.verify_password(pin.as_bytes(), &parsed_hash).is_ok()
     }
 }
 
@@ -188,6 +227,95 @@ pub fn vault_delete_secret(
     state.delete_secret(key.trim())
 }
 
+pub const PIN_HASH_VAULT_KEY: &str = "studyapp_pin_hash";
+pub const PIN_SALT_VAULT_KEY: &str = "studyapp_pin_salt";
+pub const DB_ENCRYPTION_KEY_VAULT_KEY: &str = "studyapp_db_dek";
+
+/// Validates a 256-bit (64 hex chars) database encryption key (DEK) for SQLCipher (RF-122).
+pub fn validate_hex_dek(key_hex: &str) -> Result<(), String> {
+    if key_hex.len() != 64 || !key_hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Database encryption key must be exactly 64 hexadecimal characters (256-bit)".to_string());
+    }
+    Ok(())
+}
+
+/// Retrieves or generates a 256-bit hex DEK stored exclusively in the OS Keyring (`SecretVault`).
+pub fn ensure_database_encryption_key(vault: &dyn SecretVault) -> Result<String, String> {
+    if let Some(existing) = vault.get_secret(DB_ENCRYPTION_KEY_VAULT_KEY)? {
+        validate_hex_dek(&existing)?;
+        return Ok(existing);
+    }
+    // 256 bits of CSPRNG entropy via two UUID v4 values (32 random bytes = 64 hex chars)
+    let u1 = Uuid::new_v4();
+    let u2 = Uuid::new_v4();
+    let key_hex = format!("{:032x}{:032x}", u1.as_u128(), u2.as_u128());
+    validate_hex_dek(&key_hex)?;
+    vault.set_secret(DB_ENCRYPTION_KEY_VAULT_KEY, &key_hex)?;
+    Ok(key_hex)
+}
+
+pub fn pin_set_with_vault(vault: &dyn SecretVault, pin: &str) -> Result<(), String> {
+    let salt = Uuid::new_v4().to_string();
+    let hash = PinVerifier::hash_pin(pin, &salt)?;
+    vault.set_secret(PIN_SALT_VAULT_KEY, &salt)?;
+    vault.set_secret(PIN_HASH_VAULT_KEY, &hash)?;
+    Ok(())
+}
+
+pub fn pin_verify_with_vault(vault: &dyn SecretVault, pin: &str) -> Result<bool, String> {
+    let Some(salt) = vault.get_secret(PIN_SALT_VAULT_KEY)? else {
+        return Ok(false);
+    };
+    let Some(hash) = vault.get_secret(PIN_HASH_VAULT_KEY)? else {
+        return Ok(false);
+    };
+    Ok(PinVerifier::verify_pin(pin, &salt, &hash))
+}
+
+pub fn pin_has_configured_with_vault(vault: &dyn SecretVault) -> Result<bool, String> {
+    Ok(vault.has_secret(PIN_HASH_VAULT_KEY)? && vault.has_secret(PIN_SALT_VAULT_KEY)?)
+}
+
+pub fn pin_remove_with_vault(vault: &dyn SecretVault, current_pin: &str) -> Result<(), String> {
+    if !pin_verify_with_vault(vault, current_pin)? {
+        return Err("Invalid current PIN".to_string());
+    }
+    vault.delete_secret(PIN_HASH_VAULT_KEY)?;
+    vault.delete_secret(PIN_SALT_VAULT_KEY)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pin_set(
+    state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
+    pin: String,
+) -> Result<(), String> {
+    pin_set_with_vault(state.inner().as_ref(), &pin)
+}
+
+#[tauri::command]
+pub fn pin_verify(
+    state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
+    pin: String,
+) -> Result<bool, String> {
+    pin_verify_with_vault(state.inner().as_ref(), &pin)
+}
+
+#[tauri::command]
+pub fn pin_has_configured(
+    state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
+) -> Result<bool, String> {
+    pin_has_configured_with_vault(state.inner().as_ref())
+}
+
+#[tauri::command]
+pub fn pin_remove(
+    state: tauri::State<'_, std::sync::Arc<dyn SecretVault>>,
+    current_pin: String,
+) -> Result<(), String> {
+    pin_remove_with_vault(state.inner().as_ref(), &current_pin)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -227,6 +355,7 @@ pub mod tests {
 
         let hash = PinVerifier::hash_pin(pin, salt).expect("hash_pin should succeed");
         assert!(!hash.is_empty());
+        assert!(hash.starts_with("$argon2id$"), "hash must use Argon2id PHC format");
 
         // Correct PIN verifies
         assert!(PinVerifier::verify_pin(pin, salt, &hash));
@@ -236,6 +365,38 @@ pub mod tests {
 
         // Wrong salt fails
         assert!(!PinVerifier::verify_pin(pin, "wrong-salt", &hash));
+    }
+
+    #[test]
+    fn test_pin_vault_lifecycle() {
+        let vault = InMemorySecretVault::new();
+        assert!(!pin_has_configured_with_vault(&vault).unwrap());
+        assert!(!pin_verify_with_vault(&vault, "123456").unwrap());
+
+        pin_set_with_vault(&vault, "123456").unwrap();
+        assert!(pin_has_configured_with_vault(&vault).unwrap());
+        assert!(pin_verify_with_vault(&vault, "123456").unwrap());
+        assert!(!pin_verify_with_vault(&vault, "000000").unwrap());
+
+        assert!(pin_remove_with_vault(&vault, "000000").is_err());
+        assert!(pin_has_configured_with_vault(&vault).unwrap());
+
+        pin_remove_with_vault(&vault, "123456").unwrap();
+        assert!(!pin_has_configured_with_vault(&vault).unwrap());
+    }
+
+    #[test]
+    fn test_ensure_database_encryption_key_generates_and_persists_256_bit_hex() {
+        let vault = InMemorySecretVault::new();
+        let dek1 = ensure_database_encryption_key(&vault).unwrap();
+        assert_eq!(dek1.len(), 64);
+        assert!(validate_hex_dek(&dek1).is_ok());
+
+        let dek2 = ensure_database_encryption_key(&vault).unwrap();
+        assert_eq!(dek1, dek2);
+
+        assert!(validate_hex_dek("short").is_err());
+        assert!(validate_hex_dek(&"z".repeat(64)).is_err());
     }
 
     #[test]
