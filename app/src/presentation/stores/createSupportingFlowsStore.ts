@@ -284,6 +284,98 @@ export function upsertAgentActivityStep(
   return updated;
 }
 
+function buildSyncDescriptorFromEntity(
+  entityType: string,
+  entity: unknown,
+): SyncItemDescriptor | null {
+  if (!entity || typeof entity !== 'object') return null;
+  const record = entity as Record<string, unknown>;
+  const entityId = typeof record.id === 'string' ? record.id : null;
+  if (!entityId) return null;
+
+  const syncMeta = (record.syncMetadata ?? record.sync ?? {}) as Record<string, unknown>;
+  const syncRevision = String(syncMeta.revision ?? syncMeta.syncRevision ?? '1');
+  const syncBaseRevision =
+    syncMeta.baseRevision !== undefined && syncMeta.baseRevision !== null
+      ? String(syncMeta.baseRevision)
+      : syncMeta.syncBaseRevision !== undefined && syncMeta.syncBaseRevision !== null
+        ? String(syncMeta.syncBaseRevision)
+        : null;
+  const payloadJson = JSON.stringify(record);
+  const syncContentHash = String(
+    syncMeta.contentHash ?? syncMeta.syncContentHash ?? computeContentFingerprint(payloadJson),
+  );
+
+  return {
+    entityType,
+    entityId,
+    syncRevision,
+    syncBaseRevision,
+    syncContentHash,
+    payloadJson,
+  };
+}
+
+async function loadRealLocalSyncItems(
+  root: StudyAppCompositionRoot,
+): Promise<Map<string, SyncItemDescriptor>> {
+  if (typeof root.syncApp.loadLocalItems === 'function') {
+    const fromPort = await root.syncApp.loadLocalItems();
+    if (fromPort.size > 0) {
+      return fromPort;
+    }
+  }
+
+  const items = new Map<string, SyncItemDescriptor>();
+  const addList = (entityType: string, list: ReadonlyArray<unknown> | undefined) => {
+    if (!Array.isArray(list)) return;
+    for (const entity of list) {
+      const desc = buildSyncDescriptorFromEntity(entityType, entity);
+      if (desc) {
+        items.set(`${entityType}:${desc.entityId}`, desc);
+      }
+    }
+  };
+
+  const repos = root.repositories as Record<string, any> | undefined;
+  if (!repos) return items;
+
+  const [disciplines, questions, simulations, attempts, studyMaterials, skills, conversations] =
+    await Promise.all([
+      typeof repos.knowledge?.listDisciplines === 'function'
+        ? repos.knowledge.listDisciplines(true).catch(() => [])
+        : Promise.resolve([]),
+      typeof repos.question?.search === 'function'
+        ? repos.question.search({ includeTrashed: true }).catch(() => [])
+        : Promise.resolve([]),
+      typeof repos.simulation?.listAll === 'function'
+        ? repos.simulation.listAll(true).catch(() => [])
+        : Promise.resolve([]),
+      typeof repos.attempt?.listAll === 'function'
+        ? repos.attempt.listAll().catch(() => [])
+        : Promise.resolve([]),
+      typeof repos.studyMaterial?.listAll === 'function'
+        ? repos.studyMaterial.listAll(true).catch(() => [])
+        : Promise.resolve([]),
+      typeof repos.skill?.listAll === 'function'
+        ? repos.skill.listAll().catch(() => [])
+        : Promise.resolve([]),
+      typeof repos.conversation?.listAll === 'function'
+        ? repos.conversation.listAll().catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+  addList('disciplines', disciplines);
+  addList('questions', questions);
+  addList('simulations', simulations);
+  addList('attempts', attempts);
+  addList('study_materials', studyMaterials);
+  addList('skills', skills);
+  addList('ai_conversations', conversations);
+
+  return items;
+}
+
 export function createSupportingFlowsStore(
   root: StudyAppCompositionRoot,
   settingsStorage: LocalDeviceSettingsStoragePort = new BrowserLocalDeviceSettingsStorage(),
@@ -1220,7 +1312,7 @@ export function createSupportingFlowsStore(
       });
     },
 
-    pullAndReconcile: async (deviceId, localItems = new Map()) => {
+    pullAndReconcile: async (deviceId, localItems) => {
       const currentConnection = get().syncConnection;
       if (!currentConnection.connected || !currentConnection.providerId) {
         const message = 'Conecte um provedor de sincronização antes de sincronizar.';
@@ -1242,7 +1334,8 @@ export function createSupportingFlowsStore(
 
       set({ isSyncing: true, syncStatus: 'syncing', syncError: null });
       try {
-        const result = await root.syncApp.pullAndReconcile(deviceId, localItems);
+        const effectiveLocalItems = localItems ?? (await loadRealLocalSyncItems(root));
+        const result = await root.syncApp.pullAndReconcile(deviceId, effectiveLocalItems);
         const conflicts = await root.repositories.sync.listPendingConflicts();
         const syncedAt = new Date().toISOString();
         const updatedConnection: SyncConnectionState = {

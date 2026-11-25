@@ -1,4 +1,4 @@
-import { SyncConflict, Tombstone } from './SyncDomainModels';
+import { SyncConflict, SyncItemDescriptor, Tombstone } from './SyncDomainModels';
 
 export interface ISyncRepository {
   recordTombstone(tombstone: Tombstone, txId?: string | null): Promise<void>;
@@ -11,6 +11,17 @@ export interface ISyncRepository {
     resolvedPayloadJson: string,
     txId?: string | null,
   ): Promise<void>;
+}
+
+export interface AppliedSyncItem {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly payloadJson: string;
+}
+
+export interface ISyncLocalStatePort {
+  applyRemoteItem(item: AppliedSyncItem, txId?: string | null): Promise<void>;
+  loadLocalItems?(txId?: string | null): Promise<Map<string, SyncItemDescriptor>>;
 }
 
 export interface ICloudSyncProviderPort {
