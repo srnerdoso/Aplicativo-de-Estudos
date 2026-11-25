@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const INITIAL_SCHEMA_SQL: &str = include_str!("../../migrations/V001__initial_schema.sql");
+const SYNCED_SETTINGS_SCHEMA_SQL: &str = include_str!("../../migrations/V003__synced_settings.sql");
 const DEFAULT_TIMEOUT_SECS: u64 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -84,6 +85,56 @@ impl SqliteDbManager {
     pub fn new_file_with_timeout<P: AsRef<Path>>(path: P, timeout: Duration) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(|e| e.to_string())?;
         Self::initialize_connection(conn, timeout)
+    }
+
+    /// Opens a SQLite database file with an optional 256-bit hex DEK for SQLCipher encryption at rest (RF-122).
+    pub fn new_file_with_encryption_key<P: AsRef<Path>>(
+        path: P,
+        encryption_key_hex: Option<&str>,
+    ) -> Result<Self, String> {
+        let conn = Connection::open(path).map_err(|e| e.to_string())?;
+        Self::apply_encryption_key(&conn, encryption_key_hex)?;
+        Self::initialize_connection(conn, Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+    }
+
+    /// Opens an in-memory SQLite database with an optional 256-bit hex DEK (for testing RF-122).
+    pub fn new_in_memory_with_encryption_key(
+        encryption_key_hex: Option<&str>,
+    ) -> Result<Self, String> {
+        let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        Self::apply_encryption_key(&conn, encryption_key_hex)?;
+        Self::initialize_connection(conn, Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+    }
+
+    fn apply_encryption_key(
+        conn: &Connection,
+        encryption_key_hex: Option<&str>,
+    ) -> Result<(), String> {
+        if let Some(key_hex) = encryption_key_hex {
+            crate::security::validate_hex_dek(key_hex)?;
+            #[cfg(feature = "sqlcipher")]
+            {
+                let pragma = format!("PRAGMA key = \"x'{}'\";", key_hex);
+                conn.execute_batch(&pragma)
+                    .map_err(|e| format!("Failed to apply SQLCipher PRAGMA key: {}", e))?;
+            }
+            #[cfg(not(feature = "sqlcipher"))]
+            {
+                let _ = conn;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn is_sqlcipher_enabled() -> bool {
+        cfg!(feature = "sqlcipher")
+    }
+
+    /// Applies V003__synced_settings.sql migration (BC-08) explicitly on demand.
+    pub fn apply_v003_synced_settings_migration(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute_batch(SYNCED_SETTINGS_SCHEMA_SQL)
+            .map_err(|e| format!("Failed to execute V003__synced_settings.sql: {}", e))
     }
 
     fn initialize_connection(conn: Connection, timeout_duration: Duration) -> Result<Self, String> {
