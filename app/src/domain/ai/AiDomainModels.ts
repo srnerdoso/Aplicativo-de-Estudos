@@ -4,6 +4,7 @@ import { InvariantViolationException } from '../shared/DomainException';
 import { LifecycleState } from '../shared/LifecycleState';
 import { SyncMetadata } from '../shared/SyncMetadata';
 import { truncateConversationTitle } from './ConversationTitleGenerator';
+import { ALL_REQUESTED_CONTEXT_KINDS, RequestedContextKind } from './ContextComposerService';
 
 export type SpecialistAgentRole =
   | 'question_generator'
@@ -11,6 +12,40 @@ export type SpecialistAgentRole =
   | 'tutor'
   | 'performance_analyst'
   | 'rag_researcher';
+
+export type CapabilityId =
+  | 'generate_questions'
+  | 'grade_open_answers'
+  | 'explain_content'
+  | 'analyze_performance'
+  | 'use_rag_context';
+
+export const ALL_CAPABILITY_IDS: ReadonlyArray<CapabilityId> = [
+  'generate_questions',
+  'grade_open_answers',
+  'explain_content',
+  'analyze_performance',
+  'use_rag_context',
+] as const;
+
+export type AllowedToolId = (typeof ToolExecutionGuard.ALLOWED_TOOLS)[number];
+
+export type SkillStatus = 'inactive' | 'active' | 'blocked';
+
+export interface PermissionGrant {
+  readonly capabilities: ReadonlyArray<CapabilityId>;
+  readonly requestedContexts: ReadonlyArray<RequestedContextKind>;
+  readonly requiredTools: ReadonlyArray<AllowedToolId>;
+}
+
+export interface SkillSnapshot {
+  readonly versionNumber: number;
+  readonly name: string;
+  readonly description: string;
+  readonly manifest: SkillManifest;
+  readonly approvedPermissions: PermissionGrant | null;
+  readonly capturedAt: string;
+}
 
 export class ToolExecutionGuard {
   public static readonly ALLOWED_TOOLS = [
@@ -109,6 +144,102 @@ export interface SkillManifest {
   readonly targetAgent: SpecialistAgentRole;
   readonly systemPromptTemplate: string;
   readonly allowedTools: ReadonlyArray<string>;
+  readonly schemaVersion?: string;
+  readonly capabilities?: ReadonlyArray<CapabilityId>;
+  readonly requestedContexts?: ReadonlyArray<RequestedContextKind>;
+}
+
+const EXECUTABLE_CODE_PATTERNS: ReadonlyArray<RegExp> = [
+  /<script\b/i,
+  /\beval\s*\(/i,
+  /\bnew\s+Function\s*\(/i,
+  /\brequire\s*\(/i,
+  /\bprocess\.exit\b/i,
+  /^#!/m,
+];
+
+export class SkillValidatorService {
+  public static validate(manifest: SkillManifest): void {
+    ToolExecutionGuard.assertAllowedTools(manifest.allowedTools);
+
+    for (const pattern of EXECUTABLE_CODE_PATTERNS) {
+      if (pattern.test(manifest.systemPromptTemplate)) {
+        throw new InvariantViolationException(
+          'AI-06',
+          'Skill instructions must be purely declarative text and cannot contain executable code.',
+        );
+      }
+    }
+
+    if (manifest.capabilities) {
+      for (const cap of manifest.capabilities) {
+        if (!(ALL_CAPABILITY_IDS as readonly string[]).includes(cap)) {
+          throw new InvariantViolationException(
+            'AI-06',
+            `Unknown skill capability '${cap}'.`,
+          );
+        }
+      }
+    }
+
+    if (manifest.requestedContexts) {
+      for (const ctx of manifest.requestedContexts) {
+        if (!(ALL_REQUESTED_CONTEXT_KINDS as readonly string[]).includes(ctx)) {
+          throw new InvariantViolationException(
+            'AI-06',
+            `Unknown requested context '${ctx}'.`,
+          );
+        }
+      }
+    }
+  }
+
+  public static isGrantSufficient(
+    manifest: SkillManifest,
+    grant: PermissionGrant | null,
+  ): boolean {
+    if (!grant) return false;
+    const grantedCaps = new Set<string>(grant.capabilities);
+    const grantedContexts = new Set<string>(grant.requestedContexts);
+    const grantedTools = new Set<string>(grant.requiredTools);
+
+    for (const cap of manifest.capabilities ?? []) {
+      if (!grantedCaps.has(cap)) return false;
+    }
+    for (const ctx of manifest.requestedContexts ?? []) {
+      if (!grantedContexts.has(ctx)) return false;
+    }
+    for (const tool of manifest.allowedTools) {
+      if (!grantedTools.has(tool)) return false;
+    }
+    return true;
+  }
+}
+
+function cloneManifest(manifest: SkillManifest): SkillManifest {
+  return {
+    ...manifest,
+    allowedTools: [...manifest.allowedTools],
+    ...(manifest.capabilities ? { capabilities: [...manifest.capabilities] } : {}),
+    ...(manifest.requestedContexts ? { requestedContexts: [...manifest.requestedContexts] } : {}),
+  };
+}
+
+function clonePermissionGrant(grant: PermissionGrant | null): PermissionGrant | null {
+  if (!grant) return null;
+  return {
+    capabilities: [...grant.capabilities],
+    requestedContexts: [...grant.requestedContexts],
+    requiredTools: [...grant.requiredTools],
+  };
+}
+
+function buildDefaultPermissionGrant(manifest: SkillManifest): PermissionGrant {
+  return {
+    capabilities: manifest.capabilities ? [...manifest.capabilities] : [],
+    requestedContexts: manifest.requestedContexts ? [...manifest.requestedContexts] : [],
+    requiredTools: [...manifest.allowedTools] as AllowedToolId[],
+  };
 }
 
 export class Skill extends AggregateRoot<string> {
@@ -122,6 +253,10 @@ export class Skill extends AggregateRoot<string> {
     private _syncMetadata: SyncMetadata,
     private _lifecycle: LifecycleState,
     private _enabled: boolean,
+    private _versionNumber: number,
+    private _status: SkillStatus,
+    private _approvedPermissions: PermissionGrant | null,
+    private _previousVersionSnapshot: SkillSnapshot | null,
   ) {
     super(id);
   }
@@ -135,6 +270,10 @@ export class Skill extends AggregateRoot<string> {
     isBuiltin: boolean;
     syncMetadata: SyncMetadata;
     enabled?: boolean;
+    versionNumber?: number;
+    status?: SkillStatus;
+    approvedPermissions?: PermissionGrant | null;
+    previousVersionSnapshot?: SkillSnapshot | null;
   }): Skill {
     const trimmedSlug = input.slug.trim();
     if (!trimmedSlug) {
@@ -145,21 +284,31 @@ export class Skill extends AggregateRoot<string> {
       throw new InvariantViolationException('AI-07', 'Skill name cannot be empty');
     }
 
-    ToolExecutionGuard.assertAllowedTools(input.manifest.allowedTools);
+    SkillValidatorService.validate(input.manifest);
+
+    const enabled = input.enabled ?? true;
+    const status: SkillStatus = input.status ?? (enabled ? 'active' : 'inactive');
+    const approvedPermissions =
+      input.approvedPermissions !== undefined
+        ? clonePermissionGrant(input.approvedPermissions)
+        : status === 'active'
+          ? buildDefaultPermissionGrant(input.manifest)
+          : null;
 
     return new Skill(
       input.id,
       trimmedSlug,
       trimmedName,
       input.description.trim(),
-      {
-        ...input.manifest,
-        allowedTools: [...input.manifest.allowedTools],
-      },
+      cloneManifest(input.manifest),
       input.isBuiltin,
       input.syncMetadata,
       LifecycleState.active(),
-      input.enabled ?? true,
+      status === 'active' && enabled,
+      input.versionNumber ?? 1,
+      status,
+      approvedPermissions,
+      input.previousVersionSnapshot ? { ...input.previousVersionSnapshot } : null,
     );
   }
 
@@ -173,20 +322,34 @@ export class Skill extends AggregateRoot<string> {
     syncMetadata: SyncMetadata;
     lifecycle: LifecycleState;
     enabled?: boolean;
+    versionNumber?: number;
+    status?: SkillStatus;
+    approvedPermissions?: PermissionGrant | null;
+    previousVersionSnapshot?: SkillSnapshot | null;
   }): Skill {
+    const enabled = input.enabled ?? true;
+    const status: SkillStatus = input.status ?? (enabled ? 'active' : 'inactive');
+    const approvedPermissions =
+      input.approvedPermissions !== undefined
+        ? clonePermissionGrant(input.approvedPermissions)
+        : status === 'active'
+          ? buildDefaultPermissionGrant(input.manifest)
+          : null;
+
     return new Skill(
       input.id,
       input.slug,
       input.name,
       input.description,
-      {
-        ...input.manifest,
-        allowedTools: [...input.manifest.allowedTools],
-      },
+      cloneManifest(input.manifest),
       input.isBuiltin,
       input.syncMetadata,
       input.lifecycle,
-      input.enabled ?? true,
+      status === 'active' && enabled,
+      input.versionNumber ?? 1,
+      status,
+      approvedPermissions,
+      input.previousVersionSnapshot ? { ...input.previousVersionSnapshot } : null,
     );
   }
 
@@ -196,19 +359,143 @@ export class Skill extends AggregateRoot<string> {
       this.slug,
       this._name,
       this._description,
-      {
-        ...this._manifest,
-        allowedTools: [...this._manifest.allowedTools],
-      },
+      cloneManifest(this._manifest),
       this.isBuiltin,
       this._syncMetadata,
       this._lifecycle,
       this._enabled,
+      this._versionNumber,
+      this._status,
+      clonePermissionGrant(this._approvedPermissions),
+      this._previousVersionSnapshot
+        ? {
+            ...this._previousVersionSnapshot,
+            manifest: cloneManifest(this._previousVersionSnapshot.manifest),
+            approvedPermissions: clonePermissionGrant(
+              this._previousVersionSnapshot.approvedPermissions,
+            ),
+          }
+        : null,
     );
   }
 
   public setEnabled(enabled: boolean): void {
+    if (enabled && this._status === 'blocked') {
+      throw new InvariantViolationException(
+        'AI-04',
+        `Cannot enable blocked skill '${this.slug}'.`,
+      );
+    }
     this._enabled = enabled;
+    this._status = enabled ? 'active' : 'inactive';
+  }
+
+  public approvePermissions(grant: PermissionGrant): void {
+    this._approvedPermissions = clonePermissionGrant(grant);
+  }
+
+  public activate(): void {
+    if (this._status === 'blocked') {
+      throw new InvariantViolationException(
+        'AI-04',
+        `Cannot activate blocked skill '${this.slug}'.`,
+      );
+    }
+    SkillValidatorService.validate(this._manifest);
+    if (!SkillValidatorService.isGrantSufficient(this._manifest, this._approvedPermissions)) {
+      throw new InvariantViolationException(
+        'AI-04',
+        `Skill '${this.slug}' cannot be activated without approvedPermissions covering 100% of capabilities, requestedContexts, and requiredTools.`,
+      );
+    }
+    this._status = 'active';
+    this._enabled = true;
+  }
+
+  public deactivate(): void {
+    this._status = 'inactive';
+    this._enabled = false;
+  }
+
+  public block(): void {
+    this._status = 'blocked';
+    this._enabled = false;
+  }
+
+  public replaceOrEdit(input: {
+    name?: string;
+    description?: string;
+    manifest: SkillManifest;
+    nextRevision: string;
+    contentHash: string;
+    nowIso?: string;
+  }): void {
+    SkillValidatorService.validate(input.manifest);
+    const nowIso = input.nowIso ?? new Date().toISOString();
+
+    this._previousVersionSnapshot = {
+      versionNumber: this._versionNumber,
+      name: this._name,
+      description: this._description,
+      manifest: cloneManifest(this._manifest),
+      approvedPermissions: clonePermissionGrant(this._approvedPermissions),
+      capturedAt: nowIso,
+    };
+
+    if (input.name !== undefined) {
+      const trimmedName = input.name.trim();
+      if (!trimmedName) {
+        throw new InvariantViolationException('AI-07', 'Skill name cannot be empty');
+      }
+      this._name = trimmedName;
+    }
+    if (input.description !== undefined) {
+      this._description = input.description.trim();
+    }
+
+    this._manifest = cloneManifest(input.manifest);
+    this._versionNumber += 1;
+    this._syncMetadata = this._syncMetadata.advance(input.nextRevision, input.contentHash, nowIso);
+
+    if (!SkillValidatorService.isGrantSufficient(this._manifest, this._approvedPermissions)) {
+      this._status = 'inactive';
+      this._enabled = false;
+    }
+  }
+
+  public restorePreviousVersion(
+    nextRevision: string,
+    contentHash: string,
+    nowIso: string = new Date().toISOString(),
+  ): void {
+    if (!this._previousVersionSnapshot) {
+      throw new InvariantViolationException(
+        'AI-07',
+        `Skill '${this.slug}' has no previousVersionSnapshot to restore.`,
+      );
+    }
+
+    const snap = this._previousVersionSnapshot;
+    this._previousVersionSnapshot = {
+      versionNumber: this._versionNumber,
+      name: this._name,
+      description: this._description,
+      manifest: cloneManifest(this._manifest),
+      approvedPermissions: clonePermissionGrant(this._approvedPermissions),
+      capturedAt: nowIso,
+    };
+
+    this._name = snap.name;
+    this._description = snap.description;
+    this._manifest = cloneManifest(snap.manifest);
+    this._approvedPermissions = clonePermissionGrant(snap.approvedPermissions);
+    this._versionNumber += 1;
+    this._syncMetadata = this._syncMetadata.advance(nextRevision, contentHash, nowIso);
+
+    if (!SkillValidatorService.isGrantSufficient(this._manifest, this._approvedPermissions)) {
+      this._status = 'inactive';
+      this._enabled = false;
+    }
   }
 
   public updateManifest(
@@ -217,16 +504,34 @@ export class Skill extends AggregateRoot<string> {
     contentHash: string,
     nowIso: string = new Date().toISOString(),
   ): void {
-    ToolExecutionGuard.assertAllowedTools(manifest.allowedTools);
-    this._manifest = {
-      ...manifest,
-      allowedTools: [...manifest.allowedTools],
-    };
-    this._syncMetadata = this._syncMetadata.advance(nextRevision, contentHash, nowIso);
+    this.replaceOrEdit({
+      manifest,
+      nextRevision,
+      contentHash,
+      nowIso,
+    });
+  }
+
+  public moveToTrash(trashedAt: string = new Date().toISOString(), batchId?: string): void {
+    this._lifecycle = this._lifecycle.moveToTrash(trashedAt, batchId);
+    this._status = 'inactive';
+    this._enabled = false;
   }
 
   get enabled(): boolean {
-    return this._enabled;
+    return this._enabled && this._status === 'active';
+  }
+  get versionNumber(): number {
+    return this._versionNumber;
+  }
+  get status(): SkillStatus {
+    return this._status;
+  }
+  get approvedPermissions(): PermissionGrant | null {
+    return this._approvedPermissions;
+  }
+  get previousVersionSnapshot(): SkillSnapshot | null {
+    return this._previousVersionSnapshot;
   }
   get name(): string {
     return this._name;

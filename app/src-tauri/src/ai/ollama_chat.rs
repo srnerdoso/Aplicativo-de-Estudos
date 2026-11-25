@@ -1,6 +1,6 @@
 use crate::ai::gemini_chat::{
     AiCommandError, AiErrorCode, GenerateContentRequest, GenerateContentResponse, GenerateFuture,
-    GenerateTransport, ToolCallPayload,
+    GenerateTransport, StreamChunk, ToolCallPayload,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -183,6 +183,146 @@ pub fn build_ollama_chat_payload(request: &GenerateContentRequest, include_tools
     }
 
     payload
+}
+
+/// Builds the Ollama `/api/chat` JSON payload with `"stream": true`.
+pub fn build_ollama_chat_stream_payload(
+    request: &GenerateContentRequest,
+    include_tools: bool,
+) -> Value {
+    let mut payload = build_ollama_chat_payload(request, include_tools);
+    payload["stream"] = json!(true);
+    payload
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaStreamLine {
+    message: Option<RawOllamaMessage>,
+    #[serde(default)]
+    done: bool,
+    error: Option<String>,
+}
+
+/// Parses a single NDJSON line from Ollama `/api/chat` streaming mode.
+pub fn parse_ollama_stream_line(line: &str) -> Result<Option<StreamChunk>, AiCommandError> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+
+    let parsed: RawOllamaStreamLine = serde_json::from_str(trimmed).map_err(|e| {
+        eprintln!("[ai][ollama] malformed stream NDJSON line: {}", e);
+        AiCommandError::new(
+            AiErrorCode::MalformedResponse,
+            "Recebemos um fragmento inesperado do Ollama local. Tente novamente.",
+        )
+    })?;
+
+    if let Some(err_msg) = parsed.error {
+        if !err_msg.trim().is_empty() {
+            eprintln!("[ai][ollama] stream error: {}", err_msg);
+            return Err(AiCommandError::new(
+                AiErrorCode::BadRequest,
+                "O Ollama local não conseguiu processar a solicitação. Verifique se o modelo está instalado.",
+            ));
+        }
+    }
+
+    let (delta, tool_calls) = match parsed.message {
+        Some(msg) => {
+            let calls = msg
+                .tool_calls
+                .into_iter()
+                .map(|tc| ToolCallPayload {
+                    call_id: None,
+                    name: tc.function.name,
+                    args: tc.function.arguments,
+                    opaque_metadata: None,
+                })
+                .collect();
+            (msg.content, calls)
+        }
+        None => (String::new(), Vec::new()),
+    };
+
+    Ok(Some(StreamChunk {
+        delta,
+        done: parsed.done,
+        tool_calls,
+    }))
+}
+
+/// Parses a complete NDJSON stream body from Ollama into ordered `StreamChunk`s.
+pub fn parse_ollama_ndjson_stream(ndjson_body: &str) -> Result<Vec<StreamChunk>, AiCommandError> {
+    let mut chunks = Vec::new();
+    for line in ndjson_body.lines() {
+        if let Some(chunk) = parse_ollama_stream_line(line)? {
+            chunks.push(chunk);
+        }
+    }
+    if chunks.is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo Ollama retornou um stream vazio. Tente novamente.",
+        ));
+    }
+    Ok(chunks)
+}
+
+/// Streams content from Ollama `/api/chat` (`stream: true`), invoking `on_chunk` for each parsed chunk.
+pub async fn stream_with_ollama<F>(
+    request: &GenerateContentRequest,
+    transport: &dyn GenerateTransport,
+    mut on_chunk: F,
+) -> Result<GenerateContentResponse, AiCommandError>
+where
+    F: FnMut(StreamChunk),
+{
+    if request.user_prompt.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "A mensagem do usuário não pode estar vazia.",
+        ));
+    }
+    if request.model_id.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "Selecione um modelo Ollama local em Sync & Ajustes.",
+        ));
+    }
+
+    let url = build_ollama_chat_url(request.ollama_base_url.as_deref())?;
+    let include_tools = !request.tool_declarations.is_empty();
+    let payload = build_ollama_chat_stream_payload(request, include_tools);
+
+    let raw_ndjson = match transport.send_generate(&url, "", payload).await {
+        Ok(body) => body,
+        Err(err)
+            if include_tools
+                && err.code == AiErrorCode::BadRequest
+                && err.message == "OLLAMA_TOOLS_UNSUPPORTED" =>
+        {
+            let fallback_payload = build_ollama_chat_stream_payload(request, false);
+            transport.send_generate(&url, "", fallback_payload).await?
+        }
+        Err(err) => return Err(err),
+    };
+
+    let chunks = parse_ollama_ndjson_stream(&raw_ndjson)?;
+    let mut full_text = String::new();
+    let mut all_tool_calls = Vec::new();
+
+    for chunk in chunks {
+        full_text.push_str(&chunk.delta);
+        all_tool_calls.extend(chunk.tool_calls.clone());
+        on_chunk(chunk);
+    }
+
+    Ok(GenerateContentResponse {
+        text: full_text,
+        model_id: request.model_id.trim().to_string(),
+        tool_calls: all_tool_calls,
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -729,6 +869,41 @@ mod tests {
                 .expect_err("empty must error");
             assert_eq!(empty_err.code, AiErrorCode::EmptyResponse);
             assert!(empty_err.message.contains("ollama pull"));
+        });
+    }
+
+    #[test]
+    fn stream_with_ollama_parses_ndjson_chunks_and_sets_stream_true() {
+        run_async(async {
+            let req = GenerateContentRequest {
+                model_id: "llama3.2".to_string(),
+                system_instruction: "Tutor".to_string(),
+                user_prompt: "Oi".to_string(),
+                history: vec![],
+                rag_context: vec![],
+                tool_declarations: vec![],
+                tool_turns: vec![],
+                provider: Some("ollama".to_string()),
+                ollama_base_url: Some("http://127.0.0.1:11434".to_string()),
+            };
+
+            let ndjson = concat!(
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"Olá \"},\"done\":false}\n",
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"mundo!\"},\"done\":true}\n"
+            );
+            let transport = SequencedMockTransport::new(vec![Ok(ndjson.to_string())]);
+            let mut received = Vec::new();
+            let resp = stream_with_ollama(&req, &transport, |c| received.push(c))
+                .await
+                .expect("ollama stream should succeed");
+
+            assert_eq!(resp.text, "Olá mundo!");
+            assert_eq!(received.len(), 2);
+            assert!(!received[0].done);
+            assert!(received[1].done);
+
+            let payloads = transport.captured_payloads.lock().unwrap();
+            assert_eq!(payloads[0]["stream"], true);
         });
     }
 }

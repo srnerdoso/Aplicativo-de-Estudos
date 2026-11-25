@@ -213,6 +213,15 @@ pub struct GenerateContentResponse {
     pub tool_calls: Vec<ToolCallPayload>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamChunk {
+    pub delta: String,
+    pub done: bool,
+    #[serde(default)]
+    pub tool_calls: Vec<ToolCallPayload>,
+}
+
 pub type GenerateFuture<'a> =
     Pin<Box<dyn Future<Output = Result<String, AiCommandError>> + Send + 'a>>;
 
@@ -243,6 +252,136 @@ pub fn build_generate_url(model_id: &str) -> Result<String, AiCommandError> {
     }
 
     Ok(format!("{}/{}:generateContent", GEMINI_API_BASE_URL, trimmed))
+}
+
+/// Validates `model_id` strictly and builds the Gemini `streamGenerateContent?alt=sse` endpoint URL.
+/// NEVER includes the API key in the URL.
+pub fn build_stream_generate_url(model_id: &str) -> Result<String, AiCommandError> {
+    let trimmed = model_id.trim();
+    if trimmed.is_empty() || trimmed.contains("..") || !model_id_regex().is_match(trimmed) {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "Identificador de modelo Gemini inválido. Use apenas letras, números, '.', '_' ou '-'.",
+        ));
+    }
+
+    Ok(format!(
+        "{}/{}:streamGenerateContent?alt=sse",
+        GEMINI_API_BASE_URL, trimmed
+    ))
+}
+
+/// Parses a single SSE `data:` line from Gemini `streamGenerateContent?alt=sse`.
+pub fn parse_gemini_sse_data_line(line: &str) -> Result<Option<StreamChunk>, AiCommandError> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with(':') {
+        return Ok(None);
+    }
+    let Some(data) = trimmed.strip_prefix("data:") else {
+        return Ok(None);
+    };
+    let payload = data.trim();
+    if payload.is_empty() || payload == "[DONE]" {
+        return Ok(Some(StreamChunk {
+            delta: String::new(),
+            done: true,
+            tool_calls: Vec::new(),
+        }));
+    }
+
+    match parse_generate_response_parts(payload) {
+        Ok((delta, tool_calls)) => Ok(Some(StreamChunk {
+            delta,
+            done: false,
+            tool_calls,
+        })),
+        Err(err) if err.code == AiErrorCode::EmptyResponse => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// Parses an entire SSE stream response body from Gemini into ordered `StreamChunk`s.
+pub fn parse_gemini_sse_stream(sse_body: &str) -> Result<Vec<StreamChunk>, AiCommandError> {
+    let mut chunks = Vec::new();
+    for line in sse_body.lines() {
+        if let Some(chunk) = parse_gemini_sse_data_line(line)? {
+            chunks.push(chunk);
+        }
+    }
+    if chunks.is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo de IA retornou um stream vazio. Tente novamente.",
+        ));
+    }
+    if !chunks.last().map(|c| c.done).unwrap_or(false) {
+        chunks.push(StreamChunk {
+            delta: String::new(),
+            done: true,
+            tool_calls: Vec::new(),
+        });
+    }
+    Ok(chunks)
+}
+
+/// Streams content from Gemini using the OS SecretVault and invokes `on_chunk` for each parsed chunk.
+pub async fn stream_with_vault<F>(
+    vault: &Arc<dyn SecretVault>,
+    request: &GenerateContentRequest,
+    transport: &dyn GenerateTransport,
+    mut on_chunk: F,
+) -> Result<GenerateContentResponse, AiCommandError>
+where
+    F: FnMut(StreamChunk),
+{
+    if request.user_prompt.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "A mensagem do usuário não pode estar vazia.",
+        ));
+    }
+
+    let api_key = vault
+        .get_secret(GEMINI_API_KEY_REF)
+        .map_err(|e| {
+            eprintln!("[ai][gemini] vault read error: {}", e);
+            AiCommandError::new(
+                AiErrorCode::InvalidKey,
+                "Não foi possível acessar a chave de API Gemini no cofre do sistema. Verifique em Sync & Ajustes.",
+            )
+        })?
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| {
+            AiCommandError::new(
+                AiErrorCode::InvalidKey,
+                "Chave de API Gemini não configurada. Configure em Sync & Ajustes.",
+            )
+        })?;
+
+    let url = build_stream_generate_url(&request.model_id)?;
+    let payload = build_generate_payload(request);
+
+    let raw_sse = transport
+        .send_generate(&url, &api_key, payload)
+        .await
+        .map_err(|err| err.sanitized(&api_key))?;
+
+    let chunks = parse_gemini_sse_stream(&raw_sse).map_err(|err| err.sanitized(&api_key))?;
+    let mut full_text = String::new();
+    let mut all_tool_calls = Vec::new();
+
+    for chunk in chunks {
+        full_text.push_str(&chunk.delta);
+        all_tool_calls.extend(chunk.tool_calls.clone());
+        on_chunk(chunk);
+    }
+
+    Ok(GenerateContentResponse {
+        text: full_text,
+        model_id: request.model_id.trim().to_string(),
+        tool_calls: all_tool_calls,
+    })
 }
 
 /// Builds the JSON payload for Gemini `generateContent`, preserving `system_instruction`
@@ -654,6 +793,55 @@ mod tests {
         assert!(build_generate_url("gemini/../../secret").is_err());
         assert!(build_generate_url("gemini?key=123").is_err());
         assert!(build_generate_url("   ").is_err());
+    }
+
+    #[test]
+    fn build_stream_generate_url_and_parse_sse_stream_work_end_to_end() {
+        let url = build_stream_generate_url("gemini-2.5-flash").expect("valid stream url");
+        assert_eq!(
+            url,
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+        );
+        assert!(!url.contains("key="));
+
+        let sse = concat!(
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Olá, \"}]}}]}\n\n",
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"estudante!\"}]}}]}\n\n",
+            "data: [DONE]\n"
+        );
+        let chunks = parse_gemini_sse_stream(sse).expect("valid sse stream");
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(chunks[0].delta, "Olá, ");
+        assert!(!chunks[0].done);
+        assert_eq!(chunks[1].delta, "estudante!");
+        assert!(chunks[2].done);
+
+        run_async(async {
+            let vault: Arc<dyn SecretVault> = Arc::new(InMemorySecretVault::new());
+            vault
+                .set_secret(GEMINI_API_KEY_REF, "test-secret-key")
+                .expect("set secret");
+            let transport = MockTransport {
+                result: Ok(sse.to_string()),
+            };
+            let req = GenerateContentRequest {
+                model_id: "gemini-2.5-flash".to_string(),
+                system_instruction: "Tutor".to_string(),
+                user_prompt: "Oi".to_string(),
+                history: vec![],
+                rag_context: vec![],
+                tool_declarations: vec![],
+                tool_turns: vec![],
+                provider: None,
+                ollama_base_url: None,
+            };
+            let mut seen = Vec::new();
+            let resp = stream_with_vault(&vault, &req, &transport, |c| seen.push(c))
+                .await
+                .expect("stream should succeed");
+            assert_eq!(resp.text, "Olá, estudante!");
+            assert_eq!(seen.len(), 3);
+        });
     }
 
     #[test]
