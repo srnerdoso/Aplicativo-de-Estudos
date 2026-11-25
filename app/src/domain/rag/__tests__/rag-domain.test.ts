@@ -70,6 +70,7 @@ describe('BC-04 StudyMaterial, Chunking & Hybrid RRF Fusion (M-01..M-10)', () =>
       materialVersion: 1,
       rawText: oversizedParagraph,
       maxCharsPerChunk: 600,
+      overlapRatio: 0,
       createdAt: '2026-11-21T12:00:00.000Z',
     });
 
@@ -94,6 +95,7 @@ describe('BC-04 StudyMaterial, Chunking & Hybrid RRF Fusion (M-01..M-10)', () =>
       materialVersion: 1,
       rawText: continuous,
       maxCharsPerChunk: 600,
+      overlapRatio: 0,
       createdAt: '2026-11-21T12:00:00.000Z',
     });
 

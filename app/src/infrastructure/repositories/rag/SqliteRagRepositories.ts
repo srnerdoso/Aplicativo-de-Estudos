@@ -228,11 +228,18 @@ export type RagChunksBatchReplaceFn = (
   chunks: ReadonlyArray<RagChunkBatchPayload>,
 ) => Promise<number>;
 
+export const DEFAULT_CHUNK_MICRO_BATCH_SIZE = 75;
+
 export class SqliteDerivedRagIndexRepository implements IDerivedRagIndexRepository {
+  private readonly microBatchSize: number;
+
   constructor(
     private readonly connection: ISqliteConnection,
     private readonly batchReplaceFn?: RagChunksBatchReplaceFn,
-  ) {}
+    microBatchSize = DEFAULT_CHUNK_MICRO_BATCH_SIZE,
+  ) {
+    this.microBatchSize = Math.min(100, Math.max(50, Math.floor(microBatchSize)));
+  }
 
   public async replaceChunksForMaterial(
     materialId: string,
@@ -258,18 +265,15 @@ export class SqliteDerivedRagIndexRepository implements IDerivedRagIndexReposito
 
     await this.deleteChunksForMaterial(materialId);
 
-    for (const chunk of chunks) {
-      const embeddingSerialized =
-        chunk.embeddingVector.length > 0 ? JSON.stringify(chunk.embeddingVector) : null;
+    for (let i = 0; i < chunks.length; i += this.microBatchSize) {
+      const batch = chunks.slice(i, i + this.microBatchSize);
 
-      await this.connection.execute(
-        `
-          INSERT INTO derived_rag_chunks (
-            id, material_id, material_version, chunk_index, heading_path,
-            page_number, content_text, embedding_blob, embedding_model_id, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `,
-        [
+      const chunkPlaceholders = batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+      const chunkParams: unknown[] = [];
+      for (const chunk of batch) {
+        const embeddingSerialized =
+          chunk.embeddingVector.length > 0 ? JSON.stringify(chunk.embeddingVector) : null;
+        chunkParams.push(
           chunk.id,
           chunk.materialId,
           chunk.materialVersion,
@@ -280,16 +284,32 @@ export class SqliteDerivedRagIndexRepository implements IDerivedRagIndexReposito
           embeddingSerialized,
           chunk.embeddingModelId,
           chunk.createdAt,
-        ],
+        );
+      }
+
+      await this.connection.execute(
+        `
+          INSERT INTO derived_rag_chunks (
+            id, material_id, material_version, chunk_index, heading_path,
+            page_number, content_text, embedding_blob, embedding_model_id, created_at
+          ) VALUES ${chunkPlaceholders}
+        `,
+        chunkParams,
       );
+
+      const ftsPlaceholders = batch.map(() => '(?, ?, ?, ?)').join(', ');
+      const ftsParams: unknown[] = [];
+      for (const chunk of batch) {
+        ftsParams.push(chunk.id, chunk.materialId, chunk.headingPath, chunk.contentText);
+      }
 
       await this.connection.execute(
         `
           INSERT INTO derived_rag_chunks_fts (
             chunk_id, material_id, heading_path, content_text
-          ) VALUES (?, ?, ?, ?)
+          ) VALUES ${ftsPlaceholders}
         `,
-        [chunk.id, chunk.materialId, chunk.headingPath, chunk.contentText],
+        ftsParams,
       );
     }
   }

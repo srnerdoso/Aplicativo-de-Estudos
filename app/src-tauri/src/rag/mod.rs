@@ -1,6 +1,12 @@
+pub mod embeddings;
 pub mod extractor;
+pub mod storage;
 
+pub use embeddings::{embed_texts_local, EmbedBatchResponse, LocalEmbeddingProvider, LocalHashEmbeddingProvider};
 pub use extractor::{extract_document_text, ExtractedDocument};
+pub use storage::{delete_material_file, read_material_file, save_material_file, StoredMaterialFile};
+
+use tauri::Manager;
 
 pub fn decode_percent_encoded_header(raw: &str) -> Result<String, String> {
     let bytes = raw.as_bytes();
@@ -79,6 +85,54 @@ pub async fn rag_extract_document_text(
             Err("Payload binário esperado para extração de documento.".to_string())
         }
     }
+}
+
+#[tauri::command]
+pub async fn rag_save_material_file(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<StoredMaterialFile, String> {
+    let raw_format = request
+        .headers()
+        .get("x-file-format")
+        .ok_or_else(|| "Cabeçalho obrigatório x-file-format não informado.".to_string())?
+        .to_str()
+        .map_err(|_| "Cabeçalho x-file-format inválido.".to_string())?
+        .to_string();
+
+    let materials_dir = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("studyapp"))
+        .join("materials");
+
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => {
+            let owned_bytes = bytes.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                save_material_file(&materials_dir, &raw_format, &owned_bytes)
+            })
+            .await
+            .map_err(|e| format!("Falha interna ao salvar material em disco: {}", e))?
+        }
+        tauri::ipc::InvokeBody::Json(_) => {
+            Err("Payload binário esperado para persistência de material.".to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn rag_read_material_file(file_path: String) -> Result<Vec<u8>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_material_file(std::path::Path::new(&file_path)))
+        .await
+        .map_err(|e| format!("Falha interna ao ler material do disco: {}", e))?
+}
+
+#[tauri::command]
+pub async fn rag_embed_texts(texts: Vec<String>) -> Result<EmbedBatchResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || embed_texts_local(&texts))
+        .await
+        .map_err(|e| format!("Falha interna ao gerar embeddings locais: {}", e))?
 }
 
 #[cfg(test)]

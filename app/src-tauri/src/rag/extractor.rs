@@ -8,6 +8,7 @@ use zip::ZipArchive;
 
 pub const MAX_UPLOAD_SIZE_BYTES: usize = 25 * 1024 * 1024;
 pub const MAX_DOCX_XML_BYTES: u64 = 10 * 1024 * 1024;
+pub const MAX_EPUB_TOTAL_BYTES: u64 = 20 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -32,9 +33,10 @@ fn detect_supported_format(file_name: &str) -> Result<String, String> {
         .unwrap_or_default();
 
     match ext.as_str() {
-        "pdf" | "docx" | "md" | "txt" => Ok(ext),
+        "pdf" | "docx" | "md" | "txt" | "epub" | "webpage" => Ok(ext),
+        "html" | "htm" => Ok("webpage".to_string()),
         _ => Err(
-            "Formato de arquivo não suportado. Envie arquivos .pdf, .docx, .md ou .txt."
+            "Formato de arquivo não suportado. Envie arquivos .pdf, .docx, .epub, .html, .md ou .txt."
                 .to_string(),
         ),
     }
@@ -110,19 +112,218 @@ fn extract_docx_text(file_bytes: &[u8]) -> Result<String, String> {
     Ok(output.trim().to_string())
 }
 
+fn decode_html_entities(input: &str) -> String {
+    input
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+}
+
+fn strip_ignored_html_blocks(html: &str) -> String {
+    let mut result = html.to_string();
+    for tag in ["script", "style", "noscript", "head"] {
+        let open_pat = format!("<{}", tag);
+        let close_pat = format!("</{}>", tag);
+        loop {
+            let lower = result.to_ascii_lowercase();
+            let Some(start) = lower.find(&open_pat) else {
+                break;
+            };
+            if let Some(rel_end) = lower[start..].find(&close_pat) {
+                let end = start + rel_end + close_pat.len();
+                result.replace_range(start..end, "\n");
+            } else {
+                result.truncate(start);
+                break;
+            }
+        }
+    }
+    result
+}
+
+pub fn extract_html_to_text(html: &str) -> String {
+    let cleaned = strip_ignored_html_blocks(html);
+    let mut out = String::with_capacity(cleaned.len());
+    let mut chars = cleaned.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if ch == '<' {
+            let mut tag = String::new();
+            for tc in chars.by_ref() {
+                if tc == '>' {
+                    break;
+                }
+                tag.push(tc);
+            }
+            let tag_trim = tag.trim();
+            let tag_lower = tag_trim.to_ascii_lowercase();
+            let tag_name = tag_lower
+                .trim_start_matches('/')
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches('/');
+            let is_closing = tag_lower.starts_with('/');
+
+            if !is_closing {
+                match tag_name {
+                    "h1" => out.push_str("\n\n# "),
+                    "h2" => out.push_str("\n\n## "),
+                    "h3" => out.push_str("\n\n### "),
+                    "h4" => out.push_str("\n\n#### "),
+                    "h5" => out.push_str("\n\n##### "),
+                    "h6" => out.push_str("\n\n###### "),
+                    "br" => out.push('\n'),
+                    "p" | "div" | "li" | "section" | "article" | "blockquote" | "tr" => {
+                        out.push_str("\n\n");
+                    }
+                    _ => {}
+                }
+            } else {
+                match tag_name {
+                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "div" | "li" | "section"
+                    | "article" | "blockquote" | "tr" => {
+                        out.push_str("\n\n");
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+
+    let decoded = decode_html_entities(&out);
+    let lines: Vec<String> = decoded
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+
+    let mut normalized = String::new();
+    let mut prev_empty = true;
+    for line in lines {
+        if line.is_empty() {
+            if !prev_empty {
+                normalized.push_str("\n\n");
+                prev_empty = true;
+            }
+        } else {
+            if !normalized.is_empty() && !prev_empty {
+                normalized.push('\n');
+            }
+            normalized.push_str(&line);
+            prev_empty = false;
+        }
+    }
+
+    normalized.trim().to_string()
+}
+
+fn extract_webpage_text(file_bytes: &[u8]) -> Result<String, String> {
+    let html = String::from_utf8_lossy(file_bytes);
+    let text = extract_html_to_text(&html);
+    if text.trim().is_empty() {
+        return Err("Nenhum texto legível foi encontrado na página web.".to_string());
+    }
+    Ok(text)
+}
+
+fn extract_epub_text(file_bytes: &[u8]) -> Result<String, String> {
+    let cursor = Cursor::new(file_bytes);
+    let mut archive = ZipArchive::new(cursor).map_err(|_| {
+        "Arquivo EPUB inválido ou corrompido (falha ao ler pacote ZIP).".to_string()
+    })?;
+
+    // Collect HTML/XHTML chapter entries in sorted order
+    let mut chapter_names: Vec<String> = Vec::new();
+    for i in 0..archive.len() {
+        if let Ok(file) = archive.by_index(i) {
+            let name = file.name().to_string();
+            let lower = name.to_ascii_lowercase();
+            if (lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm"))
+                && !lower.contains("nav.")
+                && !lower.contains("toc.")
+            {
+                chapter_names.push(name);
+            }
+        }
+    }
+    chapter_names.sort();
+
+    if chapter_names.is_empty() {
+        return Err(
+            "Arquivo EPUB inválido: nenhum capítulo XHTML/HTML encontrado no pacote.".to_string(),
+        );
+    }
+
+    let mut total_read: u64 = 0;
+    let mut sections: Vec<String> = Vec::new();
+
+    for name in chapter_names {
+        let entry = archive
+            .by_name(&name)
+            .map_err(|e| format!("Falha ao abrir capítulo '{}' no EPUB: {}", name, e))?;
+        let remaining = MAX_EPUB_TOTAL_BYTES.saturating_sub(total_read);
+        if remaining == 0 {
+            return Err("Arquivo EPUB excede o limite seguro de descompactação (20 MB).".to_string());
+        }
+        let mut limited = entry.take(remaining + 1);
+        let mut buf = Vec::new();
+        limited
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("Falha ao ler capítulo '{}' do EPUB: {}", name, e))?;
+        total_read += buf.len() as u64;
+        if total_read > MAX_EPUB_TOTAL_BYTES {
+            return Err("Arquivo EPUB excede o limite seguro de descompactação (20 MB).".to_string());
+        }
+
+        let html = String::from_utf8_lossy(&buf);
+        let text = extract_html_to_text(&html);
+        if !text.is_empty() {
+            sections.push(text);
+        }
+    }
+
+    let joined = sections.join("\n\n");
+    if joined.trim().is_empty() {
+        return Err("Nenhum texto legível foi encontrado no arquivo EPUB.".to_string());
+    }
+
+    Ok(joined)
+}
+
+pub fn format_pdf_pages(raw: &str) -> String {
+    if !raw.contains('\x0c') {
+        return raw.trim().to_string();
+    }
+
+    let mut pages_out = Vec::new();
+    for (idx, page_raw) in raw.split('\x0c').enumerate() {
+        let trimmed = page_raw.trim();
+        if !trimmed.is_empty() {
+            pages_out.push(format!("--- [Page {}] ---\n\n{}", idx + 1, trimmed));
+        }
+    }
+    pages_out.join("\n\n")
+}
+
 fn extract_pdf_text(file_bytes: &[u8]) -> Result<String, String> {
     let raw = pdf_extract::extract_text_from_mem(file_bytes)
         .map_err(|err| format!("Falha ao extrair texto do arquivo PDF: {}", err))?;
 
-    let trimmed = raw.trim().to_string();
-    if trimmed.is_empty() {
+    let formatted = format_pdf_pages(&raw);
+    if formatted.is_empty() {
         return Err(
             "O PDF não contém texto selecionável (PDFs escaneados/imagem sem OCR ainda não são suportados)."
                 .to_string(),
         );
     }
 
-    Ok(trimmed)
+    Ok(formatted)
 }
 
 pub fn extract_document_text(
@@ -144,6 +345,8 @@ pub fn extract_document_text(
         "md" | "txt" => String::from_utf8_lossy(file_bytes).into_owned(),
         "docx" => extract_docx_text(file_bytes)?,
         "pdf" => extract_pdf_text(file_bytes)?,
+        "epub" => extract_epub_text(file_bytes)?,
+        "webpage" => extract_webpage_text(file_bytes)?,
         _ => unreachable!(),
     };
 
@@ -266,5 +469,57 @@ mod tests {
             "unexpected error: {}",
             err
         );
+    }
+
+    #[test]
+    fn extracts_webpage_html_preserving_headings_and_stripping_scripts() {
+        let html = r#"<!DOCTYPE html>
+<html>
+  <head><title>Ignored Title</title><style>body { color: red; }</style></head>
+  <body>
+    <script>console.log("secret");</script>
+    <h1>Direito Tributario</h1>
+    <p>Principio da Anterioridade &amp; Legalidade.</p>
+  </body>
+</html>"#;
+        let doc = extract_document_text("artigo.html", html.as_bytes())
+            .expect("html extraction should succeed");
+        assert_eq!(doc.format, "webpage");
+        assert!(doc.extracted_text.contains("# Direito Tributario"));
+        assert!(doc.extracted_text.contains("Principio da Anterioridade & Legalidade."));
+        assert!(!doc.extracted_text.contains("console.log"));
+        assert!(!doc.extracted_text.contains("color: red"));
+    }
+
+    #[test]
+    fn extracts_epub_chapters_in_order() {
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut buffer);
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("OEBPS/ch01.xhtml", options).unwrap();
+            zip.write_all(b"<html><body><h1>Capitulo 1</h1><p>Primeiro capitulo do livro.</p></body></html>").unwrap();
+            zip.start_file("OEBPS/ch02.xhtml", options).unwrap();
+            zip.write_all(b"<html><body><h2>Capitulo 2</h2><p>Segundo capitulo do livro.</p></body></html>").unwrap();
+            zip.finish().unwrap();
+        }
+        let bytes = buffer.into_inner();
+        let doc = extract_document_text("livro.epub", &bytes)
+            .expect("epub extraction should succeed");
+        assert_eq!(doc.format, "epub");
+        assert!(doc.extracted_text.contains("# Capitulo 1"));
+        assert!(doc.extracted_text.contains("## Capitulo 2"));
+        assert!(doc.extracted_text.contains("Primeiro capitulo do livro."));
+        assert!(doc.extracted_text.contains("Segundo capitulo do livro."));
+    }
+
+    #[test]
+    fn format_pdf_pages_inserts_page_markers_for_form_feeds() {
+        let raw = "Conteudo pagina 1\x0cConteudo pagina 2\x0cConteudo pagina 3";
+        let formatted = format_pdf_pages(raw);
+        assert!(formatted.contains("--- [Page 1] ---"));
+        assert!(formatted.contains("--- [Page 2] ---"));
+        assert!(formatted.contains("--- [Page 3] ---"));
     }
 }
