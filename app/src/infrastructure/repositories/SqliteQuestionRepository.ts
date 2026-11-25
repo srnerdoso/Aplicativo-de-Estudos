@@ -33,10 +33,17 @@ interface QuestionRow {
   id: string;
   version: number;
   question_type: string;
+  prompt?: string;
+  statement_format?: StatementFormat;
   difficulty: string;
+  difficulty_source?: string | null;
   publication_status: 'draft' | 'published';
   origin_kind: string;
   content_json: string;
+  explanation?: string;
+  tags_json?: string;
+  bibliography_reference?: string | null;
+  bibliography_page?: string | null;
   exact_fingerprint: string;
   lifecycle_status: 'active' | 'trashed';
   deleted_at: string | null;
@@ -99,27 +106,26 @@ export class SqliteQuestionRepository implements IQuestionRepository {
       ...contentData,
     };
 
-    // SQLite V001 check constraint restricts question_type to:
-    // 'single_choice', 'multiple_choice', 'true_false', 'open_ended'
-    let dbQuestionType = content.questionType;
-    if (content.questionType === 'assertion_reasoning') {
-      dbQuestionType = 'single_choice' as QuestionType;
-    }
+    const dbQuestionType: QuestionType = content.questionType;
 
     const sqlQuestion = `
       INSERT INTO questions (
-        id, version, question_type, difficulty, publication_status,
-        origin_kind, content_json, exact_fingerprint, lifecycle_status,
+        id, version, question_type, prompt, statement_format, difficulty, publication_status,
+        origin_kind, content_json, explanation, tags_json, exact_fingerprint, lifecycle_status,
         deleted_at, trash_batch_id, sync_revision, sync_base_revision,
         sync_content_hash, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         version = excluded.version,
         question_type = excluded.question_type,
+        prompt = excluded.prompt,
+        statement_format = excluded.statement_format,
         difficulty = excluded.difficulty,
         publication_status = excluded.publication_status,
         origin_kind = excluded.origin_kind,
         content_json = excluded.content_json,
+        explanation = excluded.explanation,
+        tags_json = excluded.tags_json,
         exact_fingerprint = excluded.exact_fingerprint,
         lifecycle_status = excluded.lifecycle_status,
         deleted_at = excluded.deleted_at,
@@ -135,10 +141,14 @@ export class SqliteQuestionRepository implements IQuestionRepository {
       question.id,
       question.version,
       dbQuestionType,
+      question.statement,
+      question.statementFormat,
       question.difficultyLevel.toLowerCase(),
       question.publicationStatus,
       question.originKind,
       JSON.stringify(storedJson),
+      question.explanation,
+      JSON.stringify([...question.tags]),
       content.computeExactFingerprint(),
       lifecycleStatus,
       question.lifecycle.deletedAt,
@@ -292,15 +302,12 @@ export class SqliteQuestionRepository implements IQuestionRepository {
       const typeConditions: string[] = [];
 
       if (includesAssertionReasoning && includesSingleChoice) {
-        // Both requested: matches any 'single_choice' db row (covers both pure single-choice and assertion-reasoning)
-        typeConditions.push("q.question_type = 'single_choice'");
+        typeConditions.push("q.question_type IN ('single_choice', 'assertion_reasoning')");
       } else if (includesAssertionReasoning) {
-        // Only assertion-reasoning requested: must be 'single_choice' AND have subtype in content_json
         typeConditions.push(
-          "(q.question_type = 'single_choice' AND q.content_json LIKE '%\"subtype\":\"assertion_reasoning\"%')"
+          "(q.question_type = 'assertion_reasoning' OR (q.question_type = 'single_choice' AND q.content_json LIKE '%\"subtype\":\"assertion_reasoning\"%'))"
         );
       } else if (includesSingleChoice) {
-        // Only single-choice requested: must be 'single_choice' AND NOT have assertion_reasoning subtype
         typeConditions.push(
           "(q.question_type = 'single_choice' AND (q.content_json NOT LIKE '%\"subtype\":\"assertion_reasoning\"%' OR q.content_json IS NULL))"
         );
@@ -369,7 +376,7 @@ export class SqliteQuestionRepository implements IQuestionRepository {
     const json: StoredContentJson = JSON.parse(row.content_json);
 
     let content: QuestionContent;
-    if (json.subtype === 'assertion_reasoning') {
+    if (row.question_type === 'assertion_reasoning' || json.subtype === 'assertion_reasoning') {
       content = new AssertionReasoningContent(
         json.assertion ?? '',
         json.reason ?? '',
@@ -428,18 +435,20 @@ export class SqliteQuestionRepository implements IQuestionRepository {
     const status: QuestionStatus =
       json.status ?? (row.publication_status === 'published' ? 'ACTIVE' : 'DRAFT');
 
+    const parsedTags: string[] = row.tags_json ? (JSON.parse(row.tags_json) as string[]) : (json.tags ?? []);
+
     return Question.reconstitute({
       id: row.id,
       version: row.version,
-      statement: json.statement,
-      statementFormat: json.statementFormat ?? 'PLAIN_TEXT',
+      statement: row.prompt && row.prompt.length > 0 ? row.prompt : json.statement,
+      statementFormat: row.statement_format ?? json.statementFormat ?? 'PLAIN_TEXT',
       content,
       difficulty: difficultyVo,
       classifications,
       status,
       originKind: (row.origin_kind as QuestionOriginKind) ?? 'manual',
-      explanation: json.explanation ?? '',
-      tags: json.tags ?? [],
+      explanation: row.explanation !== undefined && row.explanation !== '' ? row.explanation : (json.explanation ?? ''),
+      tags: parsedTags,
       lifecycle,
       syncMetadata,
       createdAt: row.created_at,

@@ -24,6 +24,7 @@ interface SimulationRow {
   selection_criteria_json: string | null;
   fixed_question_ids_json: string;
   time_limit_seconds: number | null;
+  correction_timing?: CorrectionTiming;
   lifecycle_status: 'active' | 'trashed';
   deleted_at: string | null;
   trash_batch_id: string | null;
@@ -79,7 +80,7 @@ export class SqliteSimulationRepository implements ISimulationRepository {
       selectionCriteria,
       fixedQuestionIds,
       timeLimitSeconds: row.time_limit_seconds,
-      correctionTiming: 'on_finish' as CorrectionTiming,
+      correctionTiming: (row.correction_timing ?? 'on_finish') as CorrectionTiming,
       lifecycle,
       syncMetadata,
       createdAt: row.created_at,
@@ -90,10 +91,10 @@ export class SqliteSimulationRepository implements ISimulationRepository {
     const sql = `
       INSERT INTO simulations (
         id, title, description, mode, selection_criteria_json,
-        fixed_question_ids_json, time_limit_seconds, lifecycle_status,
+        fixed_question_ids_json, time_limit_seconds, correction_timing, lifecycle_status,
         deleted_at, trash_batch_id, sync_revision, sync_base_revision,
         sync_content_hash, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         description = excluded.description,
@@ -101,6 +102,7 @@ export class SqliteSimulationRepository implements ISimulationRepository {
         selection_criteria_json = excluded.selection_criteria_json,
         fixed_question_ids_json = excluded.fixed_question_ids_json,
         time_limit_seconds = excluded.time_limit_seconds,
+        correction_timing = excluded.correction_timing,
         lifecycle_status = excluded.lifecycle_status,
         deleted_at = excluded.deleted_at,
         trash_batch_id = excluded.trash_batch_id,
@@ -120,6 +122,7 @@ export class SqliteSimulationRepository implements ISimulationRepository {
         : null,
       JSON.stringify(simulation.fixedQuestionIds),
       simulation.timeLimitSeconds,
+      simulation.correctionTiming,
       simulation.lifecycle.isActive() ? 'active' : 'trashed',
       simulation.lifecycle.deletedAt,
       simulation.lifecycle.trashBatchId,

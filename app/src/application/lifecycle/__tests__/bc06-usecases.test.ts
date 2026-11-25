@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HybridLogicalClock } from '../../../domain/shared/HybridLogicalClock';
-import { InMemoryKnowledgeRepository } from '../../../infrastructure/persistence/in-memory/InMemoryKnowledgeRepository';
-import { InMemoryQuestionRepository } from '../../../infrastructure/persistence/in-memory/InMemoryQuestionRepository';
+import { InMemoryKnowledgeRepository } from '../../../infrastructure/repositories/InMemoryKnowledgeRepository';
+import { InMemoryQuestionRepository } from '../../../infrastructure/repositories/InMemoryQuestionRepository';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';
 import { KnowledgeApplicationService } from '../../knowledge/KnowledgeUseCases';

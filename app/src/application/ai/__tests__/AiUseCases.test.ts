@@ -9,7 +9,7 @@ import {
   FakeAiProvider,
   InMemoryConversationRepository,
   InMemorySkillRepository,
-} from '../../../infrastructure/persistence/in-memory/InMemoryAiRepositories';
+} from '../../../infrastructure/repositories/ai/InMemoryAiRepositories';
 import { createTestingCompositionRoot } from '../../../infrastructure/composition/CompositionRoot';
 import { InMemoryUnitOfWork } from '../../common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../common/InProcessEventBus';

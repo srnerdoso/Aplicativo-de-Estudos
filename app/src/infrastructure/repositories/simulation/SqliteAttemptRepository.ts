@@ -20,12 +20,15 @@ interface AttemptRow {
   id: string;
   simulation_id: string;
   status: AttemptStatus;
+  current_question_index?: number;
   started_at: string;
+  paused_at?: string | null;
   finished_at: string | null;
   elapsed_seconds: number;
   score_percentage: number | null;
   correct_count: number;
   total_questions: number;
+  result_json?: string | null;
   lifecycle_status: 'active' | 'trashed';
   deleted_at: string | null;
   trash_batch_id: string | null;
@@ -42,6 +45,7 @@ interface AttemptResponseRow {
   position_index: number;
   question_snapshot_json: string;
   submitted_answer_json: string | null;
+  evaluation_json?: string | null;
   is_correct: number | null;
   score_awarded: number;
   time_spent_seconds: number;
@@ -53,6 +57,8 @@ interface AnswerRevisionRow {
   id: string;
   attempt_id: string;
   question_id: string;
+  previous_answer_json?: string | null;
+  new_answer_json?: string | null;
   previous_is_correct: number;
   new_is_correct: number;
   previous_score: number;
@@ -158,23 +164,36 @@ export class SqliteAttemptRepository implements IAttemptRepository {
   }
 
   public async save(attempt: Attempt, txId?: string | null): Promise<void> {
+    const resultJson =
+      attempt.status === 'finished'
+        ? JSON.stringify({
+            scorePercentage: attempt.scorePercentage,
+            correctCount: attempt.correctCount,
+            totalQuestions: attempt.totalQuestions,
+            elapsedSeconds: attempt.elapsedSeconds,
+          })
+        : null;
+
     const attemptSql = `
       INSERT INTO attempts (
-        id, simulation_id, status, started_at, finished_at,
-        elapsed_seconds, score_percentage, correct_count, total_questions,
+        id, simulation_id, status, current_question_index, started_at, paused_at, finished_at,
+        elapsed_seconds, score_percentage, correct_count, total_questions, result_json,
         lifecycle_status, deleted_at, trash_batch_id,
         sync_revision, sync_base_revision, sync_content_hash,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         simulation_id = excluded.simulation_id,
         status = excluded.status,
+        current_question_index = excluded.current_question_index,
         started_at = excluded.started_at,
+        paused_at = excluded.paused_at,
         finished_at = excluded.finished_at,
         elapsed_seconds = excluded.elapsed_seconds,
         score_percentage = excluded.score_percentage,
         correct_count = excluded.correct_count,
         total_questions = excluded.total_questions,
+        result_json = excluded.result_json,
         lifecycle_status = excluded.lifecycle_status,
         deleted_at = excluded.deleted_at,
         trash_batch_id = excluded.trash_batch_id,
@@ -188,12 +207,15 @@ export class SqliteAttemptRepository implements IAttemptRepository {
       attempt.id,
       attempt.simulationId,
       attempt.status,
+      0,
       attempt.startedAt,
+      attempt.status === 'paused' ? attempt.syncMetadata.updatedAt : null,
       attempt.finishedAt,
       attempt.elapsedSeconds,
       attempt.scorePercentage,
       attempt.correctCount,
       attempt.totalQuestions,
+      resultJson,
       attempt.lifecycle.isActive() ? 'active' : 'trashed',
       attempt.lifecycle.deletedAt,
       attempt.lifecycle.trashBatchId,
@@ -210,13 +232,14 @@ export class SqliteAttemptRepository implements IAttemptRepository {
     const responseSql = `
       INSERT INTO attempt_responses (
         attempt_id, question_id, position_index, question_snapshot_json,
-        submitted_answer_json, is_correct, score_awarded, time_spent_seconds,
+        submitted_answer_json, evaluation_json, is_correct, score_awarded, time_spent_seconds,
         flagged_for_review, answered_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(attempt_id, question_id) DO UPDATE SET
         position_index = excluded.position_index,
         question_snapshot_json = excluded.question_snapshot_json,
         submitted_answer_json = excluded.submitted_answer_json,
+        evaluation_json = excluded.evaluation_json,
         is_correct = excluded.is_correct,
         score_awarded = excluded.score_awarded,
         time_spent_seconds = excluded.time_spent_seconds,
@@ -251,6 +274,15 @@ export class SqliteAttemptRepository implements IAttemptRepository {
         isCorrectInt = r.isCorrect ? 1 : 0;
       }
 
+      const evaluationJson =
+        r.isCorrect !== null
+          ? JSON.stringify({
+              isCorrect: r.isCorrect,
+              scoreAwarded: r.scoreAwarded,
+              evaluatedAt: r.answeredAt,
+            })
+          : null;
+
       await this.connection.execute(
         responseSql,
         [
@@ -259,6 +291,7 @@ export class SqliteAttemptRepository implements IAttemptRepository {
           r.positionIndex,
           JSON.stringify(snapProps),
           r.submittedAnswer ? JSON.stringify(r.submittedAnswer) : null,
+          evaluationJson,
           isCorrectInt,
           r.scoreAwarded,
           r.timeSpentSeconds,
@@ -272,10 +305,12 @@ export class SqliteAttemptRepository implements IAttemptRepository {
     // Save revisions
     const revisionSql = `
       INSERT INTO answer_revisions (
-        id, attempt_id, question_id, previous_is_correct,
-        new_is_correct, previous_score, new_score, reason, amended_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, attempt_id, question_id, previous_answer_json, new_answer_json,
+        previous_is_correct, new_is_correct, previous_score, new_score, reason, amended_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        previous_answer_json = excluded.previous_answer_json,
+        new_answer_json = excluded.new_answer_json,
         previous_is_correct = excluded.previous_is_correct,
         new_is_correct = excluded.new_is_correct,
         previous_score = excluded.previous_score,
@@ -291,6 +326,8 @@ export class SqliteAttemptRepository implements IAttemptRepository {
           rev.id,
           attempt.id,
           rev.questionId,
+          null,
+          null,
           rev.previousIsCorrect ? 1 : 0,
           rev.newIsCorrect ? 1 : 0,
           rev.previousScore,

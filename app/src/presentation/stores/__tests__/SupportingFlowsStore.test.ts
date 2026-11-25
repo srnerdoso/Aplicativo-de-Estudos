@@ -5,7 +5,7 @@ import {
   FakeAiProvider,
   InMemoryConversationRepository,
   InMemorySkillRepository,
-} from '../../../infrastructure/persistence/in-memory/InMemoryAiRepositories';
+} from '../../../infrastructure/repositories/ai/InMemoryAiRepositories';
 import { InMemoryUnitOfWork } from '../../../application/common/InMemoryUnitOfWork';
 import { InProcessEventBus } from '../../../application/common/InProcessEventBus';
 import { StudyAppCompositionRoot } from '../../../infrastructure/composition/CompositionRoot';
