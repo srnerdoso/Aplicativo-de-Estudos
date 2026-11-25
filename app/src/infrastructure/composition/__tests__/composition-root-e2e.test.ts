@@ -91,6 +91,7 @@ describe('Plan 12: Supporting UI Flows & Composition Root E2E Integration', () =
       expect(aiProvider.lastSystemInstruction).toContain('PROIBIDO revelar o gabarito');
 
       // --- BC-02: Submit Answers & Finish Attempt ---
+      root.analyticsApp.setMinSampleSize(3);
       await root.simulationApp.submitAnswer('att-cf-01', 'q-cf-1', { kind: 'true_false', value: false }, 30);
       await root.simulationApp.submitAnswer('att-cf-01', 'q-cf-2', { kind: 'true_false', value: false }, 30);
       await root.simulationApp.submitAnswer('att-cf-01', 'q-cf-3', { kind: 'true_false', value: false }, 30);
@@ -233,6 +234,7 @@ describe('Plan 12: Supporting UI Flows & Composition Root E2E Integration', () =
   describe('4. Guardrail 3: Strict Segregation of Primary vs Local Derived State', () => {
     it('completely reconstructs derived_weak_points from primary attempt history and rejects sync participation', async () => {
       const root = createTestingCompositionRoot();
+      root.analyticsApp.setMinSampleSize(3);
 
       // Seed knowledge and finished attempt with 3 errors
       await root.knowledgeApp.createDiscipline({ id: 'disc-math', name: 'Matemática' });

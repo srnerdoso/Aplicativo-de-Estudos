@@ -85,11 +85,11 @@ export class RecoveryTracker {
     // Correct answer
     this._consecutiveCorrect += 1;
 
-    // Difficulty weight: EASY = 1.0, MEDIUM = 1.5, HARD = 2.0 (Invariant P-07)
+    // Difficulty weight (DD-05 / RN-18 / RN-19 / P-07): EASY = 0.75, MEDIUM = 1.0, HARD = 1.5
     const diffNorm = difficulty.toUpperCase();
-    let weight = 1.5;
-    if (diffNorm === 'EASY') weight = 1.0;
-    else if (diffNorm === 'HARD') weight = 2.0;
+    let weight = 1.0;
+    if (diffNorm === 'EASY') weight = 0.75;
+    else if (diffNorm === 'HARD') weight = 1.5;
 
     this._accumulatedPoints += weight;
 

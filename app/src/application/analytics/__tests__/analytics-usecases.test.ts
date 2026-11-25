@@ -231,7 +231,7 @@ describe('BC-03 Application Service: Analytics & Weak Points (UC-21..UC-28)', ()
       questionIds: ['q-lic-01'],
     });
 
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 5; i++) {
       await attemptService.startAttempt('sim-rebuild-src', `att-rb-${i}`);
       await attemptService.submitAnswer(
         `att-rb-${i}`,
@@ -252,11 +252,11 @@ describe('BC-03 Application Service: Analytics & Weak Points (UC-21..UC-28)', ()
     expect(rebuilt.length).toBeGreaterThanOrEqual(1);
     const wp = rebuilt.find((w) => w.nodeRefId === 'disc-dir-adm');
     expect(wp).toBeDefined();
-    expect(wp?.sampleSize).toBe(3);
+    expect(wp?.sampleSize).toBe(5);
 
     // Dashboard summary and wrong questions queries
     const summary = await analyticsService.getDashboardSummary();
-    expect(summary.totalQuestionsAnswered).toBe(3);
+    expect(summary.totalQuestionsAnswered).toBe(5);
     expect(summary.globalAccuracyPercentage).toBe(0);
 
     const wrongQuestions = await analyticsService.listWrongQuestions();

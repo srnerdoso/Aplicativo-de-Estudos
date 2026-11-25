@@ -48,8 +48,9 @@ export interface ChartDiagnosticModel {
 
 export const SEVERITY_LABELS: Record<WeakPointSeverityLevel, string> = {
   normal: 'Estável',
-  attention: 'Atenção Inicial',
-  moderate: 'Ponto de Atenção Moderado',
+  low: 'Ponto Fraco Leve',
+  moderate: 'Ponto Fraco Moderado',
+  high: 'Ponto Fraco Alto',
   critical: 'Ponto Fraco Crítico',
 };
 
@@ -61,8 +62,8 @@ export const RECOVERY_LABELS: Record<WeakPointRecoveryStatus, string> = {
 
 export const FACTOR_METADATA: Record<keyof FactorBreakdown, { label: string; weight: number }> = {
   accuracyFactor: { label: 'Taxa de Erro (Acurácia)', weight: 0.35 },
-  errorVolumeFactor: { label: 'Frequência de Erros (Volume)', weight: 0.25 },
-  recencyFactor: { label: 'Recência dos Erros', weight: 0.15 },
+  errorVolumeFactor: { label: 'Frequência de Erros (Volume)', weight: 0.20 },
+  recencyFactor: { label: 'Recência dos Erros', weight: 0.20 },
   difficultyPenaltyFactor: { label: 'Penalidade por Dificuldade', weight: 0.15 },
   timePressureFactor: { label: 'Pressão de Tempo', weight: 0.10 },
 };

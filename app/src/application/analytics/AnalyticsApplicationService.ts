@@ -49,7 +49,7 @@ export interface EvolutionBucketDto {
 
 export class AnalyticsApplicationService {
   private weights = WeakPointFactorWeights.defaultWeights();
-  private minSampleSize = 3;
+  private minSampleSize = 5;
 
   constructor(
     private readonly attemptRepo: IAttemptRepository,
@@ -76,8 +76,16 @@ export class AnalyticsApplicationService {
     this.weights = new WeakPointFactorWeights(weights);
   }
 
+  public getWeights(): WeakPointFactorWeights {
+    return this.weights;
+  }
+
   public setMinSampleSize(minSampleSize: number): void {
     this.minSampleSize = minSampleSize;
+  }
+
+  public getMinSampleSize(): number {
+    return this.minSampleSize;
   }
 
   public async getRecoveryTracker(nodeRefId: string): Promise<RecoveryTracker | null> {
