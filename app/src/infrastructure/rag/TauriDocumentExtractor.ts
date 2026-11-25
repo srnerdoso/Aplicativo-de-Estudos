@@ -50,10 +50,10 @@ export class TauriDocumentExtractor implements IDocumentExtractorPort {
     bytes: Uint8Array;
   }): Promise<ExtractedDocument> {
     const ext = getExtension(file.name);
-    const supported = ['pdf', 'docx', 'md', 'txt'];
+    const supported = ['pdf', 'docx', 'epub', 'html', 'htm', 'webpage', 'md', 'txt'];
     if (!supported.includes(ext)) {
       throw new Error(
-        `Formato não suportado (.${ext || 'desconhecido'}). Envie arquivos .pdf, .docx, .md ou .txt.`,
+        `Formato não suportado (.${ext || 'desconhecido'}). Envie arquivos .pdf, .docx, .epub, .html, .md ou .txt.`,
       );
     }
 

@@ -75,6 +75,8 @@ export interface ReadMaterialContentResult {
   }>;
 }
 
+export type MaterialTextLoader = (material: StudyMaterial) => Promise<string | null>;
+
 export class RagApplicationService {
   constructor(
     private readonly uow: IUnitOfWork,
@@ -82,11 +84,23 @@ export class RagApplicationService {
     private readonly indexRepo: IDerivedRagIndexRepository,
     private readonly clock: HybridLogicalClock,
     private readonly embeddingProvider?: IEmbeddingProviderPort,
+    private readonly materialTextLoader?: MaterialTextLoader,
   ) {}
 
   public async registerAndIndexMaterial(input: RegisterMaterialInput): Promise<StudyMaterial> {
     const existing = await this.materialRepo.findByContentSha256(input.contentSha256);
     if (existing && existing.lifecycle.isActive()) {
+      if (input.associations.length > 0) {
+        const beforeCount = existing.associations.length;
+        for (const ref of input.associations) {
+          existing.addAssociation(ref);
+        }
+        if (existing.associations.length > beforeCount) {
+          await this.uow.execute(async (txId) => {
+            await this.materialRepo.save(existing, txId);
+          });
+        }
+      }
       return existing;
     }
 
@@ -261,8 +275,11 @@ export class RagApplicationService {
     await this.indexRepo.deleteChunksForMaterial(materialId);
   }
 
-  public async restoreMaterial(materialId: string): Promise<StudyMaterial> {
-    return this.uow.execute(async (txId) => {
+  public async restoreMaterial(
+    materialId: string,
+    extractedText?: string,
+  ): Promise<StudyMaterial> {
+    const restored = await this.uow.execute(async (txId) => {
       const mat = await this.materialRepo.findById(materialId, txId);
       if (!mat) {
         throw new InvariantViolationException('M-01', `Material ${materialId} not found`);
@@ -271,6 +288,21 @@ export class RagApplicationService {
       await this.materialRepo.save(mat, txId);
       return mat;
     });
+
+    const textToIndex =
+      extractedText !== undefined
+        ? extractedText
+        : this.materialTextLoader
+          ? await this.materialTextLoader(restored)
+          : null;
+
+    if (textToIndex && textToIndex.trim().length > 0) {
+      await this.reindexMaterial(restored.id, textToIndex);
+      const updated = await this.materialRepo.findById(restored.id);
+      return updated ?? restored;
+    }
+
+    return restored;
   }
 
   public async listMaterialChunks(materialId: string): Promise<DocumentChunk[]> {

@@ -279,19 +279,38 @@ export class StudyMaterial extends AggregateRoot<string> {
 }
 
 export class SemanticChunkingPolicy {
+  public static readonly DEFAULT_OVERLAP_RATIO = 0.15;
+
   public static chunkDocument(input: {
     materialId: string;
     materialVersion: number;
     rawText: string;
     maxCharsPerChunk?: number;
+    overlapRatio?: number;
     embeddingModelId?: string;
     createdAt?: string;
   }): DocumentChunk[] {
     const maxChars = input.maxCharsPerChunk ?? 600;
+    const rawOverlap = input.overlapRatio ?? SemanticChunkingPolicy.DEFAULT_OVERLAP_RATIO;
+    const overlapRatio = Math.min(0.45, Math.max(0, rawOverlap));
+    const computedOverlapChars = Math.floor(maxChars * overlapRatio);
+    // Avoid meaningless 1-char overlap on tiny synthetic maxChars (< 50)
+    const overlapChars = maxChars >= 50 ? computedOverlapChars : 0;
+    const effectiveSegmentMax =
+      overlapChars > 0 ? Math.max(1, maxChars - overlapChars - 1) : maxChars;
     const modelId = input.embeddingModelId ?? 'all-MiniLM-L6-v2-int8';
     const createdAt = input.createdAt ?? new Date().toISOString();
 
-    const blocks = input.rawText
+    // Normalize form-feed page breaks into explicit page markers
+    let normalizedText = input.rawText;
+    if (normalizedText.includes('\f')) {
+      const pages = normalizedText.split('\f');
+      normalizedText = pages
+        .map((pageText, idx) => `--- [Page ${idx + 1}] ---\n\n${pageText.trim()}`)
+        .join('\n\n');
+    }
+
+    const blocks = normalizedText
       .split(/\r?\n\r?\n+/)
       .map((b) => b.trim())
       .filter(Boolean);
@@ -301,8 +320,24 @@ export class SemanticChunkingPolicy {
     let currentPageNumber: number | null = 1;
     let buffer = '';
 
-    const flushBuffer = () => {
-      if (!buffer.trim()) return;
+    const extractOverlapTail = (text: string): string => {
+      if (overlapChars <= 0 || text.length <= overlapChars) {
+        return overlapChars > 0 ? text : '';
+      }
+      const rawTail = text.slice(text.length - overlapChars);
+      const firstSpace = rawTail.indexOf(' ');
+      if (firstSpace > 0 && firstSpace < rawTail.length - 1) {
+        return rawTail.slice(firstSpace + 1).trim();
+      }
+      return rawTail.trim();
+    };
+
+    const flushBuffer = (carryOverlap: boolean) => {
+      const trimmed = buffer.trim();
+      if (!trimmed) {
+        buffer = '';
+        return;
+      }
       const idx = chunks.length;
       chunks.push({
         id: `${input.materialId}:v${input.materialVersion}:c${idx}`,
@@ -311,38 +346,42 @@ export class SemanticChunkingPolicy {
         chunkIndex: idx,
         headingPath: currentHeading,
         pageNumber: currentPageNumber,
-        contentText: buffer.trim(),
+        contentText: trimmed,
         embeddingVector: [],
         embeddingModelId: modelId,
         createdAt,
       });
-      buffer = '';
+      buffer = carryOverlap ? extractOverlapTail(trimmed) : '';
     };
 
     for (const block of blocks) {
       // Check for page markers, e.g. --- [Page X] ---
       const pageMatch = block.match(/^---\s*\[(?:Page|Página)\s+(\d+)\]\s*---/i);
       if (pageMatch) {
-        flushBuffer();
+        flushBuffer(false);
         currentPageNumber = parseInt(pageMatch[1], 10);
         continue;
       }
 
       if (block.startsWith('#')) {
-        flushBuffer();
+        flushBuffer(false);
         currentHeading = block.replace(/^#+\s*/, '').trim();
         continue;
       }
 
-      const subBlocks = SemanticChunkingPolicy.splitOversizedBlock(block, maxChars);
+      const subBlocks = SemanticChunkingPolicy.splitOversizedBlock(block, effectiveSegmentMax);
       for (const subBlock of subBlocks) {
         if (buffer.length + subBlock.length + 1 > maxChars && buffer.length > 0) {
-          flushBuffer();
+          flushBuffer(true);
+        }
+        if (buffer.length + subBlock.length + 1 > maxChars) {
+          // Ensure final chunk never exceeds maxChars even when overlap was carried
+          buffer = '';
         }
         buffer = buffer ? `${buffer}\n${subBlock}` : subBlock;
       }
     }
-    flushBuffer();
+    flushBuffer(false);
 
     return chunks;
   }
