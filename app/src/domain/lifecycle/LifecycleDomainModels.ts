@@ -205,3 +205,208 @@ export function parseQuestionImportRecord(raw: Record<string, unknown>): Importe
     ...(correctOptionIds ? { correctOptionIds } : {}),
   };
 }
+
+export type ImportFormat = 'json' | 'csv';
+export type ImportConflictAction = 'skip' | 'replace_existing' | 'keep_both';
+
+export interface ImportPreviewItem {
+  readonly index: number;
+  readonly record: ImportedQuestionRecord;
+  readonly duplicateCheck: DuplicateCheckResult;
+}
+
+export interface ExportSelection {
+  readonly includeDisciplines?: boolean;
+  readonly includeSubjects?: boolean;
+  readonly includeSubtopics?: boolean;
+  readonly includeQuestions?: boolean;
+  readonly includeSimulations?: boolean;
+  readonly includeAttempts?: boolean;
+  readonly includeStudyMaterials?: boolean;
+  readonly includeSkills?: boolean;
+  readonly includeConversations?: boolean;
+}
+
+export interface BackupConfig {
+  readonly autoBackupEnabled: boolean;
+  readonly intervalMinutes: number;
+  readonly retentionDays: number;
+}
+
+export function createBackupConfig(partial?: Partial<BackupConfig>): BackupConfig {
+  const intervalMinutes = partial?.intervalMinutes ?? 30;
+  const retentionDays = partial?.retentionDays ?? 2;
+  const autoBackupEnabled = partial?.autoBackupEnabled ?? true;
+
+  if (intervalMinutes < 5) {
+    throw new InvariantViolationException('L-07', 'Backup intervalMinutes must be >= 5');
+  }
+  if (retentionDays < 1) {
+    throw new InvariantViolationException('L-07', 'Backup retentionDays must be >= 1');
+  }
+
+  return { autoBackupEnabled, intervalMinutes, retentionDays };
+}
+
+export function assertImportConflictsResolved(
+  items: ReadonlyArray<ImportPreviewItem>,
+  resolutions: Record<number, ImportConflictAction>,
+): void {
+  for (const item of items) {
+    if (item.duplicateCheck.status !== 'new' && !resolutions[item.index]) {
+      throw new InvariantViolationException(
+        'L-05',
+        `Conflict at candidate index ${item.index} requires an explicit ImportConflictAction (skip, replace_existing, or keep_both).`,
+      );
+    }
+  }
+}
+
+export function parseJsonQuestionImport(rawJson: string): ImportedQuestionRecord[] {
+  const parsed: unknown = JSON.parse(rawJson);
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown[] }).questions)
+      ? (parsed as { questions: unknown[] }).questions
+      : [];
+
+  return list
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry) => parseQuestionImportRecord(entry))
+    .filter((rec) => rec.statement.length > 0);
+}
+
+function parseCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      fields.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current.trim());
+  return fields;
+}
+
+export function parseCsvQuestionImport(rawCsv: string): ImportedQuestionRecord[] {
+  const lines = rawCsv
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  if (lines.length < 2) {
+    return [];
+  }
+
+  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const records: ImportedQuestionRecord[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCsvLine(lines[i]);
+    const row: Record<string, string> = {};
+    headers.forEach((h, idx) => {
+      row[h] = cols[idx] ?? '';
+    });
+
+    const statement = (row.statement || row.enunciado || '').trim();
+    if (!statement) continue;
+
+    const kind = (row.kind || row.tipo || 'single_choice').trim();
+    const difficulty = (row.difficulty || row.dificuldade || 'medium').trim();
+    const explanation = (row.explanation || row.explicacao || '').trim() || undefined;
+
+    const options: ImportedQuestionOption[] = [];
+    const optionKeys = ['a', 'b', 'c', 'd', 'e'];
+    for (const key of optionKeys) {
+      const text = (row[`option_${key}`] || row[`alt_${key}`] || '').trim();
+      if (text) {
+        options.push({ id: key, text });
+      }
+    }
+
+    const correctRaw = (row.correct_option_id || row.gabarito || '').trim().toLowerCase();
+    const correctOptionIds = correctRaw.includes(';')
+      ? correctRaw.split(';').map((s) => s.trim()).filter(Boolean)
+      : undefined;
+    const correctOptionId = !correctOptionIds && correctRaw ? correctRaw : undefined;
+
+    records.push({
+      statement,
+      kind,
+      difficulty,
+      ...(explanation ? { explanation } : {}),
+      ...(options.length > 0 ? { options } : {}),
+      ...(correctOptionId ? { correctOptionId } : {}),
+      ...(correctOptionIds ? { correctOptionIds } : {}),
+    });
+  }
+
+  return records;
+}
+
+function escapeCsvField(value: string | undefined): string {
+  const safe = value ?? '';
+  if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+export function serializeQuestionsToCsv(records: ReadonlyArray<ImportedQuestionRecord>): string {
+  const header = [
+    'statement',
+    'kind',
+    'difficulty',
+    'explanation',
+    'option_a',
+    'option_b',
+    'option_c',
+    'option_d',
+    'option_e',
+    'correct_option_id',
+  ].join(',');
+
+  const rows = records.map((rec) => {
+    const optMap = new Map<string, string>();
+    for (const opt of rec.options ?? []) {
+      optMap.set(opt.id.toLowerCase(), opt.text);
+    }
+    const correct = rec.correctOptionIds?.length
+      ? rec.correctOptionIds.join(';')
+      : rec.correctOptionId ?? '';
+
+    return [
+      rec.statement,
+      rec.kind,
+      rec.difficulty,
+      rec.explanation ?? '',
+      optMap.get('a') ?? '',
+      optMap.get('b') ?? '',
+      optMap.get('c') ?? '',
+      optMap.get('d') ?? '',
+      optMap.get('e') ?? '',
+      correct,
+    ]
+      .map(escapeCsvField)
+      .join(',');
+  });
+
+  return [header, ...rows].join('\n');
+}
