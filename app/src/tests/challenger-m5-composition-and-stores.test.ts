@@ -38,6 +38,7 @@ describe('CHALLENGER M5: Empirical Adversarial Stress Suite for CompositionRoot,
   describe('1. Composition Root Wiring & Cross-BC Stress', () => {
     it('ADV-M5-01: Multiple sequential simulation attempts reactively update derived_weak_points via InProcessEventBus', async () => {
       const root = createTestingCompositionRoot({ deviceId: 'adv-m5-seq' });
+      root.analyticsApp.setMinSampleSize(3);
 
       // Setup BC-01 Knowledge & Questions
       await root.knowledgeApp.createDiscipline({

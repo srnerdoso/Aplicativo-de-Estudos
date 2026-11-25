@@ -222,15 +222,15 @@ describe('CHALLENGER 2: Milestone M3 Adversarial Verification Suite', () => {
     expect(factorsTime.factors.accuracyFactor).toBe(0.0);
   });
 
-  it('ADV-M3-05: Recovery Reset on Single Intermittent Error (P-09)', () => {
+  it('ADV-M3-05: Recovery Reset on Single Intermittent Error (P-06)', () => {
     const tracker = RecoveryTracker.create('disc-resilience');
 
-    // 10 consecutive correct answers (10 * 2.0 = 20.0 pts) -> recovered
+    // 10 consecutive correct answers (10 * 1.5 = 15.0 pts) -> recovered
     for (let i = 0; i < 10; i++) {
       tracker.registerResponse(true, 'HARD');
     }
     expect(tracker.consecutiveCorrect).toBe(10);
-    expect(tracker.accumulatedPoints).toBe(20.0);
+    expect(tracker.accumulatedPoints).toBe(15.0);
     expect(tracker.status).toBe('recovered');
 
     // Single error resets streak immediately
@@ -239,11 +239,11 @@ describe('CHALLENGER 2: Milestone M3 Adversarial Verification Suite', () => {
     expect(tracker.accumulatedPoints).toBe(0);
     expect(tracker.status).toBe('active');
 
-    // 2 correct answers (2 * 2.0 = 4.0 pts) -> in_recovery (not recovered because streak = 2 < 3)
+    // 2 correct answers (2 * 1.5 = 3.0 pts) -> in_recovery (not recovered because streak = 2 < 3)
     tracker.registerResponse(true, 'HARD');
     tracker.registerResponse(true, 'HARD');
     expect(tracker.consecutiveCorrect).toBe(2);
-    expect(tracker.accumulatedPoints).toBe(4.0);
+    expect(tracker.accumulatedPoints).toBe(3.0);
     expect(tracker.status).toBe('in_recovery');
   });
 
@@ -275,10 +275,10 @@ describe('CHALLENGER 2: Milestone M3 Adversarial Verification Suite', () => {
     const attemptService = new AttemptApplicationService(attemptRepo, simRepo, qRepo, uow);
     const analyticsService = new AnalyticsApplicationService(attemptRepo, wpRepo, trackerRepo, eventBus);
 
-    // 4 attempts (2 wrong, 2 correct)
-    for (let i = 1; i <= 4; i++) {
+    // 6 attempts (3 wrong, 3 correct) -> meets DD-03 minSampleSize = 5
+    for (let i = 1; i <= 6; i++) {
       await attemptService.startAttempt('sim-rebuild-adv', `att-adv-rb-${i}`);
-      const isCorrect = i > 2;
+      const isCorrect = i > 3;
       await attemptService.submitAnswer(
         `att-adv-rb-${i}`,
         'q-rebuild-adv',
@@ -298,8 +298,8 @@ describe('CHALLENGER 2: Milestone M3 Adversarial Verification Suite', () => {
 
     const wp = rebuilt.find((r) => r.nodeRefId === 'disc-adv');
     expect(wp).toBeDefined();
-    expect(wp?.sampleSize).toBe(4);
-    expect(wp?.errorRate).toBe(0.5); // 2 errors out of 4 questions
+    expect(wp?.sampleSize).toBe(6);
+    expect(wp?.errorRate).toBe(0.5); // 3 errors out of 6 questions
   });
 
   it('ADV-M3-07: Post-Completion Revision Audit Immutability (A-10, A-11)', async () => {

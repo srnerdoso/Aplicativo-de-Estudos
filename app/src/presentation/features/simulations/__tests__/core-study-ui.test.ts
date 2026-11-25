@@ -279,6 +279,7 @@ describe('Plan 11: Core Study Flows UI & Presenters (BC-01, BC-02, BC-03)', () =
       expect(store.getState().questions).toHaveLength(3);
 
       // 3. Create simulation in BC-02
+      analyticsApp.setMinSampleSize(3);
       await simulationApp.createManualSimulation({
         id: 'sim-adm',
         title: 'Simulado Express Direito Administrativo',
@@ -322,7 +323,7 @@ describe('Plan 11: Core Study Flows UI & Presenters (BC-01, BC-02, BC-03)', () =
       const tableRows = AccessibleAnalyticsPresenter.toAccessibleTableRows(weakPoints);
       expect(tableRows.length).toBeGreaterThan(0);
       expect(tableRows[0].severityLabel).toBe(SEVERITY_LABELS[wpAdm!.severityLevel]);
-      expect(['Ponto Fraco Crítico', 'Ponto de Atenção Moderado']).toContain(tableRows[0].severityLabel);
+      expect(['Ponto Fraco Crítico', 'Ponto Fraco Alto', 'Ponto Fraco Moderado']).toContain(tableRows[0].severityLabel);
     });
   });
 });

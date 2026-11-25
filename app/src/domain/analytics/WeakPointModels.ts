@@ -1,7 +1,7 @@
 import { KnowledgeNodeRef } from '../shared/KnowledgeNodeRef';
 import { WeakPointFactorWeights } from './WeakPointFactorWeights';
 
-export type WeakPointSeverityLevel = 'normal' | 'attention' | 'moderate' | 'critical';
+export type WeakPointSeverityLevel = 'normal' | 'low' | 'moderate' | 'high' | 'critical';
 export type WeakPointRecoveryStatus = 'active' | 'in_recovery' | 'recovered';
 
 export interface FactorBreakdown {
@@ -38,9 +38,10 @@ export interface WeakPointRecord {
 
 export class WeakPointScoringPolicy {
   public static classifySeverity(score: number): WeakPointSeverityLevel {
-    if (score >= 0.70) return 'critical';
-    if (score >= 0.45) return 'moderate';
-    if (score >= 0.25) return 'attention';
+    if (score >= 0.90) return 'critical';
+    if (score >= 0.75) return 'high';
+    if (score >= 0.60) return 'moderate';
+    if (score >= 0.40) return 'low';
     return 'normal';
   }
 
@@ -83,12 +84,12 @@ export class WeakPointScoringPolicy {
         recencyNumerator += weight;
       }
 
-      // Difficulty penalty: EASY = 1.0, MEDIUM = 0.75, HARD = 0.50
+      // Difficulty penalty (DD-03): EASY = 1.0, MEDIUM = 0.7, HARD = 0.4
       if (isError) {
         const diffNormalized = obs.difficulty.toUpperCase();
-        let penalty = 0.75;
+        let penalty = 0.7;
         if (diffNormalized === 'EASY') penalty = 1.0;
-        else if (diffNormalized === 'HARD') penalty = 0.50;
+        else if (diffNormalized === 'HARD') penalty = 0.4;
         difficultyPenaltySum += penalty;
       }
 
@@ -105,8 +106,9 @@ export class WeakPointScoringPolicy {
     const recencyFactor =
       recencyDenominator > 0 ? Math.min(1.0, recencyNumerator / recencyDenominator) : 0;
 
-    // 4. Difficulty penalty factor
-    const difficultyPenaltyFactor = Math.min(1.0, difficultyPenaltySum / total);
+    // 4. Difficulty penalty factor (DD-03: mean penalty across errors in the node)
+    const difficultyPenaltyFactor =
+      errorCount > 0 ? Math.min(1.0, difficultyPenaltySum / errorCount) : 0;
 
     // 5. Time pressure factor: baseline 60s, ceiling 240s
     const avgTime = totalTimeSpent / total;
@@ -152,7 +154,7 @@ export class WeakPointScoringPolicy {
     const severityLevel = WeakPointScoringPolicy.classifySeverity(clampedScore);
     const consecutive = props.consecutiveCorrect ?? 0;
     const recoveryPoints = props.weightedRecoveryPoints ?? 0.0;
-    const recoveryStatus = props.recoveryStatus ?? (clampedScore >= 0.25 ? 'active' : 'recovered');
+    const recoveryStatus = props.recoveryStatus ?? (clampedScore >= 0.40 ? 'active' : 'recovered');
 
     return {
       id: props.id,

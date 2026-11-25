@@ -237,37 +237,31 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
     });
 
     it('P-04 & P-05: deterministic 5-factor scoring calculation and severity classification', () => {
-      const weights = new WeakPointFactorWeights({
-        accuracyWeight: 0.35,
-        errorVolumeWeight: 0.25,
-        recencyWeight: 0.15,
-        difficultyWeight: 0.15,
-        timePressureWeight: 0.10,
-      });
+      const weights = WeakPointFactorWeights.defaultWeights();
 
       // Construct a deterministic 4-observation scenario with ageDays = 0 (decay weight = 1.0)
       const obs: NodeQuestionObservation[] = [
         { isCorrect: false, difficulty: 'EASY', timeSpentSeconds: 60, ageDays: 0 }, // Easy error: penalty 1.0
-        { isCorrect: false, difficulty: 'MEDIUM', timeSpentSeconds: 120, ageDays: 0 }, // Medium error: penalty 0.75
+        { isCorrect: false, difficulty: 'MEDIUM', timeSpentSeconds: 120, ageDays: 0 }, // Medium error: penalty 0.7
         { isCorrect: true, difficulty: 'HARD', timeSpentSeconds: 180, ageDays: 0 }, // Hard success
         { isCorrect: true, difficulty: 'MEDIUM', timeSpentSeconds: 240, ageDays: 0 }, // Medium success
       ];
 
-      // Step-by-step manual math verification:
+      // Step-by-step manual math verification (DD-03):
       // total = 4, errorCount = 2
       // accuracyFactor = 2 / 4 = 0.5000
       // errorVolumeFactor = min(1.0, 2 / 10) = 0.2000
       // recencyFactor = (1.0 + 1.0) / (4 * 1.0) = 2.0 / 4.0 = 0.5000
-      // difficultyPenaltyFactor = (1.0 + 0.75) / 4 = 1.75 / 4 = 0.4375
+      // difficultyPenaltyFactor = (1.0 + 0.7) / 2 = 1.7 / 2 = 0.8500
       // avgTime = (60 + 120 + 180 + 240) / 4 = 150. timePressureFactor = (150 - 60) / 180 = 90 / 180 = 0.5000
-      // Expected Score S = 0.35*0.5 + 0.25*0.2 + 0.15*0.5 + 0.15*0.4375 + 0.10*0.5
-      //                  = 0.1750 + 0.0500 + 0.0750 + 0.065625 + 0.0500 = 0.415625 -> clamped 0.4156
+      // Expected Score S = 0.35*0.5 + 0.20*0.2 + 0.20*0.5 + 0.15*0.85 + 0.10*0.5
+      //                  = 0.1750 + 0.0400 + 0.1000 + 0.1275 + 0.0500 = 0.4925
 
       const breakdown = WeakPointScoringPolicy.computeFactors(obs);
       expect(breakdown.factors.accuracyFactor).toBe(0.5);
       expect(breakdown.factors.errorVolumeFactor).toBe(0.2);
       expect(breakdown.factors.recencyFactor).toBe(0.5);
-      expect(breakdown.factors.difficultyPenaltyFactor).toBe(0.4375);
+      expect(breakdown.factors.difficultyPenaltyFactor).toBe(0.85);
       expect(breakdown.factors.timePressureFactor).toBe(0.5);
       expect(breakdown.errorRate).toBe(0.5);
 
@@ -280,17 +274,19 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
       });
 
       expect(record).not.toBeNull();
-      expect(record!.severityScore).toBe(0.4156);
-      expect(record!.severityLevel).toBe('attention'); // 0.25 <= 0.4156 < 0.45 -> attention
+      expect(record!.severityScore).toBe(0.4925);
+      expect(record!.severityLevel).toBe('low'); // 0.40 <= 0.4925 < 0.60 -> low
 
-      // Verify exact boundary classification logic
+      // Verify exact boundary classification logic (DD-04 / P-05)
       expect(WeakPointScoringPolicy.classifySeverity(0.0000)).toBe('normal');
-      expect(WeakPointScoringPolicy.classifySeverity(0.2499)).toBe('normal');
-      expect(WeakPointScoringPolicy.classifySeverity(0.2500)).toBe('attention');
-      expect(WeakPointScoringPolicy.classifySeverity(0.4499)).toBe('attention');
-      expect(WeakPointScoringPolicy.classifySeverity(0.4500)).toBe('moderate');
-      expect(WeakPointScoringPolicy.classifySeverity(0.6999)).toBe('moderate');
-      expect(WeakPointScoringPolicy.classifySeverity(0.7000)).toBe('critical');
+      expect(WeakPointScoringPolicy.classifySeverity(0.3999)).toBe('normal');
+      expect(WeakPointScoringPolicy.classifySeverity(0.4000)).toBe('low');
+      expect(WeakPointScoringPolicy.classifySeverity(0.5999)).toBe('low');
+      expect(WeakPointScoringPolicy.classifySeverity(0.6000)).toBe('moderate');
+      expect(WeakPointScoringPolicy.classifySeverity(0.7499)).toBe('moderate');
+      expect(WeakPointScoringPolicy.classifySeverity(0.7500)).toBe('high');
+      expect(WeakPointScoringPolicy.classifySeverity(0.8999)).toBe('high');
+      expect(WeakPointScoringPolicy.classifySeverity(0.9000)).toBe('critical');
       expect(WeakPointScoringPolicy.classifySeverity(1.0000)).toBe('critical');
     });
   });
@@ -299,7 +295,7 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
   // 2. RecoveryTracker Dual Condition & Instant Reset (P-07..P-10)
   // =========================================================================
   describe('2. RecoveryTracker Dual Condition & Instant Reset (P-07..P-10)', () => {
-    it('P-08: streak = 3, but weighted points = 2.9 (must NOT recover)', () => {
+    it('P-08: streak = 3, but weighted points = 2.65 (must NOT recover)', () => {
       // Reconstitute with 2 consecutive correct answers and 1.9 points
       const tracker = RecoveryTracker.reconstitute({
         nodeRefId: 'node-dual-1',
@@ -308,16 +304,16 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
         status: 'in_recovery',
       });
 
-      // 3rd correct response with EASY (+1.0 point)
+      // 3rd correct response with EASY (+0.75 point)
       tracker.registerResponse(true, 'EASY');
 
       expect(tracker.consecutiveCorrect).toBe(3); // Streak is 3 (>= 3)
-      expect(tracker.accumulatedPoints).toBe(2.9); // Points is 2.9 (< 3.0)
+      expect(tracker.accumulatedPoints).toBe(2.65); // Points is 2.65 (< 3.0)
       expect(tracker.status).toBe('in_recovery'); // MUST NOT recover!
       expect(tracker.status).not.toBe('recovered');
     });
 
-    it('P-08: weighted points = 3.5, but consecutive streak = 2 (must NOT recover)', () => {
+    it('P-08: weighted points = 3.0, but consecutive streak = 2 (must NOT recover)', () => {
       // Reconstitute with 1 consecutive correct answer and 1.5 points
       const tracker = RecoveryTracker.reconstitute({
         nodeRefId: 'node-dual-2',
@@ -326,28 +322,28 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
         status: 'in_recovery',
       });
 
-      // 2nd correct response with HARD (+2.0 points)
+      // 2nd correct response with HARD (+1.5 points)
       tracker.registerResponse(true, 'HARD');
 
       expect(tracker.consecutiveCorrect).toBe(2); // Streak is 2 (< 3)
-      expect(tracker.accumulatedPoints).toBe(3.5); // Points is 3.5 (>= 3.0)
+      expect(tracker.accumulatedPoints).toBe(3.0); // Points is 3.0 (>= 3.0)
       expect(tracker.status).toBe('in_recovery'); // MUST NOT recover!
       expect(tracker.status).not.toBe('recovered');
     });
 
     it('P-08: dual condition met (streak >= 3 AND points >= 3.0) -> transitions to recovered', () => {
-      // Continuing from previous test: 3rd correct response with EASY (+1.0 point)
+      // Continuing from previous test: 3rd correct response with EASY (+0.75 point)
       const tracker = RecoveryTracker.reconstitute({
         nodeRefId: 'node-dual-3',
         consecutiveCorrect: 2,
-        accumulatedPoints: 3.5,
+        accumulatedPoints: 3.0,
         status: 'in_recovery',
       });
 
       tracker.registerResponse(true, 'EASY');
 
       expect(tracker.consecutiveCorrect).toBe(3); // 3 >= 3
-      expect(tracker.accumulatedPoints).toBe(4.5); // 4.5 >= 3.0
+      expect(tracker.accumulatedPoints).toBe(3.75); // 3.75 >= 3.0
       expect(tracker.status).toBe('recovered'); // Both conditions met!
     });
 
@@ -500,9 +496,9 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
       const cleanTracker = await analyticsService.getRecoveryTracker('disc-clean');
       expect(cleanTracker).not.toBeNull();
       // On attempt 2: q2 was wrong (resets to 0)
-      // On attempt 3: q1 correct (+1 streak, +1.0 pt), q2 correct (+1 streak, +1.5 pt) -> streak = 2, points = 2.5
+      // On attempt 3: q1 correct (+1 streak, +0.75 pt), q2 correct (+1 streak, +1.0 pt) -> streak = 2, points = 1.75
       expect(cleanTracker?.consecutiveCorrect).toBe(2);
-      expect(cleanTracker?.accumulatedPoints).toBe(2.5);
+      expect(cleanTracker?.accumulatedPoints).toBe(1.75);
       expect(cleanTracker?.status).toBe('in_recovery');
     });
   });
@@ -523,7 +519,7 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
         nodeRef: KnowledgeNodeRef.forDiscipline('disc-baseline'),
         nodeRefId: 'disc-baseline',
         severityScore: 0.35,
-        severityLevel: 'attention',
+        severityLevel: 'low',
         recoveryStatus: 'active',
         consecutiveCorrect: 1,
         weightedRecoveryPoints: 1.5,
@@ -603,7 +599,7 @@ describe('CHALLENGER M3.2: BC-03 Analytics & Weak Points Adversarial Verificatio
       expect(rolledBackWps).toHaveLength(1);
       expect(rolledBackWps[0].id).toBe('wp-baseline');
       expect(rolledBackWps[0].severityScore).toBe(0.35);
-      expect(rolledBackWps[0].severityLevel).toBe('attention');
+      expect(rolledBackWps[0].severityLevel).toBe('low');
       expect(rolledBackWps[0].nodeRefId).toBe('disc-baseline');
       expect(await wpRepo.findByNodeRefId('disc-uncommitted')).toBeNull();
 

@@ -78,8 +78,8 @@ export class WeakPointFactorWeights extends ValueObject<WeakPointFactorWeightsPr
   public static defaultWeights(): WeakPointFactorWeights {
     return new WeakPointFactorWeights({
       accuracyWeight: 0.35,
-      errorVolumeWeight: 0.25,
-      recencyWeight: 0.15,
+      errorVolumeWeight: 0.20,
+      recencyWeight: 0.20,
       difficultyWeight: 0.15,
       timePressureWeight: 0.10,
     });
