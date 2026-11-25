@@ -7,12 +7,13 @@ pub mod ollama_chat;
 use crate::security::SecretVault;
 use catalog_service::ModelCatalogService;
 use gemini_chat::{
-    generate_with_vault, AiCommandError, GeminiChatClient, GenerateContentRequest,
-    GenerateContentResponse,
+    generate_with_vault, stream_with_vault, AiCommandError, GeminiChatClient,
+    GenerateContentRequest, GenerateContentResponse,
 };
 use model_catalog::AiModelCatalogResponse;
 use ollama_chat::{
-    generate_with_ollama, list_ollama_models_with_transport, OllamaChatClient, OllamaModelInfo,
+    generate_with_ollama, list_ollama_models_with_transport, stream_with_ollama, OllamaChatClient,
+    OllamaModelInfo,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,6 +51,32 @@ pub async fn ai_generate_content(
 
     let client = GeminiChatClient::new()?;
     generate_with_vault(&vault, &request, &client).await
+}
+
+#[tauri::command]
+pub async fn ai_stream_content(
+    app_handle: tauri::AppHandle,
+    vault: tauri::State<'_, Arc<dyn SecretVault>>,
+    request: GenerateContentRequest,
+) -> Result<GenerateContentResponse, AiCommandError> {
+    if request
+        .provider
+        .as_deref()
+        .map(|p| p.trim().eq_ignore_ascii_case("ollama"))
+        .unwrap_or(false)
+    {
+        let client = OllamaChatClient::new()?;
+        return stream_with_ollama(&request, &client, |chunk| {
+            let _ = app_handle.emit("ai-stream-chunk", &chunk);
+        })
+        .await;
+    }
+
+    let client = GeminiChatClient::new()?;
+    stream_with_vault(&vault, &request, &client, |chunk| {
+        let _ = app_handle.emit("ai-stream-chunk", &chunk);
+    })
+    .await
 }
 
 #[tauri::command]

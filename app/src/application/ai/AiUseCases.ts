@@ -13,9 +13,13 @@ import {
   Skill,
   SkillCompositionPolicy,
   SkillManifest,
+  SpecialistAgentRole,
   StagedOperation,
   ToolExecutionGuard,
 } from '../../domain/ai/AiDomainModels';
+import { ContextComposerService } from '../../domain/ai/ContextComposerService';
+import { OrchestratorAgent } from './agents/OrchestratorAgent';
+import { OpenAnswerGradingInput, OpenAnswerGradingResult } from './agents/SpecialistAgents';
 import {
   DEFAULT_CONVERSATION_TITLE,
   deriveProvisionalTitle,
@@ -223,6 +227,18 @@ export type AiToolExecutorPort = (
 ) => Promise<Record<string, unknown>>;
 
 export const CANONICAL_AI_TOOLS: ReadonlyArray<AiToolDeclaration> = [
+  {
+    name: 'get_question',
+    description:
+      'Consulta os detalhes completos de uma questão ativa específica pelo seu questionId (bloqueada durante simulados em andamento pela política anti-spoiler AI-03).',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        questionId: { type: 'string' },
+      },
+      required: ['questionId'],
+    },
+  },
   {
     name: 'search_questions',
     description:
@@ -454,6 +470,9 @@ function createUniqueMessageId(suffix: 'u' | 'a'): string {
 }
 
 export class AiApplicationService {
+  private readonly contextComposer: ContextComposerService;
+  private readonly orchestrator: OrchestratorAgent;
+
   constructor(
     private readonly uow: IUnitOfWork,
     private readonly skillRepo: ISkillRepository,
@@ -462,7 +481,45 @@ export class AiApplicationService {
     private readonly clock: HybridLogicalClock,
     private readonly onApproveStagedOperation?: OnApproveStagedOperationPort,
     private readonly toolExecutor?: AiToolExecutorPort,
-  ) {}
+    contextComposer: ContextComposerService = new ContextComposerService(),
+  ) {
+    this.contextComposer = contextComposer;
+    this.orchestrator = new OrchestratorAgent(aiProvider, contextComposer);
+  }
+
+  public getOrchestrator(): OrchestratorAgent {
+    return this.orchestrator;
+  }
+
+  public async gradeOpenAnswer(input: OpenAnswerGradingInput): Promise<OpenAnswerGradingResult> {
+    return this.orchestrator.gradeOpenAnswer(input);
+  }
+
+  public async dispatchToSpecialist(
+    targetRole: SpecialistAgentRole,
+    prompt: string,
+    options?: {
+      skillIds?: ReadonlyArray<string>;
+      maxTokenBudget?: number;
+      modelId?: string;
+      provider?: 'gemini' | 'ollama';
+      ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
+    },
+  ) {
+    const skills = await this.skillRepo.listAll();
+    return this.orchestrator.dispatch({
+      targetRole,
+      prompt,
+      skills,
+      requestedSkillIds: options?.skillIds,
+      maxTokenBudget: options?.maxTokenBudget,
+      modelId: options?.modelId,
+      provider: options?.provider,
+      slices: {
+        ragChunks: options?.ragContext,
+      },
+    });
+  }
 
   private nextSyncRevision(currentRevision: string): string {
     const candidate = this.clock.now().toString();
