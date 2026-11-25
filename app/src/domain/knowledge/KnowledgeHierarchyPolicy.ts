@@ -114,7 +114,7 @@ export class KnowledgeHierarchyPolicy {
   }
 
   /**
-   * Invariant K-02 / Sibling Name Uniqueness: Case-insensitive unique name in scope
+   * Invariant K-04: Sibling Name Uniqueness (case-insensitive among active siblings)
    */
   public static assertUniqueSiblingName(
     candidateName: string,
@@ -130,7 +130,7 @@ export class KnowledgeHierarchyPolicy {
     );
     if (duplicate) {
       throw new InvariantViolationException(
-        'K-02',
+        'K-04',
         `Duplicate sibling name "${candidateName.trim()}" in the same scope`
       );
     }

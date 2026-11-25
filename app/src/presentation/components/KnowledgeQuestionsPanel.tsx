@@ -1,5 +1,9 @@
 import { FormEvent, MouseEvent, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { DisciplineDto } from '../../application/knowledge/KnowledgeApplicationService';
+import {
+  DisciplineDto,
+  SubjectDto,
+  SubtopicDto,
+} from '../../application/knowledge/KnowledgeApplicationService';
 import {
   QuestionCreationInput,
   QuestionDto,
@@ -429,17 +433,29 @@ export function DisciplineContextPopover({
 
 export interface KnowledgeQuestionsPanelProps {
   disciplines: ReadonlyArray<DisciplineDto>;
+  subjects?: ReadonlyArray<SubjectDto>;
+  subtopics?: ReadonlyArray<SubtopicDto>;
   questions: ReadonlyArray<QuestionDto>;
   selectedDisciplineId: string | null;
   onSelectDiscipline: (disciplineId: string | null) => void;
   onCreateDiscipline: (id: string, name: string) => Promise<void>;
   onRenameDiscipline?: (disciplineId: string, newName: string) => Promise<DisciplineDto | void>;
   onDeleteDiscipline?: (disciplineId: string) => Promise<void>;
+  onCreateSubject?: (input: { disciplineId: string; name: string }) => Promise<SubjectDto | void>;
+  onUpdateSubject?: (input: { id: string; name: string }) => Promise<SubjectDto | void>;
+  onCreateSubtopic?: (input: {
+    subjectId: string;
+    name: string;
+    parentSubtopicId?: string | null;
+  }) => Promise<SubtopicDto | void>;
+  onUpdateSubtopic?: (input: { id: string; name: string }) => Promise<SubtopicDto | void>;
   onCreateQuestion: (input: QuestionCreationInput) => Promise<QuestionDto>;
   onUpdateQuestion?: (
     questionId: string,
     updates: Partial<QuestionCreationInput>
   ) => Promise<QuestionDto>;
+  onApproveQuestion?: (questionId: string) => Promise<QuestionDto | void>;
+  onRejectQuestion?: (questionId: string) => Promise<void>;
   onDeleteQuestion?: (questionId: string) => Promise<void>;
   onMoveQuestionToDiscipline: (
     questionId: string,
@@ -517,14 +533,22 @@ function getPrimaryDisciplineId(question: QuestionDto): string | null {
 
 export function KnowledgeQuestionsPanel({
   disciplines,
+  subjects = [],
+  subtopics = [],
   questions,
   selectedDisciplineId,
   onSelectDiscipline,
   onCreateDiscipline,
   onRenameDiscipline,
   onDeleteDiscipline,
+  onCreateSubject,
+  onUpdateSubject,
+  onCreateSubtopic,
+  onUpdateSubtopic,
   onCreateQuestion,
   onUpdateQuestion,
+  onApproveQuestion,
+  onRejectQuestion,
   onDeleteQuestion,
   onMoveQuestionToDiscipline,
   initialExpandedDisciplineIds,
@@ -626,9 +650,16 @@ export function KnowledgeQuestionsPanel({
   const [trueFalseValue, setTrueFalseValue] = useState<boolean>(true);
   const [referenceAnswer, setReferenceAnswer] = useState('');
   const [explanation, setExplanation] = useState('');
+  const [bibliographyReference, setBibliographyReference] = useState('');
+  const [bibliographyPage, setBibliographyPage] = useState('');
   const [isCreatingQuestion, setIsCreatingQuestion] = useState(false);
   const [questionError, setQuestionError] = useState<string | null>(null);
   const [questionSuccess, setQuestionSuccess] = useState<string | null>(null);
+
+  // UC-02 / UC-03 — Subject & Subtopic inline creation state
+  const [newSubjectNames, setNewSubjectNames] = useState<Record<string, string>>({});
+  const [newSubtopicNames, setNewSubtopicNames] = useState<Record<string, string>>({});
+  const [reviewingDraftId, setReviewingDraftId] = useState<string | null>(null);
 
   // Section 3 — Search, Edit, Delete & Move state (UC-08 / UC-09 / UC-10 / BC-06)
   const [searchQuery, setSearchQuery] = useState('');
@@ -659,6 +690,8 @@ export function KnowledgeQuestionsPanel({
   const [editTrueFalseValue, setEditTrueFalseValue] = useState<boolean>(true);
   const [editReferenceAnswer, setEditReferenceAnswer] = useState<string>('');
   const [editExplanation, setEditExplanation] = useState<string>('');
+  const [editBibliographyReference, setEditBibliographyReference] = useState<string>('');
+  const [editBibliographyPage, setEditBibliographyPage] = useState<string>('');
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -798,11 +831,16 @@ export function KnowledgeQuestionsPanel({
     }
 
     const isDraft = !formDisciplineId;
+    const trimmedBibRef = bibliographyReference.trim();
+    const trimmedBibPage = bibliographyPage.trim();
     const baseInput: QuestionCreationInput = {
       difficulty,
       kind: questionKind,
       statement: trimmedStatement,
       explanation: explanation.trim(),
+      bibliography: trimmedBibRef
+        ? { reference: trimmedBibRef, ...(trimmedBibPage ? { page: trimmedBibPage } : {}) }
+        : null,
       isDraft,
       classifications: formDisciplineId
         ? [{ disciplineId: formDisciplineId, isPrimary: true }]
@@ -864,6 +902,8 @@ export function KnowledgeQuestionsPanel({
       setTrueFalseValue(true);
       setReferenceAnswer('');
       setExplanation('');
+      setBibliographyReference('');
+      setBibliographyPage('');
       setQuestionSuccess(
         created.isDraft
           ? 'Questão salva como rascunho. Classifique em uma disciplina para ativá-la em simulados.'
@@ -946,6 +986,8 @@ export function KnowledgeQuestionsPanel({
     setEditTrueFalseValue(typeof q.trueFalseValue === 'boolean' ? q.trueFalseValue : true);
     setEditReferenceAnswer(q.referenceAnswer ?? '');
     setEditExplanation(q.explanation ?? '');
+    setEditBibliographyReference(q.bibliography?.reference ?? '');
+    setEditBibliographyPage(q.bibliography?.page ?? '');
   };
 
   const cancelEditingQuestion = () => {
@@ -964,11 +1006,16 @@ export function KnowledgeQuestionsPanel({
       return;
     }
 
+    const trimmedEditBibRef = editBibliographyReference.trim();
+    const trimmedEditBibPage = editBibliographyPage.trim();
     const updates: Partial<QuestionCreationInput> = {
       statement: trimmedStatement,
       kind: editKind,
       difficulty: editDifficulty,
       explanation: editExplanation.trim(),
+      bibliography: trimmedEditBibRef
+        ? { reference: trimmedEditBibRef, ...(trimmedEditBibPage ? { page: trimmedEditBibPage } : {}) }
+        : null,
       classifications: editDisciplineId
         ? [{ disciplineId: editDisciplineId, isPrimary: true }]
         : [],
@@ -1115,6 +1162,79 @@ export function KnowledgeQuestionsPanel({
       }));
     } finally {
       setDeletingQuestionId(null);
+    }
+  };
+
+  const handleCreateSubjectSubmit = async (e: FormEvent, disciplineId: string) => {
+    e.preventDefault();
+    if (!onCreateSubject) return;
+    const name = (newSubjectNames[disciplineId] ?? '').trim();
+    if (!name) return;
+    setDisciplineError(null);
+    try {
+      await onCreateSubject({ disciplineId, name });
+      setNewSubjectNames((prev) => ({ ...prev, [disciplineId]: '' }));
+      setDisciplineSuccess(`Assunto "${name}" adicionado com sucesso.`);
+    } catch (err) {
+      setDisciplineError(err instanceof Error ? err.message : 'Erro ao criar assunto.');
+    }
+  };
+
+  const handleCreateSubtopicSubmit = async (e: FormEvent, subjectId: string) => {
+    e.preventDefault();
+    if (!onCreateSubtopic) return;
+    const name = (newSubtopicNames[subjectId] ?? '').trim();
+    if (!name) return;
+    setDisciplineError(null);
+    try {
+      await onCreateSubtopic({ subjectId, name });
+      setNewSubtopicNames((prev) => ({ ...prev, [subjectId]: '' }));
+      setDisciplineSuccess(`Subassunto "${name}" adicionado com sucesso.`);
+    } catch (err) {
+      setDisciplineError(err instanceof Error ? err.message : 'Erro ao criar subassunto.');
+    }
+  };
+
+  const handleApproveDraft = async (questionId: string) => {
+    if (!onApproveQuestion) return;
+    setReviewingDraftId(questionId);
+    try {
+      await onApproveQuestion(questionId);
+      setMoveFeedback((prev) => ({
+        ...prev,
+        [questionId]: {
+          type: 'success',
+          message: 'Rascunho aprovado e ativado para simulados.',
+        },
+      }));
+    } catch (err) {
+      setMoveFeedback((prev) => ({
+        ...prev,
+        [questionId]: {
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Erro ao aprovar rascunho.',
+        },
+      }));
+    } finally {
+      setReviewingDraftId(null);
+    }
+  };
+
+  const handleRejectDraft = async (questionId: string) => {
+    if (!onRejectQuestion) return;
+    setReviewingDraftId(questionId);
+    try {
+      await onRejectQuestion(questionId);
+    } catch (err) {
+      setMoveFeedback((prev) => ({
+        ...prev,
+        [questionId]: {
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Erro ao rejeitar rascunho.',
+        },
+      }));
+    } finally {
+      setReviewingDraftId(null);
     }
   };
 
@@ -1419,6 +1539,137 @@ export function KnowledgeQuestionsPanel({
 
                         {d.description && d.description.trim().length > 0 && (
                           <p className="opacity-85 leading-relaxed">{d.description}</p>
+                        )}
+
+                        {/* UC-02 / UC-03: Assuntos e Subassuntos da disciplina */}
+                        {(subjects.some((s) => s.disciplineId === d.id) || onCreateSubject) && (
+                          <div
+                            className="space-y-2 pt-2 border-t"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          >
+                            <div className="font-semibold text-xs">
+                              Assuntos ({subjects.filter((s) => s.disciplineId === d.id).length})
+                            </div>
+                            {onCreateSubject && (
+                              <form
+                                onSubmit={(e) => handleCreateSubjectSubmit(e, d.id)}
+                                className="flex flex-wrap gap-2 items-center"
+                              >
+                                <input
+                                  aria-label={`Novo assunto em ${d.name}`}
+                                  type="text"
+                                  placeholder="Nome do novo assunto..."
+                                  value={newSubjectNames[d.id] ?? ''}
+                                  onChange={(e) =>
+                                    setNewSubjectNames((prev) => ({
+                                      ...prev,
+                                      [d.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="flex-1 min-w-[160px] px-2.5 py-1 rounded-md border text-xs bg-transparent"
+                                  style={{ borderColor: 'var(--border-subtle)' }}
+                                />
+                                <button
+                                  type="submit"
+                                  className="px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--accent-primary)',
+                                    color: 'var(--accent-primary-fg)',
+                                  }}
+                                >
+                                  Adicionar Assunto
+                                </button>
+                              </form>
+                            )}
+                            {subjects
+                              .filter((s) => s.disciplineId === d.id)
+                              .map((subj) => {
+                                const subjSubtopics = subtopics.filter(
+                                  (st) => st.subjectId === subj.id
+                                );
+                                return (
+                                  <div
+                                    key={subj.id}
+                                    className="p-2 rounded-md border space-y-1.5"
+                                    style={{
+                                      borderColor: 'var(--border-subtle)',
+                                      backgroundColor: 'var(--bg-surface)',
+                                    }}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold">{subj.name}</span>
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-[11px] opacity-75">
+                                          {subjSubtopics.length} subassunto(s)
+                                        </span>
+                                        {onUpdateSubject && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              onUpdateSubject({ id: subj.id, name: subj.name })
+                                            }
+                                            className="text-[11px] underline cursor-pointer opacity-80"
+                                          >
+                                            Renomear Assunto
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {subjSubtopics.length > 0 && (
+                                      <ul className="pl-3 space-y-1">
+                                        {subjSubtopics.map((st) => (
+                                          <li
+                                            key={st.id}
+                                            className="flex items-center justify-between gap-2 text-[11px]"
+                                          >
+                                            <span>• {st.name}</span>
+                                            {onUpdateSubtopic && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  onUpdateSubtopic({ id: st.id, name: st.name })
+                                                }
+                                                className="underline cursor-pointer opacity-75"
+                                              >
+                                                Renomear Subassunto
+                                              </button>
+                                            )}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                    {onCreateSubtopic && (
+                                      <form
+                                        onSubmit={(e) => handleCreateSubtopicSubmit(e, subj.id)}
+                                        className="flex flex-wrap gap-1.5 items-center pt-1"
+                                      >
+                                        <input
+                                          aria-label={`Novo subassunto em ${subj.name}`}
+                                          type="text"
+                                          placeholder="Nome do novo subassunto..."
+                                          value={newSubtopicNames[subj.id] ?? ''}
+                                          onChange={(e) =>
+                                            setNewSubtopicNames((prev) => ({
+                                              ...prev,
+                                              [subj.id]: e.target.value,
+                                            }))
+                                          }
+                                          className="flex-1 min-w-[140px] px-2 py-1 rounded-md border text-[11px] bg-transparent"
+                                          style={{ borderColor: 'var(--border-subtle)' }}
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer"
+                                          style={{ borderColor: 'var(--border-subtle)' }}
+                                        >
+                                          Adicionar Subassunto
+                                        </button>
+                                      </form>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                          </div>
                         )}
 
                         {discQuestions.length === 0 ? (
@@ -1760,6 +2011,40 @@ export function KnowledgeQuestionsPanel({
             />
           </div>
 
+          {/* RF-13: Bibliografia (opcional) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="md:col-span-2 space-y-1">
+              <label htmlFor="kq-question-bib-ref" className="block text-xs font-medium opacity-80">
+                Referência bibliográfica (opcional)
+              </label>
+              <input
+                id="kq-question-bib-ref"
+                type="text"
+                value={bibliographyReference}
+                onChange={(e) => setBibliographyReference(e.target.value)}
+                disabled={isCreatingQuestion}
+                placeholder="Ex.: Constituição Federal de 1988, Art. 5º"
+                className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="kq-question-bib-page" className="block text-xs font-medium opacity-80">
+                Página (opcional)
+              </label>
+              <input
+                id="kq-question-bib-page"
+                type="text"
+                value={bibliographyPage}
+                onChange={(e) => setBibliographyPage(e.target.value)}
+                disabled={isCreatingQuestion}
+                placeholder="Ex.: p. 42"
+                className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          </div>
+
           {questionError && (
             <p
               role="alert"
@@ -1966,6 +2251,16 @@ export function KnowledgeQuestionsPanel({
                     </div>
                   )}
 
+                  {q.bibliography && q.bibliography.reference && (
+                    <div
+                      className="text-xs p-2.5 rounded-md border opacity-85"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <strong>Bibliografia:</strong> {q.bibliography.reference}
+                      {q.bibliography.page ? ` (${q.bibliography.page})` : ''}
+                    </div>
+                  )}
+
                   {/* Controle Mover para disciplina + Editar + Excluir */}
                   <div
                     className="pt-3 border-t flex flex-wrap items-end justify-between gap-2"
@@ -2014,7 +2309,37 @@ export function KnowledgeQuestionsPanel({
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {q.isDraft && onApproveQuestion && (
+                        <button
+                          type="button"
+                          disabled={reviewingDraftId === q.id}
+                          aria-label={`Aprovar rascunho ${q.id}`}
+                          onClick={() => handleApproveDraft(q.id)}
+                          className="px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          style={{
+                            backgroundColor: 'var(--status-success, #16a34a)',
+                            color: '#ffffff',
+                          }}
+                        >
+                          {reviewingDraftId === q.id ? 'Aprovando...' : 'Aprovar Rascunho'}
+                        </button>
+                      )}
+                      {q.isDraft && onRejectQuestion && (
+                        <button
+                          type="button"
+                          disabled={reviewingDraftId === q.id}
+                          aria-label={`Rejeitar rascunho ${q.id}`}
+                          onClick={() => handleRejectDraft(q.id)}
+                          className="px-3 py-1.5 rounded-md text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                          style={{
+                            borderColor: 'var(--status-danger, #ef4444)',
+                            color: 'var(--status-danger, #ef4444)',
+                          }}
+                        >
+                          Rejeitar Rascunho
+                        </button>
+                      )}
                       {onUpdateQuestion && (
                         <button
                           type="button"
@@ -2322,6 +2647,43 @@ export function KnowledgeQuestionsPanel({
                           className="w-full px-3 py-1.5 rounded-md border text-xs bg-transparent"
                           style={{ borderColor: 'var(--border-subtle)' }}
                         />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        <div className="md:col-span-2 space-y-1">
+                          <label
+                            htmlFor={`kq-edit-bib-ref-${q.id}`}
+                            className="block text-xs font-medium opacity-80"
+                          >
+                            Referência bibliográfica
+                          </label>
+                          <input
+                            id={`kq-edit-bib-ref-${q.id}`}
+                            type="text"
+                            value={editBibliographyReference}
+                            onChange={(e) => setEditBibliographyReference(e.target.value)}
+                            disabled={isSavingEdit}
+                            className="w-full px-3 py-1.5 rounded-md border text-xs bg-transparent"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`kq-edit-bib-page-${q.id}`}
+                            className="block text-xs font-medium opacity-80"
+                          >
+                            Página
+                          </label>
+                          <input
+                            id={`kq-edit-bib-page-${q.id}`}
+                            type="text"
+                            value={editBibliographyPage}
+                            onChange={(e) => setEditBibliographyPage(e.target.value)}
+                            disabled={isSavingEdit}
+                            className="w-full px-3 py-1.5 rounded-md border text-xs bg-transparent"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          />
+                        </div>
                       </div>
 
                       {editError && (
