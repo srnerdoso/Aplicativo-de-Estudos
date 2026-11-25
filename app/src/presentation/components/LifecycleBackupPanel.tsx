@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { TrashedEntityType, TrashedItemDto } from '../../application/lifecycle/LifecycleUseCases';
-import { BackupKind, BackupSnapshot } from '../../domain/lifecycle/LifecycleDomainModels';
+import {
+  BackupKind,
+  BackupSnapshot,
+  ImportConflictAction,
+  ImportFormat,
+  ImportPreviewItem,
+} from '../../domain/lifecycle/LifecycleDomainModels';
 
 export interface LifecycleBackupPanelProps {
   readonly trashedItems: ReadonlyArray<TrashedItemDto>;
@@ -8,11 +14,19 @@ export interface LifecycleBackupPanelProps {
   readonly isProcessing: boolean;
   readonly error: string | null;
   readonly successMessage: string | null;
+  readonly trashRetentionDays?: number;
   readonly onRestoreItem: (entityType: TrashedEntityType, id: string) => Promise<void>;
   readonly onRestoreBatch: (trashBatchId: string) => Promise<void>;
   readonly onPermanentlyDeleteItem: (entityType: TrashedEntityType, id: string) => Promise<void>;
+  readonly onPurgeExpiredTrash?: () => Promise<void>;
   readonly onCreateManualBackup: (label?: string) => Promise<void>;
   readonly onRestoreBackup: (backupId: string) => Promise<void>;
+  readonly onPreviewImport?: (format: ImportFormat, rawContent: string) => Promise<ImportPreviewItem[]>;
+  readonly onCommitImport?: (
+    items: ReadonlyArray<ImportPreviewItem>,
+    resolutions: Record<number, ImportConflictAction>,
+  ) => Promise<void>;
+  readonly onExportData?: (format: ImportFormat) => Promise<string>;
 }
 
 function formatEntityType(type: TrashedEntityType): string {
@@ -27,8 +41,14 @@ function formatEntityType(type: TrashedEntityType): string {
       return 'Questão';
     case 'simulation':
       return 'Simulado';
+    case 'attempt':
+      return 'Tentativa';
     case 'study_material':
       return 'Material RAG';
+    case 'skill':
+      return 'Skill de IA';
+    case 'ai_conversation':
+      return 'Conversa de IA';
     default:
       return type;
   }
@@ -227,14 +247,24 @@ export function LifecycleBackupPanel({
   isProcessing,
   error,
   successMessage,
+  trashRetentionDays = 30,
   onRestoreItem,
   onRestoreBatch,
   onPermanentlyDeleteItem,
+  onPurgeExpiredTrash,
   onCreateManualBackup,
   onRestoreBackup,
+  onPreviewImport,
+  onCommitImport,
+  onExportData,
 }: LifecycleBackupPanelProps) {
   const [backupLabel, setBackupLabel] = useState('');
   const [pendingRestoreSnapshot, setPendingRestoreSnapshot] = useState<BackupSnapshot | null>(null);
+  const [importFormat, setImportFormat] = useState<ImportFormat>('json');
+  const [importRawText, setImportRawText] = useState('');
+  const [importPreview, setImportPreview] = useState<ImportPreviewItem[]>([]);
+  const [conflictResolutions, setConflictResolutions] = useState<Record<number, ImportConflictAction>>({});
+  const [exportedOutput, setExportedOutput] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -270,13 +300,26 @@ export function LifecycleBackupPanel({
         className="p-5 rounded-xl border bg-surface space-y-4"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <div>
-          <h3 id="lb-trash-heading" className="text-base font-semibold">
-            Lixeira ({trashedItems.length})
-          </h3>
-          <p className="text-xs opacity-75 mt-0.5">
-            Itens excluídos preservam lote (TrashBatchId) para restauração integral ou exclusão permanente com Tombstone (L-02).
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 id="lb-trash-heading" className="text-base font-semibold">
+              Lixeira ({trashedItems.length})
+            </h3>
+            <p className="text-xs opacity-75 mt-0.5">
+              Itens excluídos preservam lote (TrashBatchId) para restauração integral ou exclusão permanente com Tombstone (L-02). Retenção: {trashRetentionDays} dias.
+            </p>
+          </div>
+          {onPurgeExpiredTrash && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => void onPurgeExpiredTrash()}
+              className="px-3 py-1.5 rounded-md text-xs font-semibold border cursor-pointer disabled:opacity-50"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              Expurgar Expirados ({trashRetentionDays}d)
+            </button>
+          )}
         </div>
 
         {trashedItems.length === 0 ? (
@@ -434,6 +477,172 @@ export function LifecycleBackupPanel({
           </ul>
         )}
       </section>
+
+      {/* Seção 3 — Importação e Exportação CSV/JSON (UC-49 / UC-50 / DL-02..DL-04) */}
+      {(onPreviewImport || onExportData) && (
+        <section
+          aria-labelledby="lb-import-export-heading"
+          className="p-5 rounded-xl border bg-surface space-y-4"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div>
+            <h3 id="lb-import-export-heading" className="text-base font-semibold">
+              Importação e Exportação (JSON / CSV)
+            </h3>
+            <p className="text-xs opacity-75 mt-0.5">
+              Detecta duplicidades exatas e prováveis (Jaccard ≥ 0,85 — L-04) antes de importar e exporta sem credenciais (L-10).
+            </p>
+          </div>
+
+          {onPreviewImport && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="lb-import-format" className="text-xs font-medium opacity-80">
+                  Formato:
+                </label>
+                <select
+                  id="lb-import-format"
+                  value={importFormat}
+                  onChange={(e) => setImportFormat(e.target.value as ImportFormat)}
+                  disabled={isProcessing}
+                  className="px-2 py-1 rounded-md border text-xs bg-transparent"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
+                </select>
+              </div>
+
+              <textarea
+                aria-label="Conteúdo para importação"
+                rows={4}
+                value={importRawText}
+                onChange={(e) => setImportRawText(e.target.value)}
+                disabled={isProcessing}
+                placeholder={
+                  importFormat === 'csv'
+                    ? 'statement,kind,difficulty,option_a,option_b,correct_option_id'
+                    : '[{"statement": "...", "kind": "single_choice", "difficulty": "medium"}]'
+                }
+                className="w-full px-3 py-2 rounded-md border text-xs font-mono bg-transparent"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isProcessing || !importRawText.trim()}
+                  onClick={async () => {
+                    const preview = await onPreviewImport(importFormat, importRawText);
+                    setImportPreview(preview);
+                    const initialResolutions: Record<number, ImportConflictAction> = {};
+                    for (const item of preview) {
+                      if (item.duplicateCheck.status !== 'new') {
+                        initialResolutions[item.index] = 'skip';
+                      }
+                    }
+                    setConflictResolutions(initialResolutions);
+                  }}
+                  className="px-3 py-1.5 rounded-md text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: 'var(--accent-primary)', color: 'var(--accent-primary)' }}
+                >
+                  Analisar Duplicidades
+                </button>
+
+                {onCommitImport && importPreview.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={async () => {
+                      await onCommitImport(importPreview, conflictResolutions);
+                      setImportPreview([]);
+                      setImportRawText('');
+                    }}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    style={{
+                      backgroundColor: 'var(--accent-primary)',
+                      color: 'var(--accent-primary-fg)',
+                    }}
+                  >
+                    Confirmar Importação ({importPreview.length})
+                  </button>
+                )}
+              </div>
+
+              {importPreview.length > 0 && (
+                <ul className="divide-y text-xs" style={{ borderColor: 'var(--border-subtle)' }}>
+                  {importPreview.map((item) => (
+                    <li key={item.index} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{item.record.statement}</p>
+                        <p className="opacity-70">
+                          Status: <strong>{item.duplicateCheck.status}</strong>
+                          {item.duplicateCheck.matchedQuestionId
+                            ? ` (similaridade ${(item.duplicateCheck.similarity * 100).toFixed(0)}%)`
+                            : ''}
+                        </p>
+                      </div>
+                      {item.duplicateCheck.status !== 'new' && (
+                        <select
+                          aria-label={`Resolução para item ${item.index}`}
+                          value={conflictResolutions[item.index] ?? 'skip'}
+                          onChange={(e) =>
+                            setConflictResolutions((prev) => ({
+                              ...prev,
+                              [item.index]: e.target.value as ImportConflictAction,
+                            }))
+                          }
+                          className="px-2 py-1 rounded-md border text-xs bg-transparent"
+                          style={{ borderColor: 'var(--border-strong)' }}
+                        >
+                          <option value="skip">Ignorar</option>
+                          <option value="replace_existing">Substituir Existente</option>
+                          <option value="keep_both">Manter Ambos</option>
+                        </select>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {onExportData && (
+            <div className="pt-2 border-t space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={async () => setExportedOutput(await onExportData('json'))}
+                  className="px-3 py-1.5 rounded-md text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-strong)' }}
+                >
+                  Exportar JSON
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={async () => setExportedOutput(await onExportData('csv'))}
+                  className="px-3 py-1.5 rounded-md text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-strong)' }}
+                >
+                  Exportar CSV
+                </button>
+              </div>
+              {exportedOutput !== null && (
+                <textarea
+                  readOnly
+                  aria-label="Dados exportados"
+                  rows={4}
+                  value={exportedOutput}
+                  className="w-full px-3 py-2 rounded-md border text-xs font-mono bg-transparent"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                />
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       <BackupRestoreConfirmDialog
         snapshot={pendingRestoreSnapshot}

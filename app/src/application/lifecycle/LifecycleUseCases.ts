@@ -1,21 +1,45 @@
+import { IConversationRepository, ISkillRepository } from '../../domain/ai/IAiRepositories';
+import { Conversation, Skill } from '../../domain/ai/AiDomainModels';
 import { IKnowledgeRepository } from '../../domain/knowledge/IKnowledgeRepository';
+import { IBackupArchiveStoragePort } from '../../domain/lifecycle/IBackupArchiveStoragePort';
 import {
   BackupStatePayload,
   IBackupStatePort,
 } from '../../domain/lifecycle/IBackupStatePort';
 import {
+  assertImportConflictsResolved,
   BackupRestorePolicy,
   BackupSnapshot,
   DuplicateCheckResult,
+  ExportSelection,
+  ImportConflictAction,
+  ImportedQuestionRecord,
+  ImportFormat,
+  ImportPreviewItem,
+  parseCsvQuestionImport,
+  parseJsonQuestionImport,
   QuestionDuplicateDetector,
+  serializeQuestionsToCsv,
+  TrashRetentionPolicy,
 } from '../../domain/lifecycle/LifecycleDomainModels';
 import { IQuestionRepository } from '../../domain/question/IQuestionRepository';
+import { Question } from '../../domain/question/Question';
+import {
+  MultipleChoiceContent,
+  OpenEndedContent,
+  QuestionContent,
+  SingleChoiceContent,
+  TrueFalseContent,
+} from '../../domain/question/QuestionContent';
 import {
   IDerivedRagIndexRepository,
   IStudyMaterialRepository,
 } from '../../domain/rag/IRagRepositories';
 import { HybridLogicalClock } from '../../domain/shared/HybridLogicalClock';
 import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
+import { LifecycleState } from '../../domain/shared/LifecycleState';
+import { SyncMetadata } from '../../domain/shared/SyncMetadata';
+import { IAttemptRepository } from '../../domain/simulation/IAttemptRepository';
 import { ISimulationRepository } from '../../domain/simulation/ISimulationRepository';
 import { ISyncRepository } from '../../domain/sync/ISyncRepositories';
 
@@ -25,7 +49,10 @@ export type TrashedEntityType =
   | 'subtopic'
   | 'question'
   | 'simulation'
-  | 'study_material';
+  | 'attempt'
+  | 'study_material'
+  | 'skill'
+  | 'ai_conversation';
 
 export interface TrashedItemDto {
   readonly id: string;
@@ -35,14 +62,33 @@ export interface TrashedItemDto {
   readonly deletedAt: string | null;
 }
 
+export interface PurgeTrashResult {
+  readonly purgedCount: number;
+  readonly purgedItems: ReadonlyArray<{ entityType: TrashedEntityType; id: string }>;
+}
+
+export interface ImportCommitResult {
+  readonly createdCount: number;
+  readonly replacedCount: number;
+  readonly skippedCount: number;
+  readonly createdIds: ReadonlyArray<string>;
+  readonly replacedIds: ReadonlyArray<string>;
+}
+
 export interface LifecycleServiceExtras {
   readonly simulationRepo?: ISimulationRepository;
+  readonly attemptRepo?: IAttemptRepository;
   readonly studyMaterialRepo?: IStudyMaterialRepository;
   readonly derivedRagIndexRepo?: IDerivedRagIndexRepository;
+  readonly skillRepo?: ISkillRepository;
+  readonly conversationRepo?: IConversationRepository;
   readonly syncRepo?: ISyncRepository;
   readonly deviceId?: string;
   readonly schemaVersion?: number;
+  readonly trashRetentionDays?: number;
+  readonly backupRetentionDays?: number;
   readonly backupStatePort?: IBackupStatePort;
+  readonly backupArchiveStorage?: IBackupArchiveStoragePort;
   readonly onAfterBackupRestore?: () => Promise<void>;
 }
 
@@ -78,6 +124,18 @@ function serializeCanonical(value: unknown): string {
   });
 }
 
+function deserializeCanonical(serialized: string): unknown {
+  return JSON.parse(serialized, (_key, val) => {
+    if (val && typeof val === 'object' && val.__type === 'Map' && Array.isArray(val.entries)) {
+      return new Map(val.entries);
+    }
+    if (val && typeof val === 'object' && val.__type === 'Set' && Array.isArray(val.values)) {
+      return new Set(val.values);
+    }
+    return val;
+  });
+}
+
 async function computeSha256Hex(payload: string): Promise<string> {
   const encoded = new TextEncoder().encode(payload);
   if (globalThis.crypto?.subtle) {
@@ -90,12 +148,101 @@ async function computeSha256Hex(payload: string): Promise<string> {
   return createHash('sha256').update(encoded).digest('hex');
 }
 
+function buildQuestionContentFromImport(record: ImportedQuestionRecord): QuestionContent {
+  const kind = record.kind;
+  const options =
+    record.options && record.options.length >= 2
+      ? record.options.map((o) => ({
+          id: o.id,
+          text: o.text,
+          ...(o.explanation ? { explanation: o.explanation } : {}),
+          ...(o.pinned ? { pinned: true } : {}),
+        }))
+      : [
+          { id: 'a', text: 'Alternativa A' },
+          { id: 'b', text: 'Alternativa B' },
+        ];
+
+  if (kind === 'multiple_choice') {
+    const correctIds =
+      record.correctOptionIds && record.correctOptionIds.length > 0
+        ? [...record.correctOptionIds]
+        : [options[0].id];
+    return new MultipleChoiceContent(options, correctIds, Boolean(record.shuffleLocked));
+  }
+
+  if (kind === 'true_false') {
+    return new TrueFalseContent([
+      {
+        id: 'item-1',
+        statement: record.statement,
+        isTrue: record.correctOptionId !== 'false',
+      },
+    ]);
+  }
+
+  if (kind === 'open_ended') {
+    return new OpenEndedContent(record.explanation ?? 'Resposta aberta', {
+      expectedKeywords: [],
+      maxScore: 10,
+    });
+  }
+
+  const correctOptionId = record.correctOptionId || options[0].id;
+  return new SingleChoiceContent(options, correctOptionId, Boolean(record.shuffleLocked));
+}
+
+function questionToImportRecord(q: Question): ImportedQuestionRecord {
+  const content = q.content;
+  if (content instanceof SingleChoiceContent) {
+    return {
+      statement: q.statement,
+      kind: 'single_choice',
+      difficulty: q.difficulty.value,
+      explanation: q.explanation || undefined,
+      options: content.options.map((o) => ({
+        id: o.id,
+        text: o.text,
+        ...(o.explanation ? { explanation: o.explanation } : {}),
+        ...(o.pinned ? { pinned: true } : {}),
+      })),
+      correctOptionId: content.correctOptionId,
+      ...(content.shuffleLocked ? { shuffleLocked: true } : {}),
+    };
+  }
+  if (content instanceof MultipleChoiceContent) {
+    return {
+      statement: q.statement,
+      kind: 'multiple_choice',
+      difficulty: q.difficulty.value,
+      explanation: q.explanation || undefined,
+      options: content.options.map((o) => ({
+        id: o.id,
+        text: o.text,
+        ...(o.explanation ? { explanation: o.explanation } : {}),
+        ...(o.pinned ? { pinned: true } : {}),
+      })),
+      correctOptionIds: [...content.correctOptionIds],
+      ...(content.shuffleLocked ? { shuffleLocked: true } : {}),
+    };
+  }
+  return {
+    statement: q.statement,
+    kind: content.questionType,
+    difficulty: q.difficulty.value,
+    explanation: q.explanation || undefined,
+  };
+}
+
 export class LifecycleApplicationService {
   private readonly backupSnapshots: BackupSnapshot[] = [];
   private readonly backupPayloads = new Map<string, BackupStatePayload>();
   private readonly backupStatePort: IBackupStatePort;
+  private readonly backupArchiveStorage?: IBackupArchiveStoragePort;
   private readonly deviceId: string;
   private readonly schemaVersion: number;
+  private readonly defaultTrashRetentionDays: number;
+  private readonly defaultBackupRetentionDays: number;
 
   constructor(
     private readonly uow: IUnitOfWork,
@@ -106,7 +253,10 @@ export class LifecycleApplicationService {
   ) {
     this.deviceId = extras.deviceId ?? 'device-local';
     this.schemaVersion = extras.schemaVersion ?? 1;
+    this.defaultTrashRetentionDays = extras.trashRetentionDays ?? 30;
+    this.defaultBackupRetentionDays = extras.backupRetentionDays ?? 2;
     this.backupStatePort = extras.backupStatePort ?? this.createFallbackBackupStatePort();
+    this.backupArchiveStorage = extras.backupArchiveStorage;
   }
 
   private createFallbackBackupStatePort(): IBackupStatePort {
@@ -114,7 +264,10 @@ export class LifecycleApplicationService {
       this.knowledgeRepo,
       this.questionRepo,
       this.extras.simulationRepo,
+      this.extras.attemptRepo,
       this.extras.studyMaterialRepo,
+      this.extras.skillRepo,
+      this.extras.conversationRepo,
       this.extras.syncRepo,
     ];
     const snapshotables = candidates.filter(isDuckSnapshotable);
@@ -255,6 +408,21 @@ export class LifecycleApplicationService {
       }
     }
 
+    if (this.extras.attemptRepo) {
+      const attempts = await this.extras.attemptRepo.findByFilter({ includeTrashed: true });
+      for (const att of attempts) {
+        if (!att.lifecycle.isActive()) {
+          items.push({
+            id: att.id,
+            entityType: 'attempt',
+            title: `Tentativa ${att.id} (${att.status})`,
+            trashBatchId: att.lifecycle.trashBatchId,
+            deletedAt: att.lifecycle.deletedAt,
+          });
+        }
+      }
+    }
+
     if (this.extras.studyMaterialRepo) {
       const mats = await this.extras.studyMaterialRepo.listAll(true);
       for (const mat of mats) {
@@ -265,6 +433,36 @@ export class LifecycleApplicationService {
             title: mat.title,
             trashBatchId: mat.lifecycle.trashBatchId,
             deletedAt: mat.lifecycle.deletedAt,
+          });
+        }
+      }
+    }
+
+    if (this.extras.skillRepo) {
+      const skills = await this.extras.skillRepo.listAll();
+      for (const sk of skills) {
+        if (!sk.lifecycle.isActive()) {
+          items.push({
+            id: sk.id,
+            entityType: 'skill',
+            title: sk.name,
+            trashBatchId: sk.lifecycle.trashBatchId,
+            deletedAt: sk.lifecycle.deletedAt,
+          });
+        }
+      }
+    }
+
+    if (this.extras.conversationRepo) {
+      const convs = await this.extras.conversationRepo.listAll();
+      for (const conv of convs) {
+        if (!conv.lifecycle.isActive()) {
+          items.push({
+            id: conv.id,
+            entityType: 'ai_conversation',
+            title: conv.title,
+            trashBatchId: conv.lifecycle.trashBatchId,
+            deletedAt: conv.lifecycle.deletedAt,
           });
         }
       }
@@ -338,6 +536,16 @@ export class LifecycleApplicationService {
           this.uow.collectEventsFrom(sim);
           return;
         }
+        case 'attempt': {
+          if (!this.extras.attemptRepo) {
+            throw new Error('Attempt repository not configured in LifecycleApplicationService');
+          }
+          const att = await this.extras.attemptRepo.findById(id, txId);
+          if (!att) throw new Error(`Attempt ${id} not found`);
+          att.restore();
+          await this.extras.attemptRepo.save(att, txId);
+          return;
+        }
         case 'study_material': {
           if (!this.extras.studyMaterialRepo) {
             throw new Error('StudyMaterial repository not configured in LifecycleApplicationService');
@@ -346,6 +554,54 @@ export class LifecycleApplicationService {
           if (!mat) throw new Error(`StudyMaterial ${id} not found`);
           mat.restore();
           await this.extras.studyMaterialRepo.save(mat, txId);
+          return;
+        }
+        case 'skill': {
+          if (!this.extras.skillRepo) {
+            throw new Error('Skill repository not configured in LifecycleApplicationService');
+          }
+          const sk = await this.extras.skillRepo.findById(id, txId);
+          if (!sk) throw new Error(`Skill ${id} not found`);
+          const restoredSkill = Skill.reconstitute({
+            id: sk.id,
+            slug: sk.slug,
+            name: sk.name,
+            description: sk.description,
+            manifest: sk.manifest,
+            enabled: sk.enabled,
+            originKind: sk.originKind,
+            lifecycle: LifecycleState.active(),
+            syncMetadata: sk.syncMetadata.advance(
+              this.clock.now().toString(),
+              `restore:${sk.id}`,
+              nowIso,
+            ),
+            createdAt: sk.createdAt,
+          });
+          await this.extras.skillRepo.save(restoredSkill, txId);
+          return;
+        }
+        case 'ai_conversation': {
+          if (!this.extras.conversationRepo) {
+            throw new Error('Conversation repository not configured in LifecycleApplicationService');
+          }
+          const conv = await this.extras.conversationRepo.findById(id, txId);
+          if (!conv) throw new Error(`Conversation ${id} not found`);
+          const restoredConv = Conversation.reconstitute({
+            id: conv.id,
+            title: conv.title,
+            agentRole: conv.agentRole,
+            messages: [...conv.messages],
+            stagedOperations: [...conv.stagedOperations],
+            lifecycle: LifecycleState.active(),
+            syncMetadata: conv.syncMetadata.advance(
+              this.clock.now().toString(),
+              `restore:${conv.id}`,
+              nowIso,
+            ),
+            createdAt: conv.createdAt,
+          });
+          await this.extras.conversationRepo.save(restoredConv, txId);
           return;
         }
       }
@@ -421,12 +677,70 @@ export class LifecycleApplicationService {
         }
       }
 
+      if (this.extras.attemptRepo) {
+        const attempts = await this.extras.attemptRepo.findByFilter({ includeTrashed: true });
+        for (const att of attempts) {
+          if (!att.lifecycle.isActive() && att.lifecycle.trashBatchId === trashBatchId) {
+            att.restore();
+            await this.extras.attemptRepo.save(att, txId);
+          }
+        }
+      }
+
       if (this.extras.studyMaterialRepo) {
         const mats = await this.extras.studyMaterialRepo.listAll(true);
         for (const mat of mats) {
           if (!mat.lifecycle.isActive() && mat.lifecycle.trashBatchId === trashBatchId) {
             mat.restore();
             await this.extras.studyMaterialRepo.save(mat, txId);
+          }
+        }
+      }
+
+      if (this.extras.skillRepo) {
+        const skills = await this.extras.skillRepo.listAll();
+        for (const sk of skills) {
+          if (!sk.lifecycle.isActive() && sk.lifecycle.trashBatchId === trashBatchId) {
+            const restoredSkill = Skill.reconstitute({
+              id: sk.id,
+              slug: sk.slug,
+              name: sk.name,
+              description: sk.description,
+              manifest: sk.manifest,
+              enabled: sk.enabled,
+              originKind: sk.originKind,
+              lifecycle: LifecycleState.active(),
+              syncMetadata: sk.syncMetadata.advance(
+                this.clock.now().toString(),
+                `restore:${sk.id}`,
+                nowIso,
+              ),
+              createdAt: sk.createdAt,
+            });
+            await this.extras.skillRepo.save(restoredSkill, txId);
+          }
+        }
+      }
+
+      if (this.extras.conversationRepo) {
+        const convs = await this.extras.conversationRepo.listAll();
+        for (const conv of convs) {
+          if (!conv.lifecycle.isActive() && conv.lifecycle.trashBatchId === trashBatchId) {
+            const restoredConv = Conversation.reconstitute({
+              id: conv.id,
+              title: conv.title,
+              agentRole: conv.agentRole,
+              messages: [...conv.messages],
+              stagedOperations: [...conv.stagedOperations],
+              lifecycle: LifecycleState.active(),
+              syncMetadata: conv.syncMetadata.advance(
+                this.clock.now().toString(),
+                `restore:${conv.id}`,
+                nowIso,
+              ),
+              createdAt: conv.createdAt,
+            });
+            await this.extras.conversationRepo.save(restoredConv, txId);
           }
         }
       }
@@ -454,8 +768,17 @@ export class LifecycleApplicationService {
         case 'simulation':
           await this.extras.simulationRepo?.delete(id, txId);
           break;
+        case 'attempt':
+          await this.extras.attemptRepo?.delete(id, txId);
+          break;
         case 'study_material':
           await this.extras.studyMaterialRepo?.delete(id, txId);
+          break;
+        case 'skill':
+          await this.extras.skillRepo?.delete(id, txId);
+          break;
+        case 'ai_conversation':
+          await this.extras.conversationRepo?.delete(id, txId);
           break;
       }
 
@@ -477,10 +800,37 @@ export class LifecycleApplicationService {
     }
   }
 
+  /**
+   * UC-48 / DL-01 / L-02: Automatic trash purge respecting `trashRetentionDays`.
+   * Permanently deletes expired items and records Tombstones for sync propagation.
+   */
+  public async purgeExpiredTrashedItems(options?: {
+    nowIso?: string;
+    trashRetentionDays?: number;
+  }): Promise<PurgeTrashResult> {
+    const nowIso = options?.nowIso ?? new Date().toISOString();
+    const retentionDays = options?.trashRetentionDays ?? this.defaultTrashRetentionDays;
+    const trashed = await this.listTrashedItems();
+    const purgedItems: Array<{ entityType: TrashedEntityType; id: string }> = [];
+
+    for (const item of trashed) {
+      if (!item.deletedAt) continue;
+      if (TrashRetentionPolicy.isExpired(item.deletedAt, nowIso, retentionDays)) {
+        await this.permanentlyDeleteItem(item.entityType, item.id);
+        purgedItems.push({ entityType: item.entityType, id: item.id });
+      }
+    }
+
+    return {
+      purgedCount: purgedItems.length,
+      purgedItems,
+    };
+  }
+
   public async previewImportCandidates(
     candidateStatements: ReadonlyArray<string>,
   ): Promise<DuplicateCheckResult[]> {
-    const existing = await this.questionRepo.findByFilter();
+    const existing = await this.questionRepo.findByFilter({ includeTrashed: true });
     const existingPairs = existing.map((q) => ({
       id: q.id,
       statement: q.statement || (q.content as any)?.statement || '',
@@ -492,20 +842,246 @@ export class LifecycleApplicationService {
   }
 
   /**
-   * UC-51 / L-08: Create a local atomic backup snapshot capturing real primary state + SHA-256
+   * UC-49 / DL-02 / L-04: Parse JSON or CSV question import and run duplicate detection.
    */
-  public async createManualBackupSnapshot(label?: string): Promise<BackupSnapshot> {
+  public async previewQuestionImport(
+    format: ImportFormat,
+    rawContent: string,
+  ): Promise<ImportPreviewItem[]> {
+    const records =
+      format === 'csv'
+        ? parseCsvQuestionImport(rawContent)
+        : parseJsonQuestionImport(rawContent);
+
+    const existing = await this.questionRepo.findByFilter({ includeTrashed: true });
+    const existingPairs = existing.map((q) => ({
+      id: q.id,
+      statement: q.statement,
+    }));
+
+    return records.map((record, index) => ({
+      index,
+      record,
+      duplicateCheck: QuestionDuplicateDetector.inspectCandidate(record.statement, existingPairs),
+    }));
+  }
+
+  /**
+   * UC-49 / DL-03 / L-05 / L-06: Commit import session with explicit conflict resolutions.
+   */
+  public async commitQuestionImport(input: {
+    items: ReadonlyArray<ImportPreviewItem>;
+    resolutions: Record<number, ImportConflictAction>;
+  }): Promise<ImportCommitResult> {
+    assertImportConflictsResolved(input.items, input.resolutions);
+
+    const createdIds: string[] = [];
+    const replacedIds: string[] = [];
+    let skippedCount = 0;
+
+    await this.uow.execute(async (txId) => {
+      const nowIso = new Date().toISOString();
+
+      for (const item of input.items) {
+        const action: ImportConflictAction =
+          item.duplicateCheck.status === 'new'
+            ? 'keep_both'
+            : input.resolutions[item.index];
+
+        if (action === 'skip') {
+          skippedCount += 1;
+          continue;
+        }
+
+        const content = buildQuestionContentFromImport(item.record);
+
+        if (action === 'replace_existing' && item.duplicateCheck.matchedQuestionId) {
+          const existing = await this.questionRepo.findById(item.duplicateCheck.matchedQuestionId);
+          if (existing) {
+            const nextSync = existing.syncMetadata.advance(
+              this.clock.now().toString(),
+              `import-replace:${existing.id}`,
+              nowIso,
+            );
+            const replaced = Question.reconstitute({
+              id: existing.id,
+              version: existing.version + 1,
+              statement: item.record.statement,
+              statementFormat: existing.statementFormat,
+              content,
+              difficulty: existing.difficulty,
+              classifications: [...existing.classifications],
+              status: existing.status,
+              originKind: existing.originKind,
+              explanation: item.record.explanation ?? existing.explanation,
+              tags: [...existing.tags],
+              lifecycle: existing.lifecycle,
+              syncMetadata: nextSync,
+              createdAt: existing.createdAt,
+            });
+            await this.questionRepo.save(replaced, txId);
+            this.uow.collectEventsFrom(replaced);
+            replacedIds.push(existing.id);
+            continue;
+          }
+        }
+
+        const newId = `q-imp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const syncMeta = SyncMetadata.createInitial(
+          this.clock.now().toString(),
+          `import:${newId}`,
+          nowIso,
+        );
+        const question = Question.createDraft({
+          id: newId,
+          statement: item.record.statement,
+          content,
+          difficulty: item.record.difficulty,
+          originKind: 'imported',
+          explanation: item.record.explanation ?? '',
+          syncMetadata: syncMeta,
+          createdAt: nowIso,
+        });
+        await this.questionRepo.save(question, txId);
+        this.uow.collectEventsFrom(question);
+        createdIds.push(newId);
+      }
+    });
+
+    return {
+      createdCount: createdIds.length,
+      replacedCount: replacedIds.length,
+      skippedCount,
+      createdIds,
+      replacedIds,
+    };
+  }
+
+  /**
+   * UC-50 / DL-04 / L-10: Selective export to JSON or CSV, strictly excluding credentials.
+   */
+  public async exportData(selection: ExportSelection, format: ImportFormat): Promise<string> {
+    const questions =
+      selection.includeQuestions !== false
+        ? await this.questionRepo.findByFilter({ includeTrashed: false })
+        : [];
+    const questionRecords = questions.map(questionToImportRecord);
+
+    if (format === 'csv') {
+      return serializeQuestionsToCsv(questionRecords);
+    }
+
+    const payload: Record<string, unknown> = {
+      formatVersion: 1,
+      exportedAt: new Date().toISOString(),
+      schemaVersion: this.schemaVersion,
+    };
+
+    if (selection.includeDisciplines) {
+      const discs = await this.knowledgeRepo.listDisciplines(false);
+      payload.disciplines = discs.map((d) => ({
+        id: d.id,
+        name: d.name,
+        description: d.description,
+      }));
+    }
+    if (selection.includeSubjects) {
+      const subjs = await this.knowledgeRepo.listSubjects(false);
+      payload.subjects = subjs.map((s) => ({
+        id: s.id,
+        disciplineId: s.disciplineId,
+        name: s.name,
+        description: s.description,
+      }));
+    }
+    if (selection.includeSubtopics) {
+      const sts = await this.knowledgeRepo.listSubtopics(false);
+      payload.subtopics = sts.map((st) => ({
+        id: st.id,
+        subjectId: st.subjectId,
+        name: st.name,
+      }));
+    }
+    if (selection.includeQuestions !== false) {
+      payload.questions = questionRecords;
+    }
+    if (selection.includeSimulations && this.extras.simulationRepo) {
+      const sims = await this.extras.simulationRepo.listAll(false);
+      payload.simulations = sims.map((s) => ({
+        id: s.id,
+        title: s.title,
+      }));
+    }
+    if (selection.includeStudyMaterials && this.extras.studyMaterialRepo) {
+      const mats = await this.extras.studyMaterialRepo.listAll(false);
+      payload.studyMaterials = mats.map((m) => ({
+        id: m.id,
+        title: m.title,
+      }));
+    }
+    if (selection.includeSkills && this.extras.skillRepo) {
+      const skills = await this.extras.skillRepo.listAll();
+      payload.skills = skills
+        .filter((s) => s.lifecycle.isActive())
+        .map((s) => ({
+          id: s.id,
+          slug: s.slug,
+          name: s.name,
+          manifest: s.manifest,
+        }));
+    }
+
+    return JSON.stringify(payload, null, 2);
+  }
+
+  /**
+   * UC-54 / L-09: Safely restore an exported JSON package after creating a mandatory `pre_restore` backup.
+   */
+  public async restoreExportPackage(
+    rawJson: string,
+  ): Promise<{ preRestoreSnapshot: BackupSnapshot; importResult: ImportCommitResult }> {
+    const preRestoreSnapshot = await this.createBackupSnapshot('pre_restore', 'before-export-restore');
+    const preview = await this.previewQuestionImport('json', rawJson);
+    const resolutions: Record<number, ImportConflictAction> = {};
+    for (const item of preview) {
+      if (item.duplicateCheck.status !== 'new') {
+        resolutions[item.index] = 'replace_existing';
+      }
+    }
+    const importResult = await this.commitQuestionImport({ items: preview, resolutions });
+    return { preRestoreSnapshot, importResult };
+  }
+
+  private async createBackupSnapshot(
+    kind: BackupSnapshot['kind'],
+    label?: string,
+  ): Promise<BackupSnapshot> {
     const createdAt = new Date().toISOString();
-    const id = `bkp-manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = `bkp-${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const safeLabel = label?.trim() ? `-${label.trim().replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
-    const archivePath = `backups/${id}${safeLabel}.zip`;
 
     const statePayload = await this.backupStatePort.capturePrimaryState();
     const sha256Checksum = await computeSha256Hex(statePayload.serializedState);
 
+    if (this.backupArchiveStorage) {
+      const persisted = await this.backupArchiveStorage.writeArchive({
+        id,
+        kind,
+        label,
+        schemaVersion: this.schemaVersion,
+        createdAt,
+        serializedState: statePayload.serializedState,
+        sha256Checksum,
+      });
+      this.backupSnapshots.unshift(persisted);
+      this.backupPayloads.set(persisted.id, statePayload);
+      return persisted;
+    }
+
+    const archivePath = `backups/${id}${safeLabel}.zip`;
     const snapshot: BackupSnapshot = {
       id,
-      kind: 'manual',
+      kind,
       archivePath,
       sha256Checksum,
       schemaVersion: this.schemaVersion,
@@ -516,34 +1092,98 @@ export class LifecycleApplicationService {
     return snapshot;
   }
 
+  /**
+   * UC-51 / L-08: Create a local atomic backup snapshot capturing real primary state + SHA-256.
+   * Writes physical `.zip` archive to disk when `backupArchiveStorage` is configured (Issue #54).
+   */
+  public async createManualBackupSnapshot(label?: string): Promise<BackupSnapshot> {
+    return this.createBackupSnapshot('manual', label);
+  }
+
+  public async createScheduledBackupSnapshot(): Promise<BackupSnapshot> {
+    return this.createBackupSnapshot('auto');
+  }
+
   public async listBackupSnapshots(): Promise<BackupSnapshot[]> {
+    if (this.backupArchiveStorage) {
+      return this.backupArchiveStorage.listArchives();
+    }
     return [...this.backupSnapshots];
+  }
+
+  /**
+   * UC-51 / DL-05 / L-07: Purge expired automatic backups older than `retentionDays`.
+   */
+  public async purgeExpiredBackupSnapshots(options?: {
+    nowIso?: string;
+    retentionDays?: number;
+  }): Promise<string[]> {
+    const nowIso = options?.nowIso ?? new Date().toISOString();
+    const retentionDays = options?.retentionDays ?? this.defaultBackupRetentionDays;
+    const snapshots = await this.listBackupSnapshots();
+    const deletedIds: string[] = [];
+
+    for (const snap of snapshots) {
+      if (snap.kind !== 'auto') continue;
+      if (TrashRetentionPolicy.isExpired(snap.createdAt, nowIso, retentionDays)) {
+        if (this.backupArchiveStorage) {
+          await this.backupArchiveStorage.deleteArchive(snap.id);
+        }
+        const idx = this.backupSnapshots.findIndex((b) => b.id === snap.id);
+        if (idx >= 0) this.backupSnapshots.splice(idx, 1);
+        this.backupPayloads.delete(snap.id);
+        deletedIds.push(snap.id);
+      }
+    }
+
+    return deletedIds;
   }
 
   /**
    * UC-53 / L-09 / L-10 / L-11 / RF-115 / RN-25:
    * Restore backup snapshot with mandatory real pre_restore safety snapshot and integral state replacement.
+   * Supports restoring physical `.zip` archives persisted on disk across restarts (Issue #54).
    */
   public async restoreBackupSnapshot(
     backupId: string,
     options?: { computedSha256Override?: string },
   ): Promise<{ restoredBackup: BackupSnapshot; preRestoreSnapshot: BackupSnapshot }> {
-    const targetBackup = this.backupSnapshots.find((b) => b.id === backupId);
-    const targetPayload = this.backupPayloads.get(backupId);
-    if (!targetBackup || !targetPayload) {
+    let targetBackup: BackupSnapshot | undefined;
+    let targetSerializedState: string | undefined;
+    let targetRawState: unknown;
+    let computedSha256FromDisk: string | undefined;
+
+    if (this.backupArchiveStorage) {
+      const fromDisk = await this.backupArchiveStorage.readArchive(backupId);
+      if (fromDisk) {
+        targetBackup = fromDisk.snapshot;
+        targetSerializedState = fromDisk.serializedState;
+        computedSha256FromDisk = fromDisk.computedSha256;
+        targetRawState = deserializeCanonical(fromDisk.serializedState);
+      }
+    } else {
+      targetBackup = this.backupSnapshots.find((b) => b.id === backupId);
+      const cached = this.backupPayloads.get(backupId);
+      if (cached) {
+        targetSerializedState = cached.serializedState;
+        targetRawState = cached.rawState;
+      }
+    }
+
+    if (!targetBackup || targetSerializedState === undefined) {
       throw new Error(`Backup snapshot "${backupId}" not found.`);
     }
 
     // 1. Capture real pre_restore safety snapshot of current state BEFORE mutating anything (L-09 / RN-25)
     const preRestoreCreatedAt = new Date().toISOString();
     const preRestoreId = `bkp-prerestore-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const preRestorePath = `backups/${preRestoreId}.zip`;
     const preRestorePayload = await this.backupStatePort.capturePrimaryState();
     const preRestoreSha256 = await computeSha256Hex(preRestorePayload.serializedState);
-    const preRestoreSnapshot: BackupSnapshot = {
+
+    let preRestoreSnapshot: BackupSnapshot = {
       id: preRestoreId,
       kind: 'pre_restore',
-      archivePath: preRestorePath,
+      archivePath: `backups/${preRestoreId}.zip`,
       sha256Checksum: preRestoreSha256,
       schemaVersion: this.schemaVersion,
       createdAt: preRestoreCreatedAt,
@@ -551,7 +1191,9 @@ export class LifecycleApplicationService {
 
     // 2. Verify target backup integrity (SHA-256) and schema compatibility before restoring
     const computedSha256 =
-      options?.computedSha256Override ?? (await computeSha256Hex(targetPayload.serializedState));
+      options?.computedSha256Override ??
+      computedSha256FromDisk ??
+      (await computeSha256Hex(targetSerializedState));
 
     BackupRestorePolicy.assertSafeToRestore({
       targetBackup,
@@ -561,10 +1203,20 @@ export class LifecycleApplicationService {
     });
 
     // 3. Persist pre_restore snapshot and replace primary state integrally (RF-115)
+    if (this.backupArchiveStorage) {
+      preRestoreSnapshot = await this.backupArchiveStorage.writeArchive({
+        id: preRestoreId,
+        kind: 'pre_restore',
+        schemaVersion: this.schemaVersion,
+        createdAt: preRestoreCreatedAt,
+        serializedState: preRestorePayload.serializedState,
+        sha256Checksum: preRestoreSha256,
+      });
+    }
     this.backupSnapshots.unshift(preRestoreSnapshot);
-    this.backupPayloads.set(preRestoreId, preRestorePayload);
+    this.backupPayloads.set(preRestoreSnapshot.id, preRestorePayload);
 
-    await this.backupStatePort.restorePrimaryState(targetPayload.rawState);
+    await this.backupStatePort.restorePrimaryState(targetRawState);
 
     // 4. Rebuild derived local indexes (BC-03 / BC-04) if configured
     if (this.extras.onAfterBackupRestore) {
