@@ -27,6 +27,13 @@ export interface AttemptComparisonReport {
 
 export class AttemptComparisonService {
   public static compare(baseline: Attempt, target: Attempt): AttemptComparisonReport {
+    if (!baseline.lifecycle.isActive() || !target.lifecycle.isActive()) {
+      throw new InvariantViolationException(
+        'A-12',
+        'Trashed attempts cannot be compared.'
+      );
+    }
+
     if (baseline.status !== 'finished' || target.status !== 'finished') {
       throw new InvariantViolationException(
         'A-12',

@@ -16,7 +16,11 @@ import {
   ISimulationRepository,
   SimulationFilter,
 } from '../../domain/simulation/ISimulationRepository';
-import { QuestionSelectionService } from '../../domain/simulation/QuestionSelectionService';
+import { IAttemptRepository } from '../../domain/simulation/IAttemptRepository';
+import {
+  QuestionSelectionService,
+  SelectionContext,
+} from '../../domain/simulation/QuestionSelectionService';
 
 export interface CreateManualSimulationInput {
   readonly id?: string;
@@ -32,6 +36,7 @@ export interface CreateCriteriaSimulationInput {
   readonly title: string;
   readonly description?: string;
   readonly criteria: SelectionCriteriaProps;
+  readonly selectionContext?: SelectionContext;
   readonly timeLimitSeconds?: number | null;
   readonly correctionTiming?: CorrectionTiming;
   readonly mode?: 'criteria' | 'recovery';
@@ -43,6 +48,7 @@ export interface UpdateSimulationInput {
   readonly mode?: SimulationMode;
   readonly questionIds?: ReadonlyArray<string>;
   readonly criteria?: SelectionCriteriaProps | null;
+  readonly selectionContext?: SelectionContext;
   readonly timeLimitSeconds?: number | null;
   readonly correctionTiming?: CorrectionTiming;
 }
@@ -66,8 +72,67 @@ export class SimulationApplicationService {
   constructor(
     private readonly simulationRepo: ISimulationRepository,
     private readonly questionRepo: IQuestionRepository,
-    private readonly uow: IUnitOfWork
+    private readonly uow: IUnitOfWork,
+    private readonly attemptRepo?: IAttemptRepository
   ) {}
+
+  private async buildSelectionContext(
+    criteria: SelectionCriteria,
+    overrideContext?: SelectionContext,
+    txId?: string | null
+  ): Promise<SelectionContext | undefined> {
+    const needsAttemptHistory = criteria.onlyUnanswered || criteria.previouslyWrong;
+    if (!needsAttemptHistory && !overrideContext) {
+      return undefined;
+    }
+
+    let previouslyAnsweredQuestionIds = overrideContext?.previouslyAnsweredQuestionIds;
+    let previouslyWrongQuestionIds = overrideContext?.previouslyWrongQuestionIds;
+
+    if (
+      this.attemptRepo &&
+      needsAttemptHistory &&
+      (!previouslyAnsweredQuestionIds || !previouslyWrongQuestionIds)
+    ) {
+      const finishedAttempts = await this.attemptRepo.listFinishedAttempts(
+        { includeTrashed: false },
+        txId
+      );
+      const sorted = [...finishedAttempts].sort((a, b) =>
+        (a.finishedAt ?? a.startedAt).localeCompare(b.finishedAt ?? b.startedAt)
+      );
+
+      const answered = new Set<string>();
+      const latestOutcome = new Map<string, boolean>();
+      for (const att of sorted) {
+        for (const resp of att.responses) {
+          if (resp.submittedAnswer !== null) {
+            answered.add(resp.questionId);
+          }
+          latestOutcome.set(resp.questionId, resp.isCorrect === true);
+        }
+      }
+
+      if (!previouslyAnsweredQuestionIds) {
+        previouslyAnsweredQuestionIds = answered;
+      }
+      if (!previouslyWrongQuestionIds) {
+        const wrong = new Set<string>();
+        for (const [qId, isCorrect] of latestOutcome.entries()) {
+          if (!isCorrect) {
+            wrong.add(qId);
+          }
+        }
+        previouslyWrongQuestionIds = wrong;
+      }
+    }
+
+    return {
+      previouslyAnsweredQuestionIds,
+      previouslyWrongQuestionIds,
+      weakPointNodeIds: overrideContext?.weakPointNodeIds,
+    };
+  }
 
   private mapSimulationToDto(sim: Simulation): SimulationDto {
     return {
@@ -146,8 +211,17 @@ export class SimulationApplicationService {
       const candidates = await this.questionRepo.findByFilter({
         onlyEligibleForSimulation: true,
       });
+      const selectionContext = await this.buildSelectionContext(
+        criteria,
+        input.selectionContext,
+        txId
+      );
       // Validates Invariant S-05: throws if no candidates match criteria
-      const selected = QuestionSelectionService.selectEligibleQuestions(candidates, criteria);
+      const selected = QuestionSelectionService.selectEligibleQuestions(
+        candidates,
+        criteria,
+        selectionContext
+      );
       const questionIds = selected.map((q) => q.id);
 
       const id = input.id?.trim() || `sim-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -204,10 +278,16 @@ export class SimulationApplicationService {
       requestedCount = input.criteria.count;
     }
 
-    const criteriaProps: SelectionCriteriaProps = {
-      nodeRefs: input.criteria && 'nodeRefs' in input.criteria ? input.criteria.nodeRefs : [],
-      requestedCount,
-    };
+    const criteriaProps: SelectionCriteriaProps =
+      input.criteria && 'nodeRefs' in input.criteria
+        ? {
+            ...input.criteria,
+            requestedCount,
+          }
+        : {
+            nodeRefs: [],
+            requestedCount,
+          };
 
     return this.createCriteriaSimulation({
       id: input.id,
@@ -283,9 +363,15 @@ export class SimulationApplicationService {
         const candidates = await this.questionRepo.findByFilter({
           onlyEligibleForSimulation: true,
         });
+        const selectionContext = await this.buildSelectionContext(
+          nextCriteria,
+          input.selectionContext,
+          txId
+        );
         const selected = QuestionSelectionService.selectEligibleQuestions(
           candidates,
-          nextCriteria
+          nextCriteria,
+          selectionContext
         );
         nextQuestionIds = selected.map((q) => q.id);
       }
@@ -333,11 +419,24 @@ export class SimulationApplicationService {
         throw new Error(`Simulation ${id} not found.`);
       }
 
+      const deletedAt = new Date().toISOString();
       const batch = trashBatchId || `trash-${Date.now()}`;
-      sim.moveToTrash(new Date().toISOString(), batch);
+      sim.moveToTrash(deletedAt, batch);
 
       await this.simulationRepo.save(sim, txId);
       this.uow.collectEventsFrom(sim);
+
+      // Invariant S-06 / DS-06: cascade TrashBatchId to active attempts of this simulation
+      if (this.attemptRepo) {
+        const activeAttempts = await this.attemptRepo.findBySimulationId(id, false, txId);
+        for (const attempt of activeAttempts) {
+          if (attempt.lifecycle.isActive()) {
+            attempt.moveToTrash(deletedAt, batch);
+            await this.attemptRepo.save(attempt, txId);
+            this.uow.collectEventsFrom(attempt);
+          }
+        }
+      }
     });
   }
 
@@ -348,9 +447,22 @@ export class SimulationApplicationService {
         throw new Error(`Simulation ${id} not found.`);
       }
 
+      const batchId = sim.lifecycle.trashBatchId;
       sim.restore();
       await this.simulationRepo.save(sim, txId);
       this.uow.collectEventsFrom(sim);
+
+      // DS-06: restore attempts trashed in the same TrashBatchId
+      if (this.attemptRepo && batchId) {
+        const allAttempts = await this.attemptRepo.findBySimulationId(id, true, txId);
+        for (const attempt of allAttempts) {
+          if (!attempt.lifecycle.isActive() && attempt.lifecycle.trashBatchId === batchId) {
+            attempt.restore();
+            await this.attemptRepo.save(attempt, txId);
+            this.uow.collectEventsFrom(attempt);
+          }
+        }
+      }
 
       return this.mapSimulationToDto(sim);
     });
