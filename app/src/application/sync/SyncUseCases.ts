@@ -1,5 +1,7 @@
 import {
+  AppliedSyncItem,
   ICloudSyncProviderPort,
+  ISyncLocalStatePort,
   ISyncRepository,
 } from '../../domain/sync/ISyncRepositories';
 import {
@@ -13,20 +15,44 @@ import { IUnitOfWork } from '../../domain/shared/IUnitOfWork';
 export interface PullReconcileResult {
   appliedCount: number;
   conflictsCount: number;
-  appliedItems: Array<{ entityType: string; entityId: string; payloadJson: string }>;
+  appliedItems: AppliedSyncItem[];
+}
+
+function asLocalStatePort(
+  explicitPort: ISyncLocalStatePort | undefined,
+  syncRepo: ISyncRepository,
+): ISyncLocalStatePort | null {
+  if (explicitPort) return explicitPort;
+  const candidate = syncRepo as Partial<ISyncLocalStatePort>;
+  if (typeof candidate.applyRemoteItem === 'function') {
+    return candidate as ISyncLocalStatePort;
+  }
+  return null;
 }
 
 export class SyncApplicationService {
+  private readonly localStatePort: ISyncLocalStatePort | null;
+
   constructor(
     private readonly uow: IUnitOfWork,
     private readonly syncRepo: ISyncRepository,
     private readonly cloudSyncProvider: ICloudSyncProviderPort,
     public readonly clock: HybridLogicalClock,
-  ) {}
+    localStatePort?: ISyncLocalStatePort,
+  ) {
+    this.localStatePort = asLocalStatePort(localStatePort, syncRepo);
+  }
+
+  public async loadLocalItems(): Promise<Map<string, SyncItemDescriptor>> {
+    if (this.localStatePort && typeof this.localStatePort.loadLocalItems === 'function') {
+      return this.localStatePort.loadLocalItems();
+    }
+    return new Map<string, SyncItemDescriptor>();
+  }
 
   public async pullAndReconcile(
     deviceId: string,
-    localItems: Map<string, SyncItemDescriptor>,
+    localItems?: Map<string, SyncItemDescriptor>,
   ): Promise<PullReconcileResult> {
     const rawPackage = await this.cloudSyncProvider.pullLatestPackage(deviceId);
     if (!rawPackage) {
@@ -39,9 +65,12 @@ export class SyncApplicationService {
       tombstones?: Tombstone[];
     };
 
+    const resolvedLocalItems =
+      localItems ?? (await this.loadLocalItems());
+
     let appliedCount = 0;
     let conflictsCount = 0;
-    const appliedItems: Array<{ entityType: string; entityId: string; payloadJson: string }> = [];
+    const appliedItems: AppliedSyncItem[] = [];
 
     await this.uow.execute(async (txId) => {
       // 1. Process remote tombstones
@@ -58,7 +87,7 @@ export class SyncApplicationService {
           SyncEngineService.assertSyncableEntityType(remote.entityType);
 
           const key = `${remote.entityType}:${remote.entityId}`;
-          const local = localItems.get(key) ?? null;
+          const local = resolvedLocalItems.get(key) ?? null;
 
           const decision = SyncEngineService.reconcileItem({
             entityType: remote.entityType,
@@ -71,12 +100,16 @@ export class SyncApplicationService {
             conflictsCount += 1;
             await this.syncRepo.recordConflict(decision.conflict, txId);
           } else if (decision.outcome === 'apply_remote') {
-            appliedCount += 1;
-            appliedItems.push({
+            const appliedItem: AppliedSyncItem = {
               entityType: remote.entityType,
               entityId: remote.entityId,
               payloadJson: decision.appliedPayloadJson || remote.payloadJson,
-            });
+            };
+            if (this.localStatePort) {
+              await this.localStatePort.applyRemoteItem(appliedItem, txId);
+            }
+            appliedCount += 1;
+            appliedItems.push(appliedItem);
           }
         }
       }
