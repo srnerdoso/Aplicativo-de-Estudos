@@ -1,9 +1,12 @@
 import { InvariantViolationException } from '../shared/DomainException';
+import { SubmittedAnswer } from './QuestionResponse';
 
 export interface AnswerRevisionProps {
   readonly id: string;
   readonly attemptId: string;
   readonly questionId: string;
+  readonly previousAnswer?: SubmittedAnswer | null;
+  readonly newAnswer?: SubmittedAnswer | null;
   readonly previousIsCorrect: boolean;
   readonly newIsCorrect: boolean;
   readonly previousScore: number;
@@ -16,6 +19,8 @@ export class AnswerRevision {
   public readonly id: string;
   public readonly attemptId: string;
   public readonly questionId: string;
+  public readonly previousAnswer: SubmittedAnswer | null;
+  public readonly newAnswer: SubmittedAnswer | null;
   public readonly previousIsCorrect: boolean;
   public readonly newIsCorrect: boolean;
   public readonly previousScore: number;
@@ -50,6 +55,8 @@ export class AnswerRevision {
     this.id = props.id;
     this.attemptId = props.attemptId;
     this.questionId = props.questionId;
+    this.previousAnswer = props.previousAnswer ?? null;
+    this.newAnswer = props.newAnswer ?? null;
     this.previousIsCorrect = props.previousIsCorrect;
     this.newIsCorrect = props.newIsCorrect;
     this.previousScore = props.previousScore;

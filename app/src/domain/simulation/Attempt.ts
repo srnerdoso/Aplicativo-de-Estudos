@@ -6,7 +6,11 @@ import { Question } from '../question/Question';
 import { buildAttemptOptionSeed } from '../question/OptionShuffler';
 import { QuestionSnapshot } from '../question/QuestionSnapshot';
 import { AnswerRevision } from './AnswerRevision';
-import { QuestionResponse, SubmittedAnswer } from './QuestionResponse';
+import {
+  OpenAnswerEvaluation,
+  QuestionResponse,
+  SubmittedAnswer,
+} from './QuestionResponse';
 import {
   AttemptFinishedEvent,
   AttemptPausedEvent,
@@ -222,12 +226,22 @@ export class Attempt extends AggregateRoot<string> {
     return this._syncMetadata;
   }
 
+  private ensureActive(): void {
+    if (!this._lifecycle.isActive()) {
+      throw new InvariantViolationException(
+        'A-12',
+        `Cannot mutate trashed attempt ${this.id}.`
+      );
+    }
+  }
+
   public submitAnswer(
     questionId: string,
     answer: SubmittedAnswer,
     deltaSeconds: number,
     answeredAt?: string
   ): void {
+    this.ensureActive();
     if (this._status !== 'in_progress') {
       throw new InvariantViolationException(
         'A-08',
@@ -255,6 +269,7 @@ export class Attempt extends AggregateRoot<string> {
   }
 
   public recordTimeSpent(additionalSeconds: number): void {
+    this.ensureActive();
     if (this._status !== 'in_progress') {
       throw new InvariantViolationException(
         'A-08',
@@ -271,6 +286,7 @@ export class Attempt extends AggregateRoot<string> {
   }
 
   public flagQuestion(questionId: string, flagged: boolean): void {
+    this.ensureActive();
     if (this._status !== 'in_progress') {
       throw new InvariantViolationException(
         'A-08',
@@ -290,6 +306,7 @@ export class Attempt extends AggregateRoot<string> {
   }
 
   public pause(pausedAt?: string): void {
+    this.ensureActive();
     if (this._status !== 'in_progress') {
       throw new InvariantViolationException(
         'A-06',
@@ -313,6 +330,7 @@ export class Attempt extends AggregateRoot<string> {
   }
 
   public resume(resumedAt?: string): void {
+    this.ensureActive();
     if (this._status !== 'paused') {
       throw new InvariantViolationException(
         'A-07',
@@ -336,6 +354,7 @@ export class Attempt extends AggregateRoot<string> {
   }
 
   public finish(elapsedSeconds?: number, finishedAt?: string): void {
+    this.ensureActive();
     if (this._status === 'finished') {
       throw new InvariantViolationException(
         'A-08',
@@ -397,6 +416,7 @@ export class Attempt extends AggregateRoot<string> {
   }
 
   public abandon(abandonedAt?: string): void {
+    this.ensureActive();
     if (this._status === 'finished') {
       throw new InvariantViolationException(
         'A-08',
@@ -411,11 +431,13 @@ export class Attempt extends AggregateRoot<string> {
   public amendResponseScore(props: {
     revisionId: string;
     questionId: string;
+    newAnswer?: SubmittedAnswer | null;
     newIsCorrect: boolean;
     newScore: number;
     reason: string;
     amendedAt?: string;
   }): AnswerRevision {
+    this.ensureActive();
     if (this._status !== 'finished') {
       throw new InvariantViolationException(
         'A-10',
@@ -431,6 +453,12 @@ export class Attempt extends AggregateRoot<string> {
       );
     }
 
+    const previousAnswer = response.submittedAnswer;
+    const nextAnswer = props.newAnswer !== undefined ? props.newAnswer : previousAnswer;
+    if (props.newAnswer !== undefined && props.newAnswer !== null) {
+      response.updateSubmittedAnswer(props.newAnswer);
+    }
+
     const previousIsCorrect = response.isCorrect ?? false;
     const previousScore = response.scoreAwarded;
     const amendedAt = props.amendedAt ?? new Date().toISOString();
@@ -439,6 +467,8 @@ export class Attempt extends AggregateRoot<string> {
       id: props.revisionId,
       attemptId: this.id,
       questionId: props.questionId,
+      previousAnswer,
+      newAnswer: nextAnswer,
       previousIsCorrect,
       newIsCorrect: props.newIsCorrect,
       previousScore,
@@ -472,6 +502,96 @@ export class Attempt extends AggregateRoot<string> {
     this.addDomainEvent(event);
 
     return revision;
+  }
+
+  public evaluateOpenAnswer(questionId: string, evaluation: OpenAnswerEvaluation): void {
+    this.ensureActive();
+    const response = this._responses.find((r) => r.questionId === questionId);
+    if (!response) {
+      throw new InvariantViolationException(
+        'A-04',
+        `Question ${questionId} does not belong to attempt ${this.id}.`
+      );
+    }
+    response.applyOpenEvaluation(evaluation);
+    if (this._status === 'finished') {
+      this.recalculateTotals();
+    }
+  }
+
+  public reviewOpenEvaluation(props: {
+    revisionId: string;
+    questionId: string;
+    updatedEvaluation: OpenAnswerEvaluation;
+    reason?: string;
+    reviewedAt?: string;
+  }): AnswerRevision | null {
+    this.ensureActive();
+    if (this._status !== 'finished') {
+      throw new InvariantViolationException(
+        'A-10',
+        `Open evaluation review is only permitted on 'finished' attempts, current status is '${this._status}'.`
+      );
+    }
+    const response = this._responses.find((r) => r.questionId === props.questionId);
+    if (!response) {
+      throw new InvariantViolationException(
+        'A-04',
+        `Question ${props.questionId} does not belong to attempt ${this.id}.`
+      );
+    }
+
+    const previousIsCorrect = response.isCorrect ?? false;
+    const previousScore = response.scoreAwarded;
+    const previousAnswer = response.submittedAnswer;
+
+    response.applyOpenEvaluation(props.updatedEvaluation);
+    this.recalculateTotals();
+
+    if (
+      previousIsCorrect !== props.updatedEvaluation.isCorrect ||
+      previousScore !== props.updatedEvaluation.scoreRatio
+    ) {
+      const amendedAt = props.reviewedAt ?? props.updatedEvaluation.evaluatedAt ?? new Date().toISOString();
+      const reason = props.reason?.trim() || `Open evaluation review (${props.updatedEvaluation.reviewStatus})`;
+      const revision = AnswerRevision.create({
+        id: props.revisionId,
+        attemptId: this.id,
+        questionId: props.questionId,
+        previousAnswer,
+        newAnswer: previousAnswer,
+        previousIsCorrect,
+        newIsCorrect: props.updatedEvaluation.isCorrect,
+        previousScore,
+        newScore: props.updatedEvaluation.scoreRatio,
+        reason,
+        amendedAt,
+      });
+      this._revisions.push(revision);
+
+      const event: AttemptScoreAmendedEvent = {
+        eventId: `evt-att-score-amended-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+        eventName: 'AttemptScoreAmendedEvent',
+        aggregateId: this.id,
+        occurredAt: amendedAt,
+        payload: {
+          attemptId: this.id,
+          revisionId: revision.id,
+          questionId: props.questionId,
+          previousIsCorrect,
+          newIsCorrect: props.updatedEvaluation.isCorrect,
+          previousScore,
+          newScore: props.updatedEvaluation.scoreRatio,
+          scorePercentage: this._scorePercentage ?? 0,
+          reason,
+          amendedAt,
+        },
+      };
+      this.addDomainEvent(event);
+      return revision;
+    }
+
+    return null;
   }
 
   public recalculateTotals(): void {

@@ -16,7 +16,11 @@ import {
 } from '../../domain/simulation/IAttemptRepository';
 import { ISimulationRepository } from '../../domain/simulation/ISimulationRepository';
 import { QuestionSelectionService } from '../../domain/simulation/QuestionSelectionService';
-import { SubmittedAnswer } from '../../domain/simulation/QuestionResponse';
+import {
+  OpenAnswerEvaluation,
+  OpenAnswerEvaluationProps,
+  SubmittedAnswer,
+} from '../../domain/simulation/QuestionResponse';
 
 export interface QuestionResponseDto {
   readonly questionId: string;
@@ -29,11 +33,14 @@ export interface QuestionResponseDto {
   readonly timeSpentSeconds: number;
   readonly flaggedForReview: boolean;
   readonly answeredAt: string | null;
+  readonly openEvaluation?: OpenAnswerEvaluation | null;
 }
 
 export interface AnswerRevisionDto {
   readonly id: string;
   readonly questionId: string;
+  readonly previousAnswer?: SubmittedAnswer | null;
+  readonly newAnswer?: SubmittedAnswer | null;
   readonly previousIsCorrect: boolean;
   readonly newIsCorrect: boolean;
   readonly amendedIsCorrect: boolean;
@@ -83,12 +90,15 @@ export class AttemptApplicationService {
         timeSpentSeconds: r.timeSpentSeconds,
         flaggedForReview: r.flaggedForReview,
         answeredAt: r.answeredAt,
+        openEvaluation: r.openEvaluation,
       });
     }
 
     const revisionsDto: AnswerRevisionDto[] = attempt.revisions.map((rev) => ({
       id: rev.id,
       questionId: rev.questionId,
+      previousAnswer: rev.previousAnswer,
+      newAnswer: rev.newAnswer,
       previousIsCorrect: rev.previousIsCorrect,
       newIsCorrect: rev.newIsCorrect,
       amendedIsCorrect: rev.newIsCorrect,
@@ -337,7 +347,8 @@ export class AttemptApplicationService {
     questionId: string,
     isCorrect: boolean,
     newScore: number,
-    reason: string
+    reason: string,
+    newAnswer?: SubmittedAnswer | null
   ): Promise<AttemptDto> {
     return this.uow.execute(async (txId) => {
       const attempt = await this.attemptRepo.findById(attemptId, txId);
@@ -349,8 +360,58 @@ export class AttemptApplicationService {
       attempt.amendResponseScore({
         revisionId,
         questionId,
+        newAnswer,
         newIsCorrect: isCorrect,
         newScore,
+        reason,
+      });
+
+      await this.attemptRepo.save(attempt, txId);
+      this.uow.collectEventsFrom(attempt);
+
+      return this.mapAttemptToDto(attempt);
+    });
+  }
+
+  public async evaluateOpenAnswer(
+    attemptId: string,
+    questionId: string,
+    evaluationProps: OpenAnswerEvaluationProps
+  ): Promise<AttemptDto> {
+    return this.uow.execute(async (txId) => {
+      const attempt = await this.attemptRepo.findById(attemptId, txId);
+      if (!attempt) {
+        throw new Error(`Attempt ${attemptId} not found.`);
+      }
+
+      const evaluation = OpenAnswerEvaluation.create(evaluationProps);
+      attempt.evaluateOpenAnswer(questionId, evaluation);
+
+      await this.attemptRepo.save(attempt, txId);
+      this.uow.collectEventsFrom(attempt);
+
+      return this.mapAttemptToDto(attempt);
+    });
+  }
+
+  public async reviewOpenEvaluation(
+    attemptId: string,
+    questionId: string,
+    evaluationProps: OpenAnswerEvaluationProps,
+    reason?: string
+  ): Promise<AttemptDto> {
+    return this.uow.execute(async (txId) => {
+      const attempt = await this.attemptRepo.findById(attemptId, txId);
+      if (!attempt) {
+        throw new Error(`Attempt ${attemptId} not found.`);
+      }
+
+      const revisionId = `rev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const updatedEvaluation = OpenAnswerEvaluation.create(evaluationProps);
+      attempt.reviewOpenEvaluation({
+        revisionId,
+        questionId,
+        updatedEvaluation,
         reason,
       });
 

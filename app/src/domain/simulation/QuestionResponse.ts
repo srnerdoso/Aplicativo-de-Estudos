@@ -8,6 +8,65 @@ export type SubmittedAnswer =
   | { readonly kind: 'assertion_reasoning'; readonly selectedRelation: string }
   | { readonly kind: 'open_ended'; readonly text: string };
 
+export type OpenEvaluationReviewStatus =
+  | 'pending_review'
+  | 'accepted'
+  | 'rejected'
+  | 'edited_by_user';
+
+export interface OpenAnswerEvaluationProps {
+  readonly isCorrect: boolean;
+  readonly scoreRatio: number;
+  readonly feedback: string;
+  readonly evaluatedBy: 'ai' | 'user';
+  readonly aiModel: string | null;
+  readonly reviewStatus: OpenEvaluationReviewStatus;
+  readonly evaluatedAt: string;
+}
+
+export class OpenAnswerEvaluation {
+  public readonly kind = 'open' as const;
+  public readonly isCorrect: boolean;
+  public readonly scoreRatio: number;
+  public readonly feedback: string;
+  public readonly evaluatedBy: 'ai' | 'user';
+  public readonly aiModel: string | null;
+  public readonly reviewStatus: OpenEvaluationReviewStatus;
+  public readonly evaluatedAt: string;
+
+  constructor(props: OpenAnswerEvaluationProps) {
+    if (props.evaluatedBy === 'ai' && (!props.aiModel || !props.aiModel.trim())) {
+      throw new InvariantViolationException(
+        'A-09',
+        'OpenAnswerEvaluation evaluated by AI must include a non-empty aiModel.'
+      );
+    }
+    if (
+      !Number.isFinite(props.scoreRatio) ||
+      props.scoreRatio < 0 ||
+      props.scoreRatio > 1
+    ) {
+      throw new InvariantViolationException(
+        'A-09',
+        `OpenAnswerEvaluation scoreRatio must be between 0 and 1, got ${props.scoreRatio}.`
+      );
+    }
+
+    this.isCorrect = props.isCorrect;
+    this.scoreRatio = props.scoreRatio;
+    this.feedback = props.feedback;
+    this.evaluatedBy = props.evaluatedBy;
+    this.aiModel = props.aiModel ? props.aiModel.trim() : null;
+    this.reviewStatus = props.reviewStatus;
+    this.evaluatedAt = props.evaluatedAt;
+    Object.freeze(this);
+  }
+
+  public static create(props: OpenAnswerEvaluationProps): OpenAnswerEvaluation {
+    return new OpenAnswerEvaluation(props);
+  }
+}
+
 export interface QuestionResponseProps {
   readonly questionId: string;
   readonly positionIndex: number;
@@ -18,6 +77,7 @@ export interface QuestionResponseProps {
   timeSpentSeconds: number;
   flaggedForReview: boolean;
   answeredAt: string | null;
+  openEvaluation?: OpenAnswerEvaluation | null;
 }
 
 export class ObjectiveAnswerEvaluator {
@@ -79,6 +139,7 @@ export class QuestionResponse {
   private _timeSpentSeconds: number;
   private _flaggedForReview: boolean;
   private _answeredAt: string | null;
+  private _openEvaluation: OpenAnswerEvaluation | null;
 
   constructor(props: QuestionResponseProps) {
     this.questionId = props.questionId;
@@ -90,6 +151,39 @@ export class QuestionResponse {
     this._timeSpentSeconds = props.timeSpentSeconds;
     this._flaggedForReview = props.flaggedForReview;
     this._answeredAt = props.answeredAt;
+    this._openEvaluation = props.openEvaluation ?? null;
+  }
+
+  public static validateAnswerAgainstSnapshot(
+    snapshot: QuestionSnapshot,
+    answer: SubmittedAnswer
+  ): void {
+    if (answer.kind !== snapshot.questionType) {
+      throw new InvariantViolationException(
+        'A-03',
+        `Answer kind '${answer.kind}' does not match snapshot questionType '${snapshot.questionType}'.`
+      );
+    }
+
+    if (answer.kind === 'single_choice') {
+      const validIds = new Set(snapshot.options.map((o) => o.id));
+      if (!validIds.has(answer.selectedOptionId)) {
+        throw new InvariantViolationException(
+          'A-03',
+          `Selected option '${answer.selectedOptionId}' does not belong to snapshot options.`
+        );
+      }
+    } else if (answer.kind === 'multiple_choice') {
+      const validIds = new Set(snapshot.options.map((o) => o.id));
+      for (const optId of answer.selectedOptionIds) {
+        if (!validIds.has(optId)) {
+          throw new InvariantViolationException(
+            'A-03',
+            `Selected option '${optId}' does not belong to snapshot options.`
+          );
+        }
+      }
+    }
   }
 
   public get submittedAnswer(): SubmittedAnswer | null {
@@ -120,7 +214,12 @@ export class QuestionResponse {
     return this._answeredAt;
   }
 
+  public get openEvaluation(): OpenAnswerEvaluation | null {
+    return this._openEvaluation;
+  }
+
   public submitAnswer(answer: SubmittedAnswer, deltaSeconds: number, answeredAt?: string): void {
+    QuestionResponse.validateAnswerAgainstSnapshot(this.snapshot, answer);
     this._submittedAnswer = answer;
     this._timeSpentSeconds += deltaSeconds;
     this._answeredAt = answeredAt ?? new Date().toISOString();
@@ -128,6 +227,23 @@ export class QuestionResponse {
     const result = ObjectiveAnswerEvaluator.evaluate(this.snapshot, answer);
     this._isCorrect = result.isCorrect;
     this._scoreAwarded = result.scoreAwarded;
+  }
+
+  public updateSubmittedAnswer(answer: SubmittedAnswer): void {
+    QuestionResponse.validateAnswerAgainstSnapshot(this.snapshot, answer);
+    this._submittedAnswer = answer;
+  }
+
+  public applyOpenEvaluation(evaluation: OpenAnswerEvaluation): void {
+    if (this.snapshot.questionType !== 'open_ended') {
+      throw new InvariantViolationException(
+        'A-03',
+        `Cannot apply OpenAnswerEvaluation to questionType '${this.snapshot.questionType}'.`
+      );
+    }
+    this._openEvaluation = evaluation;
+    this._isCorrect = evaluation.isCorrect;
+    this._scoreAwarded = evaluation.scoreRatio;
   }
 
   public setFlaggedForReview(flagged: boolean): void {
@@ -160,6 +276,7 @@ export class QuestionResponse {
       timeSpentSeconds: this._timeSpentSeconds,
       flaggedForReview: this._flaggedForReview,
       answeredAt: this._answeredAt,
+      openEvaluation: this._openEvaluation,
     });
   }
 }
