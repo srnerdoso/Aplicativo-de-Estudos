@@ -36,3 +36,9 @@ export interface QuestionTrashedEvent extends DomainEvent {
 export interface QuestionRestoredEvent extends DomainEvent {
   readonly eventName: 'QuestionRestored';
 }
+
+export interface QuestionRejectedEvent extends DomainEvent {
+  readonly eventName: 'QuestionRejected';
+  readonly trashBatchId: string;
+  readonly deletedAt: string;
+}

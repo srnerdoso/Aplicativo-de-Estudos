@@ -19,11 +19,13 @@ import {
   StatementFormat,
 } from './QuestionSnapshot';
 import { orderOptionsByIds, shuffleOptions } from './OptionShuffler';
+import { Bibliography } from './Bibliography';
 import { ThematicClassification } from './ThematicClassification';
 import {
   QuestionActivatedEvent,
   QuestionContentEditedEvent,
   QuestionCreatedEvent,
+  QuestionRejectedEvent,
   QuestionRestoredEvent,
   QuestionStatusChangedEvent,
   QuestionTrashedEvent,
@@ -31,6 +33,7 @@ import {
 
 export type { QuestionStatus };
 export type QuestionOriginKind = 'manual' | 'imported' | 'ai_staged';
+export type DifficultySource = 'user' | 'ai';
 
 export interface QuestionProps {
   id: string;
@@ -39,6 +42,8 @@ export interface QuestionProps {
   statementFormat: StatementFormat;
   content: QuestionContent;
   difficulty: DifficultyLevelVo;
+  difficultySource?: DifficultySource;
+  bibliography?: Bibliography | null;
   classifications: ReadonlyArray<ThematicClassification>;
   status: QuestionStatus;
   originKind: QuestionOriginKind;
@@ -55,6 +60,8 @@ export class Question extends AggregateRoot<string> {
   private _statementFormat: StatementFormat;
   private _content: QuestionContent;
   private _difficulty: DifficultyLevelVo;
+  private _difficultySource: DifficultySource;
+  private _bibliography: Bibliography | null;
   private _classifications: ThematicClassification[];
   private _status: QuestionStatus;
   private readonly _originKind: QuestionOriginKind;
@@ -71,6 +78,9 @@ export class Question extends AggregateRoot<string> {
     this._statementFormat = props.statementFormat;
     this._content = props.content;
     this._difficulty = props.difficulty;
+    this._difficultySource =
+      props.difficultySource ?? (props.originKind === 'ai_staged' ? 'ai' : 'user');
+    this._bibliography = props.bibliography ?? null;
     this._classifications = [...props.classifications];
     this._status = props.status;
     this._originKind = props.originKind;
@@ -95,6 +105,8 @@ export class Question extends AggregateRoot<string> {
     statementFormat?: StatementFormat;
     content: QuestionContent;
     difficulty: DifficultyLevelType | DifficultyLevelVo | string;
+    difficultySource?: DifficultySource;
+    bibliography?: Bibliography | null;
     classifications?: ReadonlyArray<ThematicClassification>;
     originKind?: QuestionOriginKind;
     explanation?: string;
@@ -109,6 +121,7 @@ export class Question extends AggregateRoot<string> {
         : DifficultyLevelVo.from(params.difficulty);
 
     const nowIso = params.createdAt ?? new Date().toISOString();
+    const originKind = params.originKind ?? 'manual';
 
     const question = new Question({
       id: params.id.trim(),
@@ -117,9 +130,11 @@ export class Question extends AggregateRoot<string> {
       statementFormat: params.statementFormat ?? 'PLAIN_TEXT',
       content: params.content,
       difficulty: difficultyVo,
+      difficultySource: params.difficultySource ?? (originKind === 'ai_staged' ? 'ai' : 'user'),
+      bibliography: params.bibliography ?? null,
       classifications: params.classifications ? [...params.classifications] : [],
       status: 'DRAFT',
-      originKind: params.originKind ?? 'manual',
+      originKind,
       explanation: params.explanation?.trim() ?? '',
       tags: params.tags ?? [],
       lifecycle: LifecycleState.active(),
@@ -148,7 +163,9 @@ export class Question extends AggregateRoot<string> {
     statementFormat?: StatementFormat;
     content: QuestionContent;
     difficulty: DifficultyLevelType | DifficultyLevelVo | string;
-    classifications: ReadonlyArray<ThematicClassification>;
+    difficultySource?: DifficultySource;
+    bibliography?: Bibliography | null;
+    classifications?: ReadonlyArray<ThematicClassification>;
     originKind?: QuestionOriginKind;
     explanation?: string;
     tags?: string[];
@@ -156,19 +173,13 @@ export class Question extends AggregateRoot<string> {
     createdAt?: string;
   }): Question {
     const validStatement = Question.assertValidStatement(params.statement);
+    const classifications = params.classifications ? [...params.classifications] : [];
 
-    // Invariant Q-06 / Classification requirement
-    if (!params.classifications || params.classifications.length === 0) {
-      throw new InvariantViolationException(
-        'Q-06',
-        'Published question must have at least 1 thematic classification.'
-      );
-    }
-    // Invariant Q-03: Must have at least 1 primary classification
-    if (!params.classifications.some((c) => c.isPrimary)) {
+    // RF-05 / UC-04: Classification is optional, but if provided it must have at least 1 primary classification (Q-03)
+    if (classifications.length > 0 && !classifications.some((c) => c.isPrimary)) {
       throw new InvariantViolationException(
         'Q-03',
-        'Active question must have at least 1 primary thematic classification'
+        'Active question with classifications must have at least 1 primary thematic classification'
       );
     }
 
@@ -178,6 +189,7 @@ export class Question extends AggregateRoot<string> {
         : DifficultyLevelVo.from(params.difficulty);
 
     const nowIso = params.createdAt ?? new Date().toISOString();
+    const originKind = params.originKind ?? 'manual';
 
     const question = new Question({
       id: params.id.trim(),
@@ -186,9 +198,11 @@ export class Question extends AggregateRoot<string> {
       statementFormat: params.statementFormat ?? 'PLAIN_TEXT',
       content: params.content,
       difficulty: difficultyVo,
-      classifications: [...params.classifications],
+      difficultySource: params.difficultySource ?? (originKind === 'ai_staged' ? 'ai' : 'user'),
+      bibliography: params.bibliography ?? null,
+      classifications,
       status: 'ACTIVE',
-      originKind: params.originKind ?? 'manual',
+      originKind,
       explanation: params.explanation?.trim() ?? '',
       tags: params.tags ?? [],
       lifecycle: LifecycleState.active(),
@@ -237,6 +251,14 @@ export class Question extends AggregateRoot<string> {
 
   public get difficultyLevel(): DifficultyLevelType {
     return this._difficulty.level;
+  }
+
+  public get difficultySource(): DifficultySource {
+    return this._difficultySource;
+  }
+
+  public get bibliography(): Bibliography | null {
+    return this._bibliography;
   }
 
   public get classifications(): ReadonlyArray<ThematicClassification> {
@@ -332,7 +354,10 @@ export class Question extends AggregateRoot<string> {
    * Status State Machine (Q-06):
    * DRAFT -> ACTIVE
    */
-  public activate(classifications: ReadonlyArray<ThematicClassification>, nextSync: SyncMetadata): void {
+  public activate(
+    classifications: ReadonlyArray<ThematicClassification>,
+    nextSync: SyncMetadata
+  ): void {
     this.assertNotTrashed('activate or publish');
     if (this._status !== 'DRAFT') {
       throw new InvariantViolationException(
@@ -369,6 +394,30 @@ export class Question extends AggregateRoot<string> {
 
   public publish(classifications: ReadonlyArray<ThematicClassification>, nextSync: SyncMetadata): void {
     this.activate(classifications, nextSync);
+  }
+
+  /**
+   * UC-07: Approve a DRAFT question directly (supports RF-05 unclassified questions).
+   */
+  public approve(nextSync: SyncMetadata): void {
+    this.assertNotTrashed('approve');
+    if (this._status !== 'DRAFT') {
+      throw new InvariantViolationException(
+        'Q-03',
+        `Only DRAFT questions can be approved (current status: ${this._status}).`
+      );
+    }
+    this._status = 'ACTIVE';
+    this._syncMetadata = nextSync;
+
+    const event: QuestionActivatedEvent = {
+      eventId: `evt-q-activated-${this.id}-${Date.now()}`,
+      eventName: 'QuestionActivated',
+      aggregateId: this.id,
+      occurredAt: new Date().toISOString(),
+      version: this._version,
+    };
+    this.addDomainEvent(event);
   }
 
   /**
@@ -479,16 +528,55 @@ export class Question extends AggregateRoot<string> {
     this._syncMetadata = nextSync;
   }
 
+  public updateBibliography(bibliography: Bibliography | null, nextSync: SyncMetadata): void {
+    this.assertNotTrashed('update bibliography');
+    this._bibliography = bibliography;
+    this._syncMetadata = nextSync;
+  }
+
   public updateDifficulty(
     difficulty: DifficultyLevelType | DifficultyLevelVo | string,
-    nextSync: SyncMetadata
+    nextSync: SyncMetadata,
+    source?: DifficultySource
   ): void {
     this.assertNotTrashed('update difficulty');
     this._difficulty =
       difficulty instanceof DifficultyLevelVo
         ? difficulty
         : DifficultyLevelVo.from(difficulty);
+    if (source !== undefined) {
+      this._difficultySource = source;
+    }
     this._syncMetadata = nextSync;
+  }
+
+  /**
+   * Invariant Q-04 (D-03): reject() is only accepted for Active Draft questions,
+   * moves the question to trash keeping DRAFT status, and emits QuestionRejected.
+   */
+  public reject(batchId: string, nextSync?: SyncMetadata, deletedAt?: string): void {
+    this.assertNotTrashed('reject');
+    if (this._status !== 'DRAFT') {
+      throw new InvariantViolationException(
+        'Q-04',
+        `Only DRAFT questions can be rejected (current status: ${this._status}).`
+      );
+    }
+    const at = deletedAt ?? new Date().toISOString();
+    this._lifecycle = this._lifecycle.moveToTrash(at, batchId);
+    if (nextSync) {
+      this._syncMetadata = nextSync;
+    }
+
+    const event: QuestionRejectedEvent = {
+      eventId: `evt-q-rejected-${this.id}-${Date.now()}`,
+      eventName: 'QuestionRejected',
+      aggregateId: this.id,
+      occurredAt: at,
+      trashBatchId: batchId,
+      deletedAt: at,
+    };
+    this.addDomainEvent(event);
   }
 
   /**

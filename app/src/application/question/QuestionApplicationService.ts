@@ -8,10 +8,12 @@ import {
   QuestionThematicFilter,
 } from '../../domain/question/IQuestionRepository';
 import {
+  DifficultySource,
   Question,
   QuestionOriginKind,
   QuestionStatus,
 } from '../../domain/question/Question';
+import { Bibliography } from '../../domain/question/Bibliography';
 import {
   AssertionReasonRelation,
   AssertionReasoningContent,
@@ -60,9 +62,16 @@ export interface ClassificationInput {
   isPrimary?: boolean;
 }
 
+export interface BibliographyInput {
+  reference: string;
+  page?: string;
+}
+
 export interface QuestionCreationInput {
   id?: string;
   difficulty: DifficultyLevelType | string;
+  difficultySource?: DifficultySource;
+  bibliography?: BibliographyInput | null;
   kind: QuestionType;
   statement: string;
   statementFormat?: StatementFormat;
@@ -92,6 +101,8 @@ export interface QuestionDto {
   statement: string;
   statementFormat: StatementFormat;
   difficulty: DifficultyLevelType;
+  difficultySource?: DifficultySource;
+  bibliography?: BibliographyInput | null;
   status: QuestionStatus;
   publicationStatus: 'draft' | 'published';
   isDraft: boolean;
@@ -328,6 +339,11 @@ export class QuestionApplicationService {
       const syncMetadata = this.createInitialSync();
       const isDraft = Boolean(input.isDraft);
 
+      const bibliography =
+        input.bibliography && input.bibliography.reference.trim().length > 0
+          ? new Bibliography(input.bibliography)
+          : null;
+
       let question: Question;
       if (isDraft) {
         question = Question.createDraft({
@@ -336,6 +352,8 @@ export class QuestionApplicationService {
           statementFormat: input.statementFormat,
           content,
           difficulty: difficultyVo,
+          difficultySource: input.difficultySource,
+          bibliography,
           classifications,
           originKind: input.originKind,
           explanation: input.explanation,
@@ -349,6 +367,8 @@ export class QuestionApplicationService {
           statementFormat: input.statementFormat,
           content,
           difficulty: difficultyVo,
+          difficultySource: input.difficultySource,
+          bibliography,
           classifications,
           originKind: input.originKind,
           explanation: input.explanation,
@@ -476,7 +496,15 @@ export class QuestionApplicationService {
       }
 
       if (updates.difficulty !== undefined) {
-        question.updateDifficulty(updates.difficulty, nextSync);
+        question.updateDifficulty(updates.difficulty, nextSync, updates.difficultySource);
+      }
+
+      if (updates.bibliography !== undefined) {
+        const bib =
+          updates.bibliography && updates.bibliography.reference.trim().length > 0
+            ? new Bibliography(updates.bibliography)
+            : null;
+        question.updateBibliography(bib, nextSync);
       }
 
       if (updates.explanation !== undefined) {
@@ -498,11 +526,11 @@ export class QuestionApplicationService {
   }
 
   /**
-   * UC-06: Publish Question (DRAFT -> ACTIVE)
+   * UC-06 / UC-07: Publish / Approve Question Draft (DRAFT -> ACTIVE)
    */
   public async publishQuestion(input: {
     questionId: string;
-    classifications: ClassificationInput[];
+    classifications?: ClassificationInput[];
   }): Promise<QuestionDto> {
     return this.uow.execute(async (txId) => {
       const question = await this.questionRepo.findById(input.questionId);
@@ -510,15 +538,41 @@ export class QuestionApplicationService {
         throw new Error(`Question not found: ${input.questionId}`);
       }
 
-      const classifications = QuestionApplicationService.normalizeClassifications(input.classifications);
       const nextSync = this.advanceSync(question.syncMetadata);
 
-      question.publish(classifications, nextSync);
+      if (input.classifications !== undefined) {
+        const classifications = QuestionApplicationService.normalizeClassifications(
+          input.classifications
+        );
+        question.publish(classifications, nextSync);
+      } else {
+        question.approve(nextSync);
+      }
 
       await this.questionRepo.save(question, txId);
       this.uow.collectEventsFrom(question);
 
       return this.mapQuestionToDto(question);
+    });
+  }
+
+  /**
+   * UC-07 (D-03, Q-04): Reject Question Draft (moves DRAFT to trash)
+   */
+  public async rejectQuestion(questionId: string, trashBatchId?: string): Promise<void> {
+    return this.uow.execute(async (txId) => {
+      const question = await this.questionRepo.findById(questionId);
+      if (!question) {
+        throw new Error(`Question not found: ${questionId}`);
+      }
+
+      const nowIso = new Date().toISOString();
+      const batch = trashBatchId?.trim() || `reject-q-${Date.now()}`;
+      const nextSync = this.advanceSync(question.syncMetadata, `reject:${question.id}`);
+
+      question.reject(batch, nextSync, nowIso);
+      await this.questionRepo.save(question, txId);
+      this.uow.collectEventsFrom(question);
     });
   }
 
@@ -687,6 +741,8 @@ export class QuestionApplicationService {
       statement: q.statement,
       statementFormat: q.statementFormat,
       difficulty: q.difficultyLevel,
+      difficultySource: q.difficultySource,
+      bibliography: q.bibliography ? q.bibliography.toJSON() : null,
       status: q.status,
       publicationStatus: q.publicationStatus,
       isDraft: q.isDraft,

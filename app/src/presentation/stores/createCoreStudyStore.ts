@@ -6,9 +6,12 @@ import {
 import {
   KnowledgeApplicationService,
   DisciplineDto,
+  SubjectDto,
+  SubtopicDto,
   KnowledgeTreeDagDto,
 } from '../../application/knowledge/KnowledgeApplicationService';
 import {
+  ClassificationInput,
   QuestionApplicationService,
   QuestionCreationInput,
   QuestionDto,
@@ -52,11 +55,37 @@ export interface CoreStudyStoreDependencies {
 export interface CoreStudyState {
   // Knowledge Slice (BC-01)
   disciplines: DisciplineDto[];
+  subjects: SubjectDto[];
+  subtopics: SubtopicDto[];
   selectedDisciplineId: string | null;
   knowledgeTree: KnowledgeTreeDagDto | null;
   loadDisciplines: () => Promise<void>;
+  loadKnowledgeTree: (disciplineId?: string) => Promise<void>;
   createDiscipline: (id: string, name: string, description?: string) => Promise<void>;
   renameDiscipline: (id: string, name: string) => Promise<DisciplineDto>;
+  createSubject: (input: {
+    id?: string;
+    disciplineId: string;
+    name: string;
+    description?: string;
+  }) => Promise<SubjectDto>;
+  updateSubject: (input: {
+    id: string;
+    name?: string;
+    description?: string;
+  }) => Promise<SubjectDto>;
+  createSubtopic: (input: {
+    id?: string;
+    subjectId: string;
+    parentSubtopicId?: string | null;
+    name: string;
+    description?: string;
+  }) => Promise<SubtopicDto>;
+  updateSubtopic: (input: {
+    id: string;
+    name?: string;
+    description?: string;
+  }) => Promise<SubtopicDto>;
   selectDiscipline: (id: string | null) => void;
 
   // Questions Slice (BC-01)
@@ -64,6 +93,8 @@ export interface CoreStudyState {
   loadQuestions: (disciplineId?: string) => Promise<void>;
   createQuestion: (input: QuestionCreationInput) => Promise<QuestionDto>;
   updateQuestion: (questionId: string, updates: Partial<QuestionCreationInput>) => Promise<QuestionDto>;
+  approveQuestion: (questionId: string, classifications?: ClassificationInput[]) => Promise<QuestionDto>;
+  rejectQuestion: (questionId: string) => Promise<void>;
   trashQuestion: (questionId: string) => Promise<void>;
   moveQuestionToDiscipline: (questionId: string, targetDisciplineId: string) => Promise<QuestionDto>;
 
@@ -147,6 +178,8 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
 
   return createStore<CoreStudyState>((set, get) => ({
     disciplines: [],
+    subjects: [],
+    subtopics: [],
     selectedDisciplineId: null,
     knowledgeTree: null,
     questions: [],
@@ -164,6 +197,18 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       set({ disciplines: list });
     },
 
+    loadKnowledgeTree: async (disciplineId?: string) => {
+      const tree = await deps.knowledgeApp.getKnowledgeTreeDag(
+        disciplineId ? { disciplineId } : undefined
+      );
+      set({
+        knowledgeTree: tree,
+        disciplines: tree.disciplines,
+        subjects: tree.subjects,
+        subtopics: tree.subtopics,
+      });
+    },
+
     createDiscipline: async (id: string, name: string, description = '') => {
       const created = await deps.knowledgeApp.createDiscipline({ id, name, description });
       set((state) => ({ disciplines: [...state.disciplines, created] }));
@@ -173,6 +218,34 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
       const updated = await deps.knowledgeApp.updateDiscipline({ id, name });
       set((state) => ({
         disciplines: state.disciplines.map((d) => (d.id === updated.id ? updated : d)),
+      }));
+      return updated;
+    },
+
+    createSubject: async (input) => {
+      const created = await deps.knowledgeApp.createSubject(input);
+      set((state) => ({ subjects: [...state.subjects, created] }));
+      return created;
+    },
+
+    updateSubject: async (input) => {
+      const updated = await deps.knowledgeApp.updateSubject(input);
+      set((state) => ({
+        subjects: state.subjects.map((s) => (s.id === updated.id ? updated : s)),
+      }));
+      return updated;
+    },
+
+    createSubtopic: async (input) => {
+      const created = await deps.knowledgeApp.createSubtopic(input);
+      set((state) => ({ subtopics: [...state.subtopics, created] }));
+      return created;
+    },
+
+    updateSubtopic: async (input) => {
+      const updated = await deps.knowledgeApp.updateSubtopic(input);
+      set((state) => ({
+        subtopics: state.subtopics.map((st) => (st.id === updated.id ? updated : st)),
       }));
       return updated;
     },
@@ -208,6 +281,24 @@ export function createCoreStudyStore(deps: CoreStudyStoreDependencies) {
         questions: state.questions.map((q) => (q.id === updated.id ? updated : q)),
       }));
       return updated;
+    },
+
+    approveQuestion: async (questionId: string, classifications?: ClassificationInput[]) => {
+      const approved = await deps.questionApp.publishQuestion({
+        questionId,
+        classifications,
+      });
+      set((state) => ({
+        questions: state.questions.map((q) => (q.id === approved.id ? approved : q)),
+      }));
+      return approved;
+    },
+
+    rejectQuestion: async (questionId: string) => {
+      await deps.questionApp.rejectQuestion(questionId);
+      set((state) => ({
+        questions: state.questions.filter((q) => q.id !== questionId),
+      }));
     },
 
     trashQuestion: async (questionId: string) => {

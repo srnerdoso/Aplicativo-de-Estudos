@@ -243,17 +243,17 @@ describe('BC-01 Question Domain & Invariants (Q-01..Q-11)', () => {
       expect(draft.isEligibleForSimulation()).toBe(false);
     });
 
-    it('rejects published question with 0 classifications throwing Q-06', () => {
-      expect(() =>
-        Question.createPublished({
-          id: 'q-pub-invalid',
-          statement: 'Questão sem classificação',
-          content: validSingleChoiceContent(),
-          difficulty: 'medium',
-          classifications: [],
-          syncMetadata: makeSync(),
-        })
-      ).toThrow(InvariantViolationException);
+    it('allows published question with 0 classifications (RF-05 / UC-04)', () => {
+      const pub = Question.createPublished({
+        id: 'q-pub-unclassified',
+        statement: 'Questão sem classificação',
+        content: validSingleChoiceContent(),
+        difficulty: 'medium',
+        classifications: [],
+        syncMetadata: makeSync(),
+      });
+      expect(pub.status).toBe('ACTIVE');
+      expect(pub.classifications.length).toBe(0);
     });
 
     it('rejects active question with no primary classification throwing Q-03', () => {
