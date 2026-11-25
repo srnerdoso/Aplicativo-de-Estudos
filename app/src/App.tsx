@@ -16,11 +16,14 @@ import { SimulationQuestionOptions } from './presentation/components/SimulationQ
 import { AttemptResultView } from './presentation/components/AttemptResultView';
 import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQuestionsPanel';
 import { LifecycleBackupPanel } from './presentation/components/LifecycleBackupPanel';
+import { AnalyticsDashboardPanel } from './presentation/components/AnalyticsDashboardPanel';
+import { PinLockScreen } from './presentation/components/PinLockScreen';
 
 // Composition Root & Stores
 import {
   StudyAppCompositionRoot,
   createRuntimeCompositionRoot,
+  isTauriRuntime,
 } from './infrastructure/composition/CompositionRoot';
 import {
   createCoreStudyStore,
@@ -42,7 +45,6 @@ import {
 } from './infrastructure/sync/TauriFolderPicker';
 
 // Presenters & Controllers
-import { AccessibleAnalyticsPresenter } from './presentation/features/analytics/AccessibleAnalyticsPresenter';
 import {
   attachSimulationKeyboardListener,
   SimulationKeyAction,
@@ -250,8 +252,18 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const lifecycleError = useStore(supportingStore, (s: SupportingFlowsState) => s.lifecycleError);
   const lifecycleSuccessMessage = useStore(supportingStore, (s: SupportingFlowsState) => s.lifecycleSuccessMessage);
 
+  const [isPinLocked, setIsPinLocked] = useState(false);
+
   // 4. Initial Data Hydration
   useEffect(() => {
+    if (isTauriRuntime()) {
+      import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke<boolean>('pin_has_configured'))
+        .then((hasPin) => {
+          if (hasPin) setIsPinLocked(true);
+        })
+        .catch(() => {});
+    }
     coreStore.getState().loadDisciplines().catch(() => {});
     coreStore.getState().loadQuestions().catch(() => {});
     coreStore.getState().loadSimulations().catch(() => {});
@@ -741,12 +753,6 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
         );
 
       case 'analytics': {
-        const tableRows = AccessibleAnalyticsPresenter.toAccessibleTableRows(weakPoints, {
-          disciplines: knowledgeTree?.disciplines ?? disciplines,
-          subjects: knowledgeTree?.subjects ?? [],
-          subtopics: knowledgeTree?.subtopics ?? [],
-        });
-        const meta = AccessibleAnalyticsPresenter.getTableMetadata();
         return (
           <section aria-labelledby="analytics-heading" className="space-y-6">
             <header className="border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -754,41 +760,28 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
               <p className="text-sm opacity-75 mt-1">Modelo 5-fatores explicável e acessível WCAG AAA (BC-03)</p>
             </header>
 
-            <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-subtle)' }}>
-              <table className="w-full text-left text-sm" aria-label={meta.ariaLabel}>
-                <thead className="bg-slate-500/10 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <tr>
-                    {meta.columns.map((col) => (
-                      <th key={col.key} className="p-3 font-semibold">{col.header}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                  {tableRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-4 text-center opacity-60">
-                        Nenhum ponto fraco diagnosticado ainda. Conclua simulados para gerar dados analíticos.
-                      </td>
-                    </tr>
-                  ) : (
-                    tableRows.map((row) => (
-                      <tr key={row.id} aria-label={row.ariaRowLabel} className="hover:bg-slate-500/5">
-                        <td className="p-3 font-medium">{row.nodeLabel}</td>
-                        <td className="p-3">
-                          <SemanticStatusBadge
-                            kind={row.severityScoreRaw >= 0.70 ? 'critical_weak_point' : 'moderate_weak_point'}
-                          />
-                        </td>
-                        <td className="p-3 font-mono">{row.severityScoreFormatted}</td>
-                        <td className="p-3 text-xs">{row.dominantFactorLabel}</td>
-                        <td className="p-3">{row.recoveryLabel}</td>
-                        <td className="p-3 font-mono">{row.sampleSize}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <AnalyticsDashboardPanel
+              summary={dashboardSummary}
+              evolutionSeries={[]}
+              weakPoints={weakPoints}
+              wrongQuestionIds={[]}
+              knowledgeLookup={{
+                disciplines: knowledgeTree?.disciplines ?? disciplines,
+                subjects: knowledgeTree?.subjects ?? [],
+                subtopics: knowledgeTree?.subtopics ?? [],
+              }}
+              onApplyWeightsConfig={async (weights, minSampleSize) => {
+                await root.analyticsApp.updateWeakPointConfig(weights, minSampleSize);
+                await coreStore.getState().loadWeakPoints();
+              }}
+              onGenerateRecoverySimulation={async (targetWeakPointNodeId) => {
+                await root.analyticsApp.generateRecoverySimulation({
+                  targetWeakPointNodeId,
+                });
+                await coreStore.getState().loadSimulations();
+                setActiveSection('simulations');
+              }}
+            />
           </section>
         );
       }
@@ -1764,6 +1757,18 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
         );
     }
   };
+
+  if (isPinLocked) {
+    return (
+      <PinLockScreen
+        onUnlock={() => setIsPinLocked(false)}
+        verifyPin={async (pin) => {
+          const { invoke } = await import('@tauri-apps/api/core');
+          return invoke<boolean>('pin_verify', { pin });
+        }}
+      />
+    );
+  }
 
   return (
     <AppShell

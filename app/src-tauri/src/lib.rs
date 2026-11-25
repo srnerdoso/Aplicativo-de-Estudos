@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod backup;
 pub mod db;
 pub mod rag;
 pub mod security;
@@ -109,7 +110,12 @@ pub fn run() {
             ai::ai_get_model_catalog,
             ai::ai_clear_model_catalog,
             ai::ai_generate_content,
+            ai::ai_stream_content,
             ai::ai_list_ollama_models,
+            backup::backup_create_archive,
+            backup::backup_list_archives,
+            backup::backup_read_archive,
+            backup::backup_delete_archive,
             rag::rag_extract_document_text,
             rag::rag_save_material_file,
             rag::rag_read_material_file,

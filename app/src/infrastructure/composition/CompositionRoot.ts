@@ -60,6 +60,13 @@ import {
 } from '../repositories/rag/SqliteRagRepositories';
 import { InMemoryBackupStateAdapter } from '../lifecycle/InMemoryBackupStateAdapter';
 import { SqliteBackupStateAdapter } from '../lifecycle/SqliteBackupStateAdapter';
+import { TauriBackupArchiveAdapter } from '../lifecycle/TauriBackupArchiveAdapter';
+import { SqliteSyncRepository } from '../repositories/sync/SqliteSyncRepository';
+import { SqliteRecoveryTrackerRepository } from '../repositories/analytics/SqliteRecoveryTrackerRepository';
+import { TauriLocalEmbeddingProvider } from '../rag/TauriLocalEmbeddingProvider';
+import { SqliteSyncedSettingsRepository } from '../repositories/settings/SqliteSyncedSettingsRepository';
+import { ISyncedSettingsRepository } from '../../domain/settings/ISyncedSettingsRepository';
+import { createStagedOperationDispatcher } from '../../application/ai/StagedOperationHandlers';
 
 export class DefaultStubAiProvider implements IAiProviderPort {
   public lastPrompt = '';
@@ -105,6 +112,7 @@ export interface StudyAppCompositionRoot {
   };
   readonly lifecycleApp: LifecycleApplicationService;
   readonly syncApp: SyncApplicationService;
+  readonly syncedSettingsRepo?: ISyncedSettingsRepository;
 
   // Repositories Registry (for direct test inspections & rebuild verifications)
   readonly repositories: {
@@ -128,8 +136,8 @@ function createStagedOperationApprover(
   knowledgeApp: KnowledgeApplicationService,
   approveStagedSimulation?: ApproveStagedSimulationUseCase,
 ): OnApproveStagedOperationPort {
-  return async (operation) => {
-    if (operation.kind === 'create_draft_simulation') {
+  return createStagedOperationDispatcher({
+    onCreateDraftSimulation: async (operation) => {
       const payload = JSON.parse(operation.payloadJson) as StagedSimulationWithNewQuestionsPayload;
 
       if (
@@ -156,10 +164,9 @@ function createStagedOperationApprover(
         criteria: payload.criteria,
         timeLimitSeconds: payload.timeLimitSeconds,
       });
-      return;
-    }
+    },
 
-    if (operation.kind === 'create_draft_question') {
+    onCreateDraftQuestion: async (operation) => {
       const payload = JSON.parse(operation.payloadJson) as {
         id?: string;
         statement: string;
@@ -230,8 +237,28 @@ function createStagedOperationApprover(
         tags: payload.tags,
         isDraft,
       });
-    }
-  };
+    },
+
+    onReorganizeKnowledgeTree: {
+      execute: async (payload) => {
+        for (const action of payload.actions) {
+          if (action.action === 'create_discipline' && action.name) {
+            await knowledgeApp.createDiscipline({ name: action.name });
+          } else if (action.action === 'create_subject' && action.parentNodeId && action.name) {
+            await knowledgeApp.createSubject({ disciplineId: action.parentNodeId, name: action.name });
+          } else if (action.action === 'create_subtopic' && action.parentNodeId && action.name) {
+            await knowledgeApp.createSubtopic({ subjectId: action.parentNodeId, name: action.name });
+          }
+        }
+      },
+    },
+
+    onStudyPlanRecommendation: {
+      execute: async () => {
+        // Study plan recommendation validated and approved under AI-05 staging flow.
+      },
+    },
+  });
 }
 
 function createAiToolExecutor(
@@ -267,6 +294,38 @@ function createAiToolExecutor(
           difficulty: q.difficulty.level,
           status: q.status,
         })),
+      };
+    }
+
+    if (toolName === 'get_question') {
+      const questionId = typeof args.questionId === 'string' ? args.questionId.trim() : '';
+      if (!questionId) {
+        return { found: false, message: 'questionId is required.' };
+      }
+      const question = await questionRepo.findById(questionId);
+      if (!question) {
+        return { found: false, questionId };
+      }
+      if (context.spoilerProtectionActive) {
+        return {
+          found: true,
+          spoilerProtected: true,
+          id: question.id,
+          statement: question.statement,
+          kind: question.content.questionType,
+          difficulty: question.difficulty.level,
+          status: question.status,
+        };
+      }
+      return {
+        found: true,
+        spoilerProtected: false,
+        id: question.id,
+        statement: question.statement,
+        kind: question.content.questionType,
+        difficulty: question.difficulty.level,
+        status: question.status,
+        explanation: question.explanation,
       };
     }
 
@@ -600,10 +659,14 @@ export function createProductionCompositionRoot(
   const simRepo = new SqliteSimulationRepository(sqliteConn);
   const attemptRepo = new SqliteAttemptRepository(sqliteConn);
   const wpRepo = new SqliteDerivedWeakPointRepository(sqliteConn);
+  const recoveryTrackerRepo = new SqliteRecoveryTrackerRepository(sqliteConn);
   const convRepo = new SqliteConversationRepository(sqliteConn);
   const skillRepo = new SqliteSkillRepository(sqliteConn);
+  const syncRepo = new SqliteSyncRepository(sqliteConn);
+  const syncedSettingsRepo = new SqliteSyncedSettingsRepository(sqliteConn);
   const aiProvider = options?.aiProvider ?? new TauriGeminiAiProvider();
   const studyMaterialRepo = new SqliteStudyMaterialRepository(sqliteConn);
+  const embeddingProvider = new TauriLocalEmbeddingProvider();
   const isTauriRuntime =
     typeof window !== 'undefined' &&
     ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
@@ -627,10 +690,10 @@ export function createProductionCompositionRoot(
       });
     },
   });
-  const simulationApp = new SimulationApplicationService(simRepo, questionRepo, uow);
+  const simulationApp = new SimulationApplicationService(simRepo, questionRepo, uow, attemptRepo);
   const attemptApp = new AttemptApplicationService(attemptRepo, simRepo, questionRepo, uow);
-  const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, root.repositories.recoveryTracker, root.eventBus);
-  const ragApp = new RagApplicationService(uow, studyMaterialRepo, ragIndexRepo, root.clock);
+  const analyticsApp = new AnalyticsApplicationService(attemptRepo, wpRepo, recoveryTrackerRepo, root.eventBus);
+  const ragApp = new RagApplicationService(uow, studyMaterialRepo, ragIndexRepo, root.clock, embeddingProvider);
   const sqliteApproveStagedSimUseCase = new ApproveStagedSimulationUseCase(
     uow,
     questionRepo,
@@ -648,6 +711,12 @@ export function createProductionCompositionRoot(
     createAiToolExecutor(questionRepo, analyticsApp, ragApp),
   );
   const sqliteBackupStatePort = new SqliteBackupStateAdapter(sqliteConn, uow);
+  const backupArchiveStorage = isTauriRuntime
+    ? new TauriBackupArchiveAdapter(async (cmd, args) => {
+        const { invoke } = await import('@tauri-apps/api/core');
+        return invoke(cmd, args);
+      })
+    : undefined;
 
   const lifecycleApp = new LifecycleApplicationService(
     uow,
@@ -656,15 +725,26 @@ export function createProductionCompositionRoot(
     root.clock,
     {
       simulationRepo: simRepo,
+      attemptRepo,
       studyMaterialRepo,
       derivedRagIndexRepo: ragIndexRepo,
-      syncRepo: root.repositories.sync,
+      skillRepo,
+      conversationRepo: convRepo,
+      syncRepo,
       deviceId: options?.deviceId ?? 'dev-default',
       backupStatePort: sqliteBackupStatePort,
+      backupArchiveStorage,
       onAfterBackupRestore: async () => {
         await analyticsApp.rebuildDerivedWeakPoints();
       },
     },
+  );
+  const syncApp = new SyncApplicationService(
+    uow,
+    syncRepo,
+    options?.cloudSyncProvider ?? new FakeCloudSyncProvider(),
+    root.clock,
+    syncRepo,
   );
 
   return {
@@ -691,13 +771,21 @@ export function createProductionCompositionRoot(
     aiApp: attachContextualTutor(aiApp, convRepo, attemptRepo),
     ragApp,
     lifecycleApp,
+    syncApp,
+    syncedSettingsRepo,
     repositories: {
       ...root.repositories,
       knowledge: knowledgeRepo as any,
+      question: questionRepo as any,
+      simulation: simRepo as any,
+      attempt: attemptRepo as any,
+      derivedWeakPoint: wpRepo as any,
+      recoveryTracker: recoveryTrackerRepo as any,
       conversation: convRepo as any,
       skill: skillRepo as any,
       studyMaterial: studyMaterialRepo as any,
       derivedRagIndex: ragIndexRepo as any,
+      sync: syncRepo as any,
     },
   };
 }
