@@ -198,7 +198,7 @@ function questionToImportRecord(q: Question): ImportedQuestionRecord {
     return {
       statement: q.statement,
       kind: 'single_choice',
-      difficulty: q.difficulty.value,
+      difficulty: q.difficulty.level,
       explanation: q.explanation || undefined,
       options: content.options.map((o) => ({
         id: o.id,
@@ -214,7 +214,7 @@ function questionToImportRecord(q: Question): ImportedQuestionRecord {
     return {
       statement: q.statement,
       kind: 'multiple_choice',
-      difficulty: q.difficulty.value,
+      difficulty: q.difficulty.level,
       explanation: q.explanation || undefined,
       options: content.options.map((o) => ({
         id: o.id,
@@ -229,7 +229,7 @@ function questionToImportRecord(q: Question): ImportedQuestionRecord {
   return {
     statement: q.statement,
     kind: content.questionType,
-    difficulty: q.difficulty.value,
+    difficulty: q.difficulty.level,
     explanation: q.explanation || undefined,
   };
 }
@@ -568,15 +568,18 @@ export class LifecycleApplicationService {
             name: sk.name,
             description: sk.description,
             manifest: sk.manifest,
+            isBuiltin: sk.isBuiltin,
             enabled: sk.enabled,
-            originKind: sk.originKind,
+            versionNumber: sk.versionNumber,
+            status: sk.status,
+            approvedPermissions: sk.approvedPermissions,
+            previousVersionSnapshot: sk.previousVersionSnapshot,
             lifecycle: LifecycleState.active(),
             syncMetadata: sk.syncMetadata.advance(
               this.clock.now().toString(),
               `restore:${sk.id}`,
               nowIso,
             ),
-            createdAt: sk.createdAt,
           });
           await this.extras.skillRepo.save(restoredSkill, txId);
           return;
@@ -590,7 +593,7 @@ export class LifecycleApplicationService {
           const restoredConv = Conversation.reconstitute({
             id: conv.id,
             title: conv.title,
-            agentRole: conv.agentRole,
+            titleSource: conv.titleSource,
             messages: [...conv.messages],
             stagedOperations: [...conv.stagedOperations],
             lifecycle: LifecycleState.active(),
@@ -599,7 +602,6 @@ export class LifecycleApplicationService {
               `restore:${conv.id}`,
               nowIso,
             ),
-            createdAt: conv.createdAt,
           });
           await this.extras.conversationRepo.save(restoredConv, txId);
           return;
@@ -707,15 +709,18 @@ export class LifecycleApplicationService {
               name: sk.name,
               description: sk.description,
               manifest: sk.manifest,
+              isBuiltin: sk.isBuiltin,
               enabled: sk.enabled,
-              originKind: sk.originKind,
+              versionNumber: sk.versionNumber,
+              status: sk.status,
+              approvedPermissions: sk.approvedPermissions,
+              previousVersionSnapshot: sk.previousVersionSnapshot,
               lifecycle: LifecycleState.active(),
               syncMetadata: sk.syncMetadata.advance(
                 this.clock.now().toString(),
                 `restore:${sk.id}`,
                 nowIso,
               ),
-              createdAt: sk.createdAt,
             });
             await this.extras.skillRepo.save(restoredSkill, txId);
           }
@@ -729,7 +734,7 @@ export class LifecycleApplicationService {
             const restoredConv = Conversation.reconstitute({
               id: conv.id,
               title: conv.title,
-              agentRole: conv.agentRole,
+              titleSource: conv.titleSource,
               messages: [...conv.messages],
               stagedOperations: [...conv.stagedOperations],
               lifecycle: LifecycleState.active(),
@@ -738,7 +743,6 @@ export class LifecycleApplicationService {
                 `restore:${conv.id}`,
                 nowIso,
               ),
-              createdAt: conv.createdAt,
             });
             await this.extras.conversationRepo.save(restoredConv, txId);
           }

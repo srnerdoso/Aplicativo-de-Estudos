@@ -89,7 +89,7 @@ describe('Issue #57 — KnowledgeQuestionsPanel & CoreStudyStore BC-01 extension
         onCreateSubtopic: vi.fn(async () => subtopic),
         onUpdateSubtopic: vi.fn(async () => subtopic),
         onCreateQuestion: vi.fn(async () => draftQuestion),
-        onApproveQuestion: vi.fn(async () => ({ ...draftQuestion, isDraft: false, status: 'ACTIVE' })),
+        onApproveQuestion: vi.fn(async () => ({ ...draftQuestion, isDraft: false, status: 'ACTIVE' as const })),
         onRejectQuestion: vi.fn(async () => {}),
         onMoveQuestionToDiscipline: vi.fn(async () => draftQuestion),
       })

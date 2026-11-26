@@ -16,9 +16,17 @@ import { KnowledgeNodeRef } from '../../../domain/shared/KnowledgeNodeRef';
 import { IUnitOfWork } from '../../../domain/shared/IUnitOfWork';
 
 function createNoopUow(): IUnitOfWork {
-  return {
-    execute: async <T>(work: (txId: string) => Promise<T>): Promise<T> => work('tx-test'),
+  const uow: IUnitOfWork = {
+    begin: async () => 'tx-test',
+    commit: async () => {},
+    rollback: async () => {},
+    getActiveTransactionId: () => null,
+    collectEventsFrom: () => {},
+    addDomainEvents: () => {},
+    execute: async <T>(work: (txId: string, uow: IUnitOfWork) => Promise<T>): Promise<T> =>
+      work('tx-test', uow),
   };
+  return uow;
 }
 
 describe('BC-04 Issues #60 and #56', () => {

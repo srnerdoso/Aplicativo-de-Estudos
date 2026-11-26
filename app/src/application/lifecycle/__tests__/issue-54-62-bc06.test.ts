@@ -70,7 +70,7 @@ describe('Issues #54 & #62 — BC-06 Physical Zip Backups, Unified Trash, Auto-P
     const serviceBeforeRestart = new LifecycleApplicationService(
       root.uow,
       root.repositories.knowledge,
-      root.repositories.questions,
+      root.repositories.question,
       root.clock,
       {
         backupStatePort: jsonStatePort,
@@ -90,7 +90,7 @@ describe('Issues #54 & #62 — BC-06 Physical Zip Backups, Unified Trash, Auto-P
     const serviceAfterRestart = new LifecycleApplicationService(
       root.uow,
       root.repositories.knowledge,
-      root.repositories.questions,
+      root.repositories.question,
       root.clock,
       {
         backupStatePort: jsonStatePort,
@@ -152,9 +152,9 @@ describe('Issues #54 & #62 — BC-06 Physical Zip Backups, Unified Trash, Auto-P
       root.repositories.question,
       root.clock,
       {
-        simulationRepo: root.repositories.simulations,
+        simulationRepo: root.repositories.simulation,
         attemptRepo,
-        studyMaterialRepo: root.repositories.studyMaterials,
+        studyMaterialRepo: root.repositories.studyMaterial,
         skillRepo,
         conversationRepo,
         syncRepo: root.repositories.sync,
