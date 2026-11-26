@@ -180,22 +180,19 @@ describe('Issues #54 & #62 — BC-06 Physical Zip Backups, Unified Trash, Auto-P
         allowedTools: ['search_questions'],
       },
       enabled: true,
-      originKind: 'user',
+      isBuiltin: false,
       lifecycle: LifecycleState.trashed(oldDeletedAt, 'batch-ai'),
       syncMetadata: syncMeta,
-      createdAt: oldDeletedAt,
     });
     await skillRepo.save(trashedSkill);
 
     const trashedConv = Conversation.reconstitute({
       id: 'conv-trashed-1',
       title: 'Dúvida sobre Constitucional',
-      agentRole: 'tutor',
       messages: [],
       stagedOperations: [],
       lifecycle: LifecycleState.trashed(recentDeletedAt, 'batch-ai'),
       syncMetadata: syncMeta,
-      createdAt: recentDeletedAt,
     });
     await conversationRepo.save(trashedConv);
 
