@@ -512,8 +512,8 @@ export class Skill extends AggregateRoot<string> {
     });
   }
 
-  public moveToTrash(trashedAt: string = new Date().toISOString(), batchId?: string): void {
-    this._lifecycle = this._lifecycle.moveToTrash(trashedAt, batchId);
+  public moveToTrash(trashedAt: string = new Date().toISOString(), batchId: string = ''): void {
+    this._lifecycle = this._lifecycle.moveToTrash(trashedAt, batchId ?? '');
     this._status = 'inactive';
     this._enabled = false;
   }

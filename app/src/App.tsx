@@ -771,13 +771,13 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 subtopics: knowledgeTree?.subtopics ?? [],
               }}
               onApplyWeightsConfig={async (weights, minSampleSize) => {
-                await root.analyticsApp.updateWeakPointConfig(weights, minSampleSize);
+                await root.analyticsApp.calculateWeakPoints({ weights, minSampleSize });
                 await coreStore.getState().loadWeakPoints();
               }}
               onGenerateRecoverySimulation={async (targetWeakPointNodeId) => {
-                await root.analyticsApp.generateRecoverySimulation({
+                await root.analyticsApp.generateRecoverySimulationCriteria(
                   targetWeakPointNodeId,
-                });
+                );
                 await coreStore.getState().loadSimulations();
                 setActiveSection('simulations');
               }}

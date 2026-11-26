@@ -470,7 +470,6 @@ function createUniqueMessageId(suffix: 'u' | 'a'): string {
 }
 
 export class AiApplicationService {
-  private readonly contextComposer: ContextComposerService;
   private readonly orchestrator: OrchestratorAgent;
 
   constructor(
@@ -483,7 +482,6 @@ export class AiApplicationService {
     private readonly toolExecutor?: AiToolExecutorPort,
     contextComposer: ContextComposerService = new ContextComposerService(),
   ) {
-    this.contextComposer = contextComposer;
     this.orchestrator = new OrchestratorAgent(aiProvider, contextComposer);
   }
 
