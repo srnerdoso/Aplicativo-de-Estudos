@@ -95,7 +95,7 @@ fn extract_docx_text(file_bytes: &[u8]) -> Result<String, String> {
             Ok(Event::Text(ref e)) => {
                 if in_text_node {
                     let text = e
-                        .unescape()
+                        .xml_content(Default::default())
                         .map_err(|err| format!("Erro ao decodificar texto XML do DOCX: {}", err))?;
                     output.push_str(&text);
                 }
@@ -242,13 +242,15 @@ fn extract_epub_text(file_bytes: &[u8]) -> Result<String, String> {
     let mut chapter_names: Vec<String> = Vec::new();
     for i in 0..archive.len() {
         if let Ok(file) = archive.by_index(i) {
-            let name = file.name().to_string();
-            let lower = name.to_ascii_lowercase();
-            if (lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm"))
-                && !lower.contains("nav.")
-                && !lower.contains("toc.")
-            {
-                chapter_names.push(name);
+            if let Ok(name_cow) = file.name() {
+                let name = name_cow.into_owned();
+                let lower = name.to_ascii_lowercase();
+                if (lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm"))
+                    && !lower.contains("nav.")
+                    && !lower.contains("toc.")
+                {
+                    chapter_names.push(name);
+                }
             }
         }
     }
