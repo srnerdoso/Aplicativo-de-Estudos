@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Run StudyApp Docs Auditor (PowerShell Core)
         shell: pwsh
@@ -39,15 +39,15 @@ jobs:
         working-directory: app
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "26.13.1"
           cache: "pnpm"
@@ -72,7 +72,7 @@ jobs:
         working-directory: app/src-tauri
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Linux System Dependencies (Tauri 2 & Keyring/libsecret)
         working-directory: .
