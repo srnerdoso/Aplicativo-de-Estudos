@@ -253,15 +253,10 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
       aiProvider: { generateResponse },
     });
     const store = createSupportingFlowsStore(root);
-    store.setState({
-      hasConfiguredAiKey: true,
-      deviceSettings: {
-        ...store.getState().deviceSettings,
-        aiProvider: 'ollama',
-        ollamaModel: 'llama3.2:latest',
-        ollamaBaseUrl: 'http://127.0.0.1:11434',
-      } as never,
-    });
+    await store.getState().saveAiApiKey('AIza-stale-gemini-key');
+    store.getState().setAiProvider('ollama');
+    store.getState().setOllamaBaseUrl('http://127.0.0.1:11434');
+    store.getState().setOllamaModel('llama3.2:latest');
 
     await store.getState().sendAiMessage('Explique controle difuso');
     await vi.waitFor(() => {
@@ -287,15 +282,9 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
       aiProvider: { generateResponse },
     });
     const store = createSupportingFlowsStore(root);
-    store.setState({
-      hasConfiguredAiKey: false,
-      deviceSettings: {
-        ...store.getState().deviceSettings,
-        aiProvider: 'ollama',
-        ollamaModel: 'llama3.2:latest',
-        ollamaBaseUrl: 'http://127.0.0.1:11434',
-      } as never,
-    });
+    store.getState().setAiProvider('ollama');
+    store.getState().setOllamaBaseUrl('http://127.0.0.1:11434');
+    store.getState().setOllamaModel('llama3.2:latest');
 
     await store.getState().sendAiMessage('Explique atos vinculados');
     await vi.waitFor(() => {
@@ -313,17 +302,13 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
     });
     const storeEmpty = createSupportingFlowsStore(rootEmpty);
     storeEmpty.setState({
-      hasConfiguredAiKey: false,
       ollamaModels: [],
-      deviceSettings: {
-        ...storeEmpty.getState().deviceSettings,
-        aiProvider: 'ollama',
-        ollamaModel: '',
-      } as never,
     });
+    storeEmpty.getState().setAiProvider('ollama');
+    storeEmpty.getState().setOllamaModel('');
 
     await storeEmpty.getState().sendAiMessage('Explique atos discricionários');
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(generateResponseEmpty).toHaveBeenCalledTimes(1);
   });
 
@@ -339,17 +324,11 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
     } as never);
 
     const store = createSupportingFlowsStore(root);
-    store.setState({
-      hasConfiguredAiKey: false,
-      deviceSettings: {
-        ...store.getState().deviceSettings,
-        aiProvider: 'ollama',
-        ollamaModel: 'llama3.2:latest',
-      } as never,
-    });
+    store.getState().setAiProvider('ollama');
+    store.getState().setOllamaModel('llama3.2:latest');
 
     await store.getState().sendAiMessage('Qual é o gabarito?', 'q-1');
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(generateResponse).toHaveBeenCalledTimes(1);
     const activeId = store.getState().activeConversationId!;
@@ -360,13 +339,7 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
   it('hydrateCredentialStatus preserves activeAiProvider=ollama when deviceSettings.aiProvider is ollama', async () => {
     const root = createTestingCompositionRoot();
     const store = createSupportingFlowsStore(root);
-    store.setState({
-      activeAiProvider: 'ollama',
-      deviceSettings: {
-        ...store.getState().deviceSettings,
-        aiProvider: 'ollama',
-      } as never,
-    });
+    store.getState().setAiProvider('ollama');
 
     await store.getState().hydrateCredentialStatus('gemini');
     expect(store.getState().activeAiProvider).toBe('ollama');

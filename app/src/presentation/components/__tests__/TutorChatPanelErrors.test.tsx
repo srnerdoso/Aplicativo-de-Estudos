@@ -127,6 +127,7 @@ describe('TutorChatPanel friendly errors (Issue #34)', () => {
       />,
     );
 
+    expect(html).toContain('role="alert"');
     expect(html).toContain('Abrir Sync &amp; Ajustes');
     expect(html).toContain('Configure sua chave de API Gemini em Sync &amp; Ajustes.');
     expect(html).not.toContain('Tentar novamente');
