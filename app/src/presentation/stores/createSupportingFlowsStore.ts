@@ -376,6 +376,51 @@ async function loadRealLocalSyncItems(
   return items;
 }
 
+export interface TitleRefinementDispatchPlan {
+  readonly provider: LocalAiProvider;
+  readonly modelId: string;
+  readonly ollamaBaseUrl: string;
+  readonly fallbackToOllamaOnQuota: boolean;
+  readonly ollamaFallbackModel?: string;
+}
+
+export function resolveTitleRefinementDispatch(params: {
+  readonly aiProvider: LocalAiProvider;
+  readonly hasConfiguredAiKey: boolean;
+  readonly globalAiModel: string;
+  readonly ollamaModel: string;
+  readonly fallbackOllamaModelId?: string;
+  readonly ollamaBaseUrl: string;
+  readonly ollamaFallbackOnQuota: boolean;
+}): TitleRefinementDispatchPlan | null {
+  if (params.aiProvider === 'ollama') {
+    const resolvedModel = (params.ollamaModel || params.fallbackOllamaModelId || '').trim();
+    if (!resolvedModel) {
+      return null;
+    }
+    return {
+      provider: 'ollama',
+      modelId: resolvedModel,
+      ollamaBaseUrl: params.ollamaBaseUrl,
+      fallbackToOllamaOnQuota: false,
+      ollamaFallbackModel: undefined,
+    };
+  }
+
+  if (!params.hasConfiguredAiKey) {
+    return null;
+  }
+
+  const fallbackModel = (params.ollamaModel || params.fallbackOllamaModelId || '').trim() || undefined;
+  return {
+    provider: 'gemini',
+    modelId: params.globalAiModel,
+    ollamaBaseUrl: params.ollamaBaseUrl,
+    fallbackToOllamaOnQuota: params.ollamaFallbackOnQuota,
+    ollamaFallbackModel: fallbackModel,
+  };
+}
+
 export function createSupportingFlowsStore(
   root: StudyAppCompositionRoot,
   settingsStorage: LocalDeviceSettingsStoragePort = new BrowserLocalDeviceSettingsStorage(),
@@ -921,8 +966,18 @@ export function createSupportingFlowsStore(
           spoilerProtectionActive: result.spoilerProtectionActive,
         });
 
+        const titleRefinementPlan = resolveTitleRefinementDispatch({
+          aiProvider: get().deviceSettings.aiProvider,
+          hasConfiguredAiKey: get().hasConfiguredAiKey,
+          globalAiModel: get().globalAiModel,
+          ollamaModel: get().deviceSettings.ollamaModel,
+          fallbackOllamaModelId: get().ollamaModels[0]?.id,
+          ollamaBaseUrl: get().deviceSettings.ollamaBaseUrl,
+          ollamaFallbackOnQuota: get().deviceSettings.ollamaFallbackOnQuota,
+        });
+
         if (
-          get().hasConfiguredAiKey &&
+          titleRefinementPlan &&
           conv &&
           conv.titleSource === 'auto' &&
           conv.messages.filter((m) => m.role === 'user').length === 1 &&
@@ -934,7 +989,11 @@ export function createSupportingFlowsStore(
               conversationId: convId,
               firstUserMessage: message,
               assistantReply: result.assistantReply,
-              modelId: get().globalAiModel,
+              modelId: titleRefinementPlan.modelId,
+              provider: titleRefinementPlan.provider,
+              ollamaBaseUrl: titleRefinementPlan.ollamaBaseUrl,
+              fallbackToOllamaOnQuota: titleRefinementPlan.fallbackToOllamaOnQuota,
+              ollamaFallbackModel: titleRefinementPlan.ollamaFallbackModel,
               spoilerProtectionActive: result.spoilerProtectionActive,
             })
             .then(async (refined) => {
@@ -1384,7 +1443,7 @@ export function createSupportingFlowsStore(
 
     // BC-08 State
     deviceSettings: initialDeviceSettings,
-    activeAiProvider: 'gemini',
+    activeAiProvider: initialDeviceSettings.aiProvider,
     aiApiTier: initialAiApiTier,
     globalAiModel: initialGlobalAiModel,
     hasConfiguredAiKey: false,
@@ -1436,9 +1495,10 @@ export function createSupportingFlowsStore(
             ? CredentialVaultRef.forGemini()
             : CredentialVaultRef.create(provider, `keychain://studyapp/${provider}-api-key`);
         const hasKey = await credentialVault.hasConfiguredCredential(vaultRef);
+        const configuredProvider = get().deviceSettings.aiProvider;
         set({
           hasConfiguredAiKey: hasKey,
-          activeAiProvider: provider,
+          activeAiProvider: configuredProvider === 'ollama' ? 'ollama' : provider,
           credentialError: null,
         });
         return hasKey;

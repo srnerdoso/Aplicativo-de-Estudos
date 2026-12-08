@@ -4,6 +4,7 @@ import { AgentActivityStep, formatToolActivityLabel } from '../../application/ai
 import { MarkdownMessage } from './MarkdownMessage';
 import { StagedOperationsPanel } from './StagedOperationsPanel';
 import { parseFriendlyAiError } from '../features/ai/toFriendlyAiError';
+import type { LocalAiProvider } from '../../domain/settings/LocalDeviceSettings';
 
 export interface TutorSkillOption {
   readonly id: string;
@@ -32,6 +33,7 @@ export interface TutorChatPanelProps {
   readonly input: string;
   readonly isProcessing?: boolean;
   readonly error?: string | null;
+  readonly aiProvider?: LocalAiProvider;
   readonly hasConfiguredAiKey?: boolean;
   readonly onInputChange: (value: string) => void;
   readonly onSendMessage: (
@@ -200,6 +202,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   input,
   isProcessing = false,
   error = null,
+  aiProvider = 'gemini',
   hasConfiguredAiKey = true,
   onInputChange,
   onSendMessage,
@@ -576,8 +579,13 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
 
       {error && (() => {
         const parsedError = parseFriendlyAiError(error);
-        const showSettingsAction = (parsedError.isInvalidKey || !hasConfiguredAiKey) && Boolean(onOpenSettings);
-        const canRetry = !showSettingsAction && !isProcessing && (Boolean(onRetry) || input.trim().length > 0);
+        const isMissingGeminiKey = aiProvider === 'gemini' && !hasConfiguredAiKey;
+        const mentionsSettings = error.includes('Sync & Ajustes');
+        const showSettingsAction =
+          (parsedError.isInvalidKey || isMissingGeminiKey || mentionsSettings) &&
+          Boolean(onOpenSettings);
+        const canRetry =
+          !showSettingsAction && !isProcessing && (Boolean(onRetry) || input.trim().length > 0);
         return (
           <div
             role="alert"
@@ -590,7 +598,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
           >
             <span>
               {error}
-              {!hasConfiguredAiKey && !error.includes('Sync & Ajustes') && ' — Configure sua chave de API Gemini em Sync & Ajustes.'}
+              {isMissingGeminiKey && !mentionsSettings && ' — Configure sua chave de API Gemini em Sync & Ajustes.'}
             </span>
             {showSettingsAction ? (
               <button
