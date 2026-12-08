@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import App from '../../../App';
+import { createTestingCompositionRoot } from '../../../infrastructure/composition/CompositionRoot';
 import {
   AiProviderSettingsPanel,
   AiProviderSettingsPanelProps,
@@ -217,5 +219,24 @@ describe('AiProviderSettingsPanel — Conditional Rendering (#65)', () => {
     expect(html).toContain('<option value="qwen2.5:7b" selected="">qwen2.5:7b (salvo)</option>');
     expect(html).toContain('<option value="llama3.2:latest">llama3.2:latest</option>');
     expect(html).toContain('<option value="mistral:latest">mistral:latest</option>');
+  });
+});
+
+describe('App sync_settings — AiProviderSettingsPanel integration (#65)', () => {
+  it('renders conditional Gemini state by default with write-only key input and hides Ollama fields', () => {
+    const root = createTestingCompositionRoot({ deviceId: 'ui-ai-provider-65' });
+    const html = renderToStaticMarkup(<App compositionRoot={root} initialSection="sync_settings" />);
+
+    expect(html).toContain('id="ai-provider-select"');
+    expect(html).toContain('id="ollama-fallback-checkbox"');
+    expect(html).not.toMatch(/id="ollama-fallback-checkbox"[^>]*checked=""/);
+
+    expect(html).not.toContain('id="ollama-base-url-input"');
+    expect(html).not.toContain('id="ollama-model-select"');
+
+    expect(html).toContain('id="gemini-api-key-input"');
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain('Mostrar');
+    expect(html).not.toContain('Ocultar');
   });
 });
