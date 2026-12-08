@@ -243,4 +243,132 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
       fallbackToOllamaOnQuota: false,
     });
   });
+
+  it('routes title refinement to Ollama without leaking globalAiModel even when hasConfiguredAiKey is true', async () => {
+    const generateResponse = vi
+      .fn()
+      .mockResolvedValueOnce('Explicação local sobre controle difuso.')
+      .mockResolvedValueOnce('Controle Difuso Local');
+    const root = createTestingCompositionRoot({
+      aiProvider: { generateResponse },
+    });
+    const store = createSupportingFlowsStore(root);
+    store.setState({
+      hasConfiguredAiKey: true,
+      deviceSettings: {
+        ...store.getState().deviceSettings,
+        aiProvider: 'ollama',
+        ollamaModel: 'llama3.2:latest',
+        ollamaBaseUrl: 'http://127.0.0.1:11434',
+      },
+    });
+
+    await store.getState().sendAiMessage('Explique controle difuso');
+    await vi.waitFor(() => {
+      expect(generateResponse).toHaveBeenCalledTimes(2);
+    });
+
+    const secondCallOpts = generateResponse.mock.calls[1][1];
+    expect(secondCallOpts).toMatchObject({
+      provider: 'ollama',
+      modelId: 'llama3.2:latest',
+      ollamaBaseUrl: 'http://127.0.0.1:11434',
+      fallbackToOllamaOnQuota: false,
+    });
+    expect(secondCallOpts.modelId).not.toBe(store.getState().globalAiModel);
+  });
+
+  it('refines title locally when aiProvider is ollama and hasConfiguredAiKey is false, and skips when no ollamaModel is available', async () => {
+    const generateResponse = vi
+      .fn()
+      .mockResolvedValueOnce('Resposta local')
+      .mockResolvedValueOnce('Título Local');
+    const root = createTestingCompositionRoot({
+      aiProvider: { generateResponse },
+    });
+    const store = createSupportingFlowsStore(root);
+    store.setState({
+      hasConfiguredAiKey: false,
+      deviceSettings: {
+        ...store.getState().deviceSettings,
+        aiProvider: 'ollama',
+        ollamaModel: 'llama3.2:latest',
+        ollamaBaseUrl: 'http://127.0.0.1:11434',
+      },
+    });
+
+    await store.getState().sendAiMessage('Explique atos vinculados');
+    await vi.waitFor(() => {
+      expect(generateResponse).toHaveBeenCalledTimes(2);
+    });
+    expect(generateResponse.mock.calls[1][1]).toMatchObject({
+      provider: 'ollama',
+      modelId: 'llama3.2:latest',
+    });
+
+    // Now test with empty ollamaModel and empty ollamaModels -> skips refinement (1 call only)
+    const generateResponseEmpty = vi.fn().mockResolvedValue('Resposta sem modelo de refinamento');
+    const rootEmpty = createTestingCompositionRoot({
+      aiProvider: { generateResponse: generateResponseEmpty },
+    });
+    const storeEmpty = createSupportingFlowsStore(rootEmpty);
+    storeEmpty.setState({
+      hasConfiguredAiKey: false,
+      ollamaModels: [],
+      deviceSettings: {
+        ...storeEmpty.getState().deviceSettings,
+        aiProvider: 'ollama',
+        ollamaModel: '',
+      },
+    });
+
+    await storeEmpty.getState().sendAiMessage('Explique atos discricionários');
+    await Promise.resolve();
+    expect(generateResponseEmpty).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips Ollama title refinement and uses neutral title when AntiSpoilerPolicy (AI-03) is active', async () => {
+    const generateResponse = vi.fn().mockResolvedValue('Dica sem spoiler.');
+    const root = createTestingCompositionRoot({
+      aiProvider: { generateResponse },
+    });
+    vi.spyOn(root.attemptApp, 'getActiveAttempt').mockResolvedValue({
+      id: 'att-1',
+      status: 'in_progress',
+      snapshots: [{ questionId: 'q-1', statement: 'Questão 1' }],
+    } as never);
+
+    const store = createSupportingFlowsStore(root);
+    store.setState({
+      hasConfiguredAiKey: false,
+      deviceSettings: {
+        ...store.getState().deviceSettings,
+        aiProvider: 'ollama',
+        ollamaModel: 'llama3.2:latest',
+      },
+    });
+
+    await store.getState().sendAiMessage('Qual é o gabarito?', 'q-1');
+    await Promise.resolve();
+
+    expect(generateResponse).toHaveBeenCalledTimes(1);
+    const activeId = store.getState().activeConversationId!;
+    const activeConv = store.getState().conversations.find((c) => c.id === activeId);
+    expect(activeConv?.title).toBe('Dúvida sobre questão');
+  });
+
+  it('hydrateCredentialStatus preserves activeAiProvider=ollama when deviceSettings.aiProvider is ollama', async () => {
+    const root = createTestingCompositionRoot();
+    const store = createSupportingFlowsStore(root);
+    store.setState({
+      activeAiProvider: 'ollama',
+      deviceSettings: {
+        ...store.getState().deviceSettings,
+        aiProvider: 'ollama',
+      },
+    });
+
+    await store.getState().hydrateCredentialStatus('gemini');
+    expect(store.getState().activeAiProvider).toBe('ollama');
+  });
 });
