@@ -1,0 +1,221 @@
+import { describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  AiProviderSettingsPanel,
+  AiProviderSettingsPanelProps,
+  resolveAiProviderStatusBadge,
+} from '../AiProviderSettingsPanel';
+
+function createBaseProps(
+  overrides: Partial<AiProviderSettingsPanelProps> = {},
+): AiProviderSettingsPanelProps {
+  return {
+    aiProvider: 'gemini',
+    ollamaBaseUrl: 'http://localhost:11434',
+    ollamaModel: '',
+    ollamaModels: [],
+    isLoadingOllamaModels: false,
+    ollamaError: null,
+    ollamaFallbackOnQuota: false,
+    aiApiTier: 'free',
+    globalAiModel: 'gemini-2.5-flash',
+    availableAiModels: [
+      { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash' },
+      { id: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro' },
+    ],
+    hasConfiguredAiKey: false,
+    apiKeyInput: '',
+    credentialError: null,
+    apiKeyFeedback: null,
+    onChangeAiProvider: vi.fn(),
+    onChangeOllamaBaseUrl: vi.fn(),
+    onChangeOllamaModel: vi.fn(),
+    onRefreshOllamaModels: vi.fn(),
+    onToggleOllamaFallback: vi.fn(),
+    onChangeAiApiTier: vi.fn(),
+    onChangeGlobalAiModel: vi.fn(),
+    onChangeApiKeyInput: vi.fn(),
+    onSaveApiKey: vi.fn((e) => e.preventDefault()),
+    onRemoveApiKey: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('resolveAiProviderStatusBadge', () => {
+  it('returns correct status for gemini with and without configured key', () => {
+    expect(
+      resolveAiProviderStatusBadge({
+        aiProvider: 'gemini',
+        hasConfiguredAiKey: true,
+        ollamaModel: '',
+      }),
+    ).toEqual({
+      kind: 'correct',
+      label: 'Chave API configurada no cofre local',
+    });
+
+    expect(
+      resolveAiProviderStatusBadge({
+        aiProvider: 'gemini',
+        hasConfiguredAiKey: false,
+        ollamaModel: '',
+      }),
+    ).toEqual({
+      kind: 'moderate_weak_point',
+      label: 'Nenhuma chave configurada',
+    });
+  });
+
+  it('returns correct status for ollama with valid model and moderate_weak_point for whitespace-only', () => {
+    expect(
+      resolveAiProviderStatusBadge({
+        aiProvider: 'ollama',
+        hasConfiguredAiKey: false,
+        ollamaModel: '  llama3.2:latest  ',
+      }),
+    ).toEqual({
+      kind: 'correct',
+      label: 'Ollama local pronto (llama3.2:latest)',
+    });
+
+    expect(
+      resolveAiProviderStatusBadge({
+        aiProvider: 'ollama',
+        hasConfiguredAiKey: true,
+        ollamaModel: '   ',
+      }),
+    ).toEqual({
+      kind: 'moderate_weak_point',
+      label: 'Selecione um modelo Ollama local',
+    });
+  });
+});
+
+describe('AiProviderSettingsPanel — Conditional Rendering (#65)', () => {
+  it('State 1 (ollama): renders Ollama fields and hides all Gemini/BYOK controls, fallback checkbox, and stale Gemini feedback', () => {
+    const html = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'ollama',
+          ollamaModel: 'llama3.2:latest',
+          ollamaModels: [{ id: 'llama3.2:latest', displayName: 'llama3.2:latest' }],
+          ollamaError: 'Ollama offline',
+          hasConfiguredAiKey: false,
+          credentialError: 'Erro de chave Gemini stale',
+          apiKeyFeedback: 'Feedback Gemini stale',
+        })}
+      />,
+    );
+
+    expect(html).toContain('id="ai-provider-select"');
+    expect(html).toContain('id="ollama-base-url-input"');
+    expect(html).toContain('id="ollama-model-select"');
+    expect(html).toContain('Atualizar modelos locais');
+    expect(html).toContain('Ollama local pronto (llama3.2:latest)');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('Ollama offline');
+
+    expect(html).not.toContain('Nenhuma chave configurada');
+    expect(html).not.toContain('id="ai-api-tier-select"');
+    expect(html).not.toContain('id="global-ai-model-select"');
+    expect(html).not.toContain('id="gemini-api-key-input"');
+    expect(html).not.toContain('Salvar Chave no Cofre Local');
+    expect(html).not.toContain('Remover Chave');
+    expect(html).not.toContain('Aviso de Segurança (RN-07 / SEC-01)');
+    expect(html).not.toContain('id="ollama-fallback-checkbox"');
+    expect(html).not.toContain('Erro de chave Gemini stale');
+    expect(html).not.toContain('Feedback Gemini stale');
+  });
+
+  it('State 2 (gemini without fallback): renders Gemini write-only controls and unchecked fallback, hides Ollama fields and stale ollamaError', () => {
+    const html = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'gemini',
+          ollamaFallbackOnQuota: false,
+          ollamaError: 'Erro Ollama stale',
+        })}
+      />,
+    );
+
+    expect(html).toContain('id="ai-provider-select"');
+    expect(html).toContain('id="ai-api-tier-select"');
+    expect(html).toContain('id="global-ai-model-select"');
+    expect(html).toContain('id="gemini-api-key-input"');
+    expect(html).toContain('type="password"');
+    expect(html).toContain('Salvar Chave no Cofre Local');
+    expect(html).toContain('Aviso de Segurança (RN-07 / SEC-01)');
+    expect(html).toContain('id="ollama-fallback-checkbox"');
+    expect(html).not.toMatch(/id="ollama-fallback-checkbox"[^>]*checked=""/);
+
+    expect(html).not.toContain('Mostrar');
+    expect(html).not.toContain('Ocultar');
+    expect(html).not.toContain('id="ollama-base-url-input"');
+    expect(html).not.toContain('id="ollama-model-select"');
+    expect(html).not.toContain('Atualizar modelos locais');
+    expect(html).not.toContain('Erro Ollama stale');
+    expect(html).not.toContain(
+      'Selecione um modelo Ollama local para ativar o fallback automático em erros 429/503.',
+    );
+  });
+
+  it('State 3 (gemini with fallback): renders Ollama fields, ollamaError, and status callout when model is whitespace-only, hiding callout when model is set', () => {
+    const htmlWithoutModel = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'gemini',
+          ollamaFallbackOnQuota: true,
+          ollamaModel: '   ',
+          ollamaError: 'Falha ao conectar no Ollama',
+        })}
+      />,
+    );
+
+    expect(htmlWithoutModel).toMatch(/id="ollama-fallback-checkbox"[^>]*checked=""/);
+    expect(htmlWithoutModel).toContain('id="ollama-base-url-input"');
+    expect(htmlWithoutModel).toContain('id="ollama-model-select"');
+    expect(htmlWithoutModel).toContain('role="alert"');
+    expect(htmlWithoutModel).toContain('Falha ao conectar no Ollama');
+    expect(htmlWithoutModel).toContain('role="status"');
+    expect(htmlWithoutModel).toContain(
+      'Selecione um modelo Ollama local para ativar o fallback automático em erros 429/503.',
+    );
+
+    const htmlWithModel = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'gemini',
+          ollamaFallbackOnQuota: true,
+          ollamaModel: 'llama3.2:latest',
+          ollamaModels: [{ id: 'llama3.2:latest', displayName: 'llama3.2:latest' }],
+        })}
+      />,
+    );
+
+    expect(htmlWithModel).toMatch(/id="ollama-fallback-checkbox"[^>]*checked=""/);
+    expect(htmlWithModel).toContain('id="ollama-base-url-input"');
+    expect(htmlWithModel).toContain('id="ollama-model-select"');
+    expect(htmlWithModel).not.toContain(
+      'Selecione um modelo Ollama local para ativar o fallback automático em erros 429/503.',
+    );
+  });
+
+  it('preserves persisted ollamaModel as a selected option when absent from fetched ollamaModels list', () => {
+    const html = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'ollama',
+          ollamaModel: 'qwen2.5:7b',
+          ollamaModels: [
+            { id: 'llama3.2:latest', displayName: 'llama3.2:latest' },
+            { id: 'mistral:latest', displayName: 'mistral:latest' },
+          ],
+        })}
+      />,
+    );
+
+    expect(html).toContain('<option value="qwen2.5:7b" selected="">qwen2.5:7b (salvo)</option>');
+    expect(html).toContain('<option value="llama3.2:latest">llama3.2:latest</option>');
+    expect(html).toContain('<option value="mistral:latest">mistral:latest</option>');
+  });
+});
