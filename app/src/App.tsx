@@ -18,6 +18,7 @@ import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQues
 import { LifecycleBackupPanel } from './presentation/components/LifecycleBackupPanel';
 import { AnalyticsDashboardPanel } from './presentation/components/AnalyticsDashboardPanel';
 import { PinLockScreen } from './presentation/components/PinLockScreen';
+import { canSubmitGeminiApiKey, GeminiApiKeyInputField } from './presentation/components/GeminiApiKeyInputField';
 
 // Composition Root & Stores
 import {
@@ -391,7 +392,6 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
   const [materialContent, setMaterialContent] = useState('');
   const [selectedMaterialFile, setSelectedMaterialFile] = useState<File | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState<string | null>(null);
   const [selectedSyncProvider, setSelectedSyncProvider] = useState<SyncProviderId>(() => {
     const persisted = syncConnection.providerId;
@@ -456,12 +456,12 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
 
   const handleSaveApiKey = async (e: FormEvent) => {
     e.preventDefault();
+    if (!canSubmitGeminiApiKey(apiKeyInput)) return;
     setApiKeyFeedback(null);
     try {
       await supportingStore.getState().saveAiApiKey(apiKeyInput);
       if (!supportingStore.getState().credentialError) {
         setApiKeyInput('');
-        setShowApiKey(false);
         setApiKeyFeedback(
           'Chave de API validada e armazenada no cofre seguro (sem persistência em texto claro).'
         );
@@ -476,7 +476,6 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
     try {
       await supportingStore.getState().removeAiApiKey();
       setApiKeyInput('');
-      setShowApiKey(false);
       setApiKeyFeedback('Chave de API removida do cofre local.');
     } catch {
       // Erro detalhado propagado via supportingStore.credentialError
@@ -1690,51 +1689,12 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="gemini-api-key-input" className="block text-xs font-semibold uppercase opacity-75">
-                      Chave de API Gemini (BYOK)
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        id="gemini-api-key-input"
-                        type={showApiKey ? 'text' : 'password'}
-                        value={apiKeyInput}
-                        onChange={(e) => setApiKeyInput(e.target.value)}
-                        placeholder={hasConfiguredAiKey ? '•••••••••••••••• (chave já configurada)' : 'AIza...'}
-                        autoComplete="off"
-                        className="flex-1 px-3 py-2 rounded-md border text-sm bg-transparent"
-                        style={{ borderColor: 'var(--border-subtle)' }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowApiKey((prev) => !prev)}
-                        className="px-3 py-2 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-500/10"
-                        style={{ borderColor: 'var(--border-subtle)' }}
-                      >
-                        {showApiKey ? 'Ocultar' : 'Mostrar'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="md:col-span-2 flex flex-wrap items-center gap-3">
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-md text-sm font-semibold cursor-pointer"
-                      style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-primary-fg)' }}
-                    >
-                      Salvar Chave no Cofre Local
-                    </button>
-                    {hasConfiguredAiKey && (
-                      <button
-                        type="button"
-                        onClick={handleRemoveApiKey}
-                        className="px-4 py-2 rounded-md border text-sm font-semibold cursor-pointer hover:bg-red-500/10"
-                        style={{ borderColor: 'var(--status-danger)', color: 'var(--status-danger)' }}
-                      >
-                        Remover Chave
-                      </button>
-                    )}
-                  </div>
+                  <GeminiApiKeyInputField
+                    value={apiKeyInput}
+                    hasConfiguredAiKey={hasConfiguredAiKey}
+                    onChange={setApiKeyInput}
+                    onRemove={handleRemoveApiKey}
+                  />
                 </form>
 
                 <p className="text-xs opacity-75">
