@@ -209,4 +209,38 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
     expect(renamed?.title).toBe('Atos Administrativos — Revisão');
     expect(renamed?.titleSource).toBe('user');
   });
+
+  it('forwards provider, ollamaBaseUrl, and explicit fallbackToOllamaOnQuota=false in refineConversationTitleWithAi', async () => {
+    const generateResponse = vi
+      .fn()
+      .mockResolvedValueOnce('Explicação sobre licitações.')
+      .mockResolvedValueOnce('Licitações e Contratos');
+    const { service } = buildAiService(generateResponse);
+
+    await service.startConversation('conv-ollama-refine');
+    await service.sendMessage({
+      conversationId: 'conv-ollama-refine',
+      userMessage: 'Explique licitações na Lei 14.133',
+    });
+
+    const refined = await service.refineConversationTitleWithAi({
+      conversationId: 'conv-ollama-refine',
+      firstUserMessage: 'Explique licitações na Lei 14.133',
+      assistantReply: 'Explicação sobre licitações.',
+      provider: 'ollama',
+      modelId: 'llama3.2:latest',
+      ollamaBaseUrl: 'http://127.0.0.1:11434',
+      fallbackToOllamaOnQuota: false,
+    });
+
+    expect(refined).toBe('Licitações e Contratos');
+    expect(generateResponse).toHaveBeenCalledTimes(2);
+    const secondCallOpts = generateResponse.mock.calls[1][1];
+    expect(secondCallOpts).toMatchObject({
+      provider: 'ollama',
+      modelId: 'llama3.2:latest',
+      ollamaBaseUrl: 'http://127.0.0.1:11434',
+      fallbackToOllamaOnQuota: false,
+    });
+  });
 });

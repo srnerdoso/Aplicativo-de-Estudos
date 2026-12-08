@@ -1,4 +1,5 @@
 import {
+  AiProviderKind,
   AiToolDeclaration,
   AiToolResult,
   AiToolTurn,
@@ -929,6 +930,10 @@ export class AiApplicationService {
     firstUserMessage: string;
     assistantReply: string;
     modelId?: string;
+    provider?: AiProviderKind;
+    ollamaBaseUrl?: string;
+    fallbackToOllamaOnQuota?: boolean;
+    ollamaFallbackModel?: string;
     spoilerProtectionActive?: boolean;
   }): Promise<string | null> {
     if (input.spoilerProtectionActive) {
@@ -952,6 +957,12 @@ export class AiApplicationService {
         systemInstruction:
           'Você gera títulos curtos e objetivos para sessões de estudo em português do Brasil.',
         ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.provider ? { provider: input.provider } : {}),
+        ...(input.ollamaBaseUrl ? { ollamaBaseUrl: input.ollamaBaseUrl } : {}),
+        ...(typeof input.fallbackToOllamaOnQuota === 'boolean'
+          ? { fallbackToOllamaOnQuota: input.fallbackToOllamaOnQuota }
+          : {}),
+        ...(input.ollamaFallbackModel ? { ollamaFallbackModel: input.ollamaFallbackModel } : {}),
       });
 
       const sanitized = sanitizeAiGeneratedTitle(rawTitle, {
