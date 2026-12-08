@@ -1525,7 +1525,7 @@ export function createSupportingFlowsStore(
           : DEFAULT_CURATED_GEMINI_MODEL_ID;
         set({
           hasConfiguredAiKey: hasKey,
-          activeAiProvider: provider,
+          activeAiProvider: get().deviceSettings.aiProvider === 'ollama' ? 'ollama' : provider,
           credentialError: null,
           availableAiModels: curatedModels,
           globalAiModel: safeModel,

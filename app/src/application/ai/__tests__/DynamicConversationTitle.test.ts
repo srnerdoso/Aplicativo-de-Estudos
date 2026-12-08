@@ -344,4 +344,14 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
     await store.getState().hydrateCredentialStatus('gemini');
     expect(store.getState().activeAiProvider).toBe('ollama');
   });
+
+  it('saveAiApiKey preserves activeAiProvider=ollama when deviceSettings.aiProvider is ollama', async () => {
+    const root = createTestingCompositionRoot();
+    const store = createSupportingFlowsStore(root);
+    store.getState().setAiProvider('ollama');
+
+    await store.getState().saveAiApiKey('AIzaSyD-TestKey1234567890');
+    expect(store.getState().hasConfiguredAiKey).toBe(true);
+    expect(store.getState().activeAiProvider).toBe('ollama');
+  });
 });
