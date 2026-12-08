@@ -4,9 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 const tokensCssPath = resolve(__dirname, '../tokens.css');
 const appTsxPath = resolve(__dirname, '../../../App.tsx');
+const aiProviderSettingsPanelPath = resolve(
+  __dirname,
+  '../../components/AiProviderSettingsPanel.tsx',
+);
 
 const tokensCss = readFileSync(tokensCssPath, 'utf-8');
 const appTsx = readFileSync(appTsxPath, 'utf-8');
+const aiProviderSettingsPanelTsx = readFileSync(aiProviderSettingsPanelPath, 'utf-8');
 
 function extractCssBlock(css: string, selectorPattern: RegExp): string {
   const match = css.match(selectorPattern);
@@ -59,19 +64,41 @@ describe('Design System Tokens — Dark & High-Contrast <select> Readability (#1
     expect(disabledBlock).toMatch(/color:\s*var\(--text-muted\);/);
   });
 
-  it('styles App.tsx settings <select> controls with explicit semantic surface and text tokens instead of bg-transparent', () => {
-    const selectIds = ['sync-provider-select', 'ai-api-tier-select', 'global-ai-model-select'];
+  it('styles App.tsx and AiProviderSettingsPanel.tsx settings <select> controls with explicit semantic surface and text tokens instead of bg-transparent', () => {
+    const targets: Array<{
+      readonly source: string;
+      readonly fileLabel: string;
+      readonly selectIds: readonly string[];
+    }> = [
+      {
+        source: appTsx,
+        fileLabel: 'App.tsx',
+        selectIds: ['sync-provider-select'],
+      },
+      {
+        source: aiProviderSettingsPanelTsx,
+        fileLabel: 'AiProviderSettingsPanel.tsx',
+        selectIds: [
+          'ai-provider-select',
+          'ollama-model-select',
+          'ai-api-tier-select',
+          'global-ai-model-select',
+        ],
+      },
+    ];
 
-    for (const id of selectIds) {
-      const pattern = new RegExp(`<select\\s+id="${id}"[\\s\\S]*?\\n\\s*>`, 'm');
-      const match = appTsx.match(pattern);
-      expect(match, `Expected <select id="${id}"> in App.tsx`).not.toBeNull();
-      const selectTag = match![0];
+    for (const target of targets) {
+      for (const id of target.selectIds) {
+        const pattern = new RegExp(`<select\\s+id="${id}"[\\s\\S]*?\\n\\s*>`, 'm');
+        const match = target.source.match(pattern);
+        expect(match, `Expected <select id="${id}"> in ${target.fileLabel}`).not.toBeNull();
+        const selectTag = match![0];
 
-      expect(selectTag).not.toContain('bg-transparent');
-      expect(selectTag).toContain("backgroundColor: 'var(--bg-surface)'");
-      expect(selectTag).toContain("color: 'var(--text-primary)'");
-      expect(selectTag).toContain("borderColor: 'var(--border-subtle)'");
+        expect(selectTag).not.toContain('bg-transparent');
+        expect(selectTag).toContain("backgroundColor: 'var(--bg-surface)'");
+        expect(selectTag).toContain("color: 'var(--text-primary)'");
+        expect(selectTag).toContain("borderColor: 'var(--border-subtle)'");
+      }
     }
   });
 });

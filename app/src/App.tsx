@@ -18,7 +18,8 @@ import { KnowledgeQuestionsPanel } from './presentation/components/KnowledgeQues
 import { LifecycleBackupPanel } from './presentation/components/LifecycleBackupPanel';
 import { AnalyticsDashboardPanel } from './presentation/components/AnalyticsDashboardPanel';
 import { PinLockScreen } from './presentation/components/PinLockScreen';
-import { canSubmitGeminiApiKey, GeminiApiKeyInputField } from './presentation/components/GeminiApiKeyInputField';
+import { canSubmitGeminiApiKey } from './presentation/components/GeminiApiKeyInputField';
+import { AiProviderSettingsPanel } from './presentation/components/AiProviderSettingsPanel';
 
 // Composition Root & Stores
 import {
@@ -1514,205 +1515,34 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 )}
               </div>
 
-              <div className="md:col-span-2 p-5 rounded-xl border space-y-4" style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-semibold text-base">
-                      Credenciais de IA &amp; Cofre Nativo (BYOK — RF-54..RF-57 / RN-07)
-                    </h3>
-                    <p className="text-xs opacity-75 mt-0.5">
-                      Provedor ativo: {deviceSettings.aiProvider === 'ollama' ? 'Ollama (Local — Offline)' : 'Google Gemini (Nuvem — BYOK)'}.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <SemanticStatusBadge
-                      kind={hasConfiguredAiKey ? 'correct' : 'moderate_weak_point'}
-                    />
-                    <span className="text-xs font-medium">
-                      {hasConfiguredAiKey ? 'Chave API configurada no cofre local' : 'Nenhuma chave configurada'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <div className="space-y-1.5">
-                    <label htmlFor="ai-provider-select" className="block text-xs font-semibold uppercase opacity-75">
-                      Provedor de IA
-                    </label>
-                    <select
-                      id="ai-provider-select"
-                      value={deviceSettings.aiProvider}
-                      onChange={(e) =>
-                        supportingStore
-                          .getState()
-                          .setAiProvider(e.target.value === 'ollama' ? 'ollama' : 'gemini')
-                      }
-                      className="w-full px-3 py-2 rounded-md border text-sm"
-                      style={{
-                        backgroundColor: 'var(--bg-surface)',
-                        color: 'var(--text-primary)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      <option value="gemini">Google Gemini (Nuvem — BYOK)</option>
-                      <option value="ollama">Ollama (Local — Sem chave de API)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="ollama-base-url-input" className="block text-xs font-semibold uppercase opacity-75">
-                      URL do Ollama Local (Loopback)
-                    </label>
-                    <input
-                      id="ollama-base-url-input"
-                      type="url"
-                      value={deviceSettings.ollamaBaseUrl}
-                      onChange={(e) => supportingStore.getState().setOllamaBaseUrl(e.target.value)}
-                      placeholder="http://localhost:11434"
-                      className="w-full px-3 py-2 rounded-md border text-sm bg-transparent"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="ollama-model-select" className="block text-xs font-semibold uppercase opacity-75">
-                        Modelo Ollama Local
-                      </label>
-                      <button
-                        type="button"
-                        disabled={isLoadingOllamaModels}
-                        onClick={() => {
-                          void supportingStore.getState().refreshOllamaModels();
-                        }}
-                        className="px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer disabled:opacity-50"
-                        style={{ borderColor: 'var(--border-subtle)' }}
-                      >
-                        {isLoadingOllamaModels ? 'Buscando...' : 'Atualizar modelos locais'}
-                      </button>
-                    </div>
-                    <select
-                      id="ollama-model-select"
-                      value={deviceSettings.ollamaModel}
-                      onChange={(e) => supportingStore.getState().setOllamaModel(e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border text-sm"
-                      style={{
-                        backgroundColor: 'var(--bg-surface)',
-                        color: 'var(--text-primary)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      {ollamaModels.length === 0 ? (
-                        <option value={deviceSettings.ollamaModel}>
-                          {deviceSettings.ollamaModel || 'Clique em "Atualizar modelos locais"'}
-                        </option>
-                      ) : (
-                        ollamaModels.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.displayName}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                    {ollamaError && (
-                      <p role="alert" className="text-xs" style={{ color: 'var(--status-danger)' }}>
-                        {ollamaError}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-5">
-                    <input
-                      id="ollama-fallback-checkbox"
-                      type="checkbox"
-                      checked={deviceSettings.ollamaFallbackOnQuota}
-                      onChange={(e) =>
-                        supportingStore.getState().setOllamaFallbackOnQuota(e.target.checked)
-                      }
-                      className="w-4 h-4"
-                    />
-                    <label htmlFor="ollama-fallback-checkbox" className="text-xs">
-                      Usar Ollama local automaticamente em caso de erro 429/503 do Gemini
-                    </label>
-                  </div>
-                </div>
-
-                <form onSubmit={handleSaveApiKey} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-3">
-                    <div className="space-y-1.5">
-                      <label htmlFor="ai-api-tier-select" className="block text-xs font-semibold uppercase opacity-75">
-                        Plano da Chave API
-                      </label>
-                      <select
-                        id="ai-api-tier-select"
-                        value={aiApiTier}
-                        onChange={(e) =>
-                          supportingStore.getState().setAiApiTier(e.target.value === 'paid' ? 'paid' : 'free')
-                        }
-                        className="w-full px-3 py-2 rounded-md border text-sm"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-primary)',
-                          borderColor: 'var(--border-subtle)',
-                        }}
-                      >
-                        <option value="free">Gratuito (Modelos Free)</option>
-                        <option value="paid">Pago (Modelos Free + Paid)</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="global-ai-model-select" className="block text-xs font-semibold uppercase opacity-75">
-                        Modelo Global de IA (RF-57)
-                      </label>
-                      <select
-                        id="global-ai-model-select"
-                        value={globalAiModel}
-                        disabled={!hasConfiguredAiKey}
-                        onChange={(e) => supportingStore.getState().setGlobalAiModel(e.target.value)}
-                        className="w-full px-3 py-2 rounded-md border text-sm"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-primary)',
-                          borderColor: 'var(--border-subtle)',
-                        }}
-                      >
-                        {availableAiModels.map((model) => (
-                          <option key={model.id} value={model.id}>
-                            {model.displayName !== model.id ? `${model.displayName} (${model.id})` : model.id}
-                          </option>
-                        ))}
-                      </select>
-
-                      {!hasConfiguredAiKey && (
-                        <p className="text-xs opacity-75">Configure a chave para selecionar o modelo de IA.</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <GeminiApiKeyInputField
-                    value={apiKeyInput}
-                    hasConfiguredAiKey={hasConfiguredAiKey}
-                    onChange={setApiKeyInput}
-                    onRemove={handleRemoveApiKey}
-                  />
-                </form>
-
-                <p className="text-xs opacity-75">
-                  Aviso de Segurança (RN-07 / SEC-01): Chaves de API nunca são gravadas no banco SQLite, em logs de telemetria ou na sincronização em nuvem.
-                </p>
-
-                {credentialError && (
-                  <p role="alert" className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>
-                    {credentialError}
-                  </p>
-                )}
-                {apiKeyFeedback && !credentialError && (
-                  <p role="status" className="text-xs font-semibold" style={{ color: 'var(--status-success)' }}>
-                    {apiKeyFeedback}
-                  </p>
-                )}
-              </div>
+              <AiProviderSettingsPanel
+                aiProvider={deviceSettings.aiProvider}
+                ollamaBaseUrl={deviceSettings.ollamaBaseUrl}
+                ollamaModel={deviceSettings.ollamaModel}
+                ollamaModels={ollamaModels}
+                isLoadingOllamaModels={isLoadingOllamaModels}
+                ollamaError={ollamaError}
+                ollamaFallbackOnQuota={deviceSettings.ollamaFallbackOnQuota}
+                aiApiTier={aiApiTier}
+                globalAiModel={globalAiModel}
+                availableAiModels={availableAiModels}
+                hasConfiguredAiKey={hasConfiguredAiKey}
+                apiKeyInput={apiKeyInput}
+                credentialError={credentialError}
+                apiKeyFeedback={apiKeyFeedback}
+                onChangeAiProvider={(provider) => supportingStore.getState().setAiProvider(provider)}
+                onChangeOllamaBaseUrl={(url) => supportingStore.getState().setOllamaBaseUrl(url)}
+                onChangeOllamaModel={(model) => supportingStore.getState().setOllamaModel(model)}
+                onRefreshOllamaModels={() => supportingStore.getState().refreshOllamaModels()}
+                onToggleOllamaFallback={(enabled) =>
+                  supportingStore.getState().setOllamaFallbackOnQuota(enabled)
+                }
+                onChangeAiApiTier={(tier) => supportingStore.getState().setAiApiTier(tier)}
+                onChangeGlobalAiModel={(model) => supportingStore.getState().setGlobalAiModel(model)}
+                onChangeApiKeyInput={setApiKeyInput}
+                onSaveApiKey={handleSaveApiKey}
+                onRemoveApiKey={handleRemoveApiKey}
+              />
             </div>
           </section>
         );
