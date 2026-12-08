@@ -260,7 +260,7 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
         aiProvider: 'ollama',
         ollamaModel: 'llama3.2:latest',
         ollamaBaseUrl: 'http://127.0.0.1:11434',
-      },
+      } as never,
     });
 
     await store.getState().sendAiMessage('Explique controle difuso');
@@ -294,7 +294,7 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
         aiProvider: 'ollama',
         ollamaModel: 'llama3.2:latest',
         ollamaBaseUrl: 'http://127.0.0.1:11434',
-      },
+      } as never,
     });
 
     await store.getState().sendAiMessage('Explique atos vinculados');
@@ -319,7 +319,7 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
         ...storeEmpty.getState().deviceSettings,
         aiProvider: 'ollama',
         ollamaModel: '',
-      },
+      } as never,
     });
 
     await storeEmpty.getState().sendAiMessage('Explique atos discricionários');
@@ -345,7 +345,7 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
         ...store.getState().deviceSettings,
         aiProvider: 'ollama',
         ollamaModel: 'llama3.2:latest',
-      },
+      } as never,
     });
 
     await store.getState().sendAiMessage('Qual é o gabarito?', 'q-1');
@@ -365,7 +365,7 @@ describe('Task 3 — Dynamic Conversation Titles, AI Refinement & Legacy Migrati
       deviceSettings: {
         ...store.getState().deviceSettings,
         aiProvider: 'ollama',
-      },
+      } as never,
     });
 
     await store.getState().hydrateCredentialStatus('gemini');

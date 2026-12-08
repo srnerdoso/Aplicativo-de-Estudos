@@ -1155,6 +1155,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   input={chatInput}
                   isProcessing={isAiProcessing}
                   error={aiError}
+                  aiProvider={deviceSettings.aiProvider}
                   hasConfiguredAiKey={hasConfiguredAiKey}
                   onInputChange={setChatInput}
                   onSendMessage={async (message, options) => {
