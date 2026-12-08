@@ -30,14 +30,14 @@ describe('GeminiApiKeyInputField', () => {
       />,
     );
 
-    expect(html).toContain('id="gemini-api-key-input"');
-    expect(html).toContain('type="password"');
-    expect(html).toMatch(/autocomplete="off"/i);
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*type="password"/);
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*autocomplete="off"/i);
     expect(html).toContain(`placeholder="${EMPTY_GEMINI_KEY_PLACEHOLDER}"`);
     expect(html).not.toContain('Mostrar');
     expect(html).not.toContain('Ocultar');
-    expect(html).toContain('disabled=""');
-    expect(html).toContain('Salvar Chave no Cofre Local');
+    expect(html).toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Salvar Chave no Cofre Local<\/button>/,
+    );
     expect(html).not.toContain('Remover Chave');
   });
 
@@ -51,19 +51,21 @@ describe('GeminiApiKeyInputField', () => {
       />,
     );
 
-    expect(html).toContain('type="password"');
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*type="password"/);
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*autocomplete="off"/i);
     expect(html).toContain(`placeholder="${CONFIGURED_GEMINI_KEY_PLACEHOLDER}"`);
     expect(html).not.toContain('••••••••••••••••');
     expect(html).not.toContain('Mostrar');
     expect(html).not.toContain('Ocultar');
-    expect(html).toContain('disabled=""');
-    expect(html).toContain('Remover Chave');
+    expect(html).toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Salvar Chave no Cofre Local<\/button>/,
+    );
     expect(html).toMatch(/<button[^>]*type="button"[^>]*>Remover Chave<\/button>/);
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Remover Chave<\/button>/);
   });
 
-  it('mantém submit disabled para whitespace-only e habilita para valor não vazio', () => {
-    const whitespaceHtml = renderToStaticMarkup(
+  it('mantém submit disabled para whitespace-only (inclusive com chave configurada) e habilita para valor não vazio', () => {
+    const whitespaceUnconfiguredHtml = renderToStaticMarkup(
       <GeminiApiKeyInputField
         value="   "
         hasConfiguredAiKey={false}
@@ -72,7 +74,24 @@ describe('GeminiApiKeyInputField', () => {
       />,
     );
 
-    expect(whitespaceHtml).toContain('disabled=""');
+    expect(whitespaceUnconfiguredHtml).toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Salvar Chave no Cofre Local<\/button>/,
+    );
+
+    const whitespaceConfiguredHtml = renderToStaticMarkup(
+      <GeminiApiKeyInputField
+        value={'   \t  '}
+        hasConfiguredAiKey={true}
+        onChange={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(whitespaceConfiguredHtml).toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Salvar Chave no Cofre Local<\/button>/,
+    );
+    expect(whitespaceConfiguredHtml).toMatch(/<button[^>]*type="button"[^>]*>Remover Chave<\/button>/);
+    expect(whitespaceConfiguredHtml).not.toMatch(/<button[^>]*disabled=""[^>]*>Remover Chave<\/button>/);
 
     const validHtml = renderToStaticMarkup(
       <GeminiApiKeyInputField
@@ -83,10 +102,12 @@ describe('GeminiApiKeyInputField', () => {
       />,
     );
 
-    expect(validHtml).toContain('type="password"');
+    expect(validHtml).toMatch(/id="gemini-api-key-input"[^>]*type="password"/);
     expect(validHtml).not.toContain('Mostrar');
     expect(validHtml).not.toContain('Ocultar');
-    expect(validHtml).not.toContain('disabled=""');
+    expect(validHtml).not.toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Salvar Chave no Cofre Local<\/button>/,
+    );
     expect(validHtml).toContain('Salvar Chave no Cofre Local');
   });
 });

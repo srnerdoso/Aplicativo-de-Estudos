@@ -8,7 +8,7 @@ import { createTestingCompositionRoot } from '../../infrastructure/composition/C
 import { canSubmitGeminiApiKey } from '../components/GeminiApiKeyInputField';
 
 describe('App — Gemini API Key Write-Only UI (Issue #66)', () => {
-  it('renderiza #gemini-api-key-input em sync_settings com type=password, submit disabled e sem Mostrar/Ocultar', () => {
+  it('renderiza #gemini-api-key-input em sync_settings com type=password, autocomplete=off, submit disabled e sem Mostrar/Ocultar', () => {
     const compositionRoot = createTestingCompositionRoot({ deviceId: 'ui-gemini-key-66' });
     const html = renderToStaticMarkup(
       React.createElement<NonNullable<React.ComponentProps<typeof App>>>(App, {
@@ -17,18 +17,22 @@ describe('App — Gemini API Key Write-Only UI (Issue #66)', () => {
       }),
     );
 
-    expect(html).toContain('id="gemini-api-key-input"');
-    expect(html).toContain('type="password"');
-    expect(html).toContain('disabled=""');
-    expect(html).toContain('Salvar Chave no Cofre Local');
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*type="password"/);
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*autocomplete="off"/i);
+    expect(html).toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Salvar Chave no Cofre Local<\/button>/,
+    );
     expect(html).not.toContain('>Mostrar</button>');
     expect(html).not.toContain('>Ocultar</button>');
   });
 
-  it('App.tsx não contém estado showApiKey ou setShowApiKey', () => {
-    const appSource = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+  it('App.tsx não contém estado showApiKey ou setShowApiKey e aplica guard canSubmitGeminiApiKey em handleSaveApiKey', () => {
+    const appSource = readFileSync(resolve(__dirname, '../../App.tsx'), 'utf-8');
     expect(appSource).not.toContain('showApiKey');
     expect(appSource).not.toContain('setShowApiKey');
+    expect(appSource).toMatch(
+      /handleSaveApiKey[\s\S]*?if\s*\(\s*!canSubmitGeminiApiKey\(apiKeyInput\)\s*\)\s*return;[\s\S]*?saveAiApiKey\(/,
+    );
   });
 
   it('canSubmitGeminiApiKey bloqueia submissão com input vazio ou apenas espaços', () => {
