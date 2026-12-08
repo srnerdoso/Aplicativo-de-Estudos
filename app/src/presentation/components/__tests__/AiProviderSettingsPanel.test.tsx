@@ -114,8 +114,7 @@ describe('AiProviderSettingsPanel — Conditional Rendering (#65)', () => {
     expect(html).toContain('id="ollama-model-select"');
     expect(html).toContain('Atualizar modelos locais');
     expect(html).toContain('Ollama local pronto (llama3.2:latest)');
-    expect(html).toContain('role="alert"');
-    expect(html).toContain('Ollama offline');
+    expect(html).toMatch(/<p[^>]*role="alert"[^>]*>Ollama offline<\/p>/);
 
     expect(html).not.toContain('Nenhuma chave configurada');
     expect(html).not.toContain('id="ai-api-tier-select"');
@@ -140,11 +139,12 @@ describe('AiProviderSettingsPanel — Conditional Rendering (#65)', () => {
       />,
     );
 
+    expect(html).toContain('Nenhuma chave configurada');
     expect(html).toContain('id="ai-provider-select"');
     expect(html).toContain('id="ai-api-tier-select"');
     expect(html).toContain('id="global-ai-model-select"');
     expect(html).toContain('id="gemini-api-key-input"');
-    expect(html).toContain('type="password"');
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*type="password"/);
     expect(html).toContain('Salvar Chave no Cofre Local');
     expect(html).toContain('Aviso de Segurança (RN-07 / SEC-01)');
     expect(html).toContain('id="ollama-fallback-checkbox"');
@@ -176,11 +176,9 @@ describe('AiProviderSettingsPanel — Conditional Rendering (#65)', () => {
     expect(htmlWithoutModel).toMatch(/id="ollama-fallback-checkbox"[^>]*checked=""/);
     expect(htmlWithoutModel).toContain('id="ollama-base-url-input"');
     expect(htmlWithoutModel).toContain('id="ollama-model-select"');
-    expect(htmlWithoutModel).toContain('role="alert"');
-    expect(htmlWithoutModel).toContain('Falha ao conectar no Ollama');
-    expect(htmlWithoutModel).toContain('role="status"');
-    expect(htmlWithoutModel).toContain(
-      'Selecione um modelo Ollama local para ativar o fallback automático em erros 429/503.',
+    expect(htmlWithoutModel).toMatch(/<p[^>]*role="alert"[^>]*>Falha ao conectar no Ollama<\/p>/);
+    expect(htmlWithoutModel).toMatch(
+      /<p[^>]*role="status"[^>]*>Selecione um modelo Ollama local para ativar o fallback automático em erros 429\/503\.<\/p>/,
     );
 
     const htmlWithModel = renderToStaticMarkup(
@@ -235,7 +233,7 @@ describe('App sync_settings — AiProviderSettingsPanel integration (#65)', () =
     expect(html).not.toContain('id="ollama-model-select"');
 
     expect(html).toContain('id="gemini-api-key-input"');
-    expect(html).toContain('type="password"');
+    expect(html).toMatch(/id="gemini-api-key-input"[^>]*type="password"/);
     expect(html).not.toContain('Mostrar');
     expect(html).not.toContain('Ocultar');
   });

@@ -1,6 +1,6 @@
 import React, { FormEvent } from 'react';
-import type { LocalAiProvider } from '../../domain/entities/DeviceSettings';
-import type { AiApiTier } from '../../application/ports/SecureStoragePort';
+import type { LocalAiProvider } from '../../domain/settings/LocalDeviceSettings';
+import type { AiApiTier } from '../../domain/ai/curatedGeminiModels';
 import {
   SemanticStatusBadge,
   SemanticStatusKind,
