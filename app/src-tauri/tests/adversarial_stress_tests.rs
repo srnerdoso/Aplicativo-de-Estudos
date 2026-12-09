@@ -386,13 +386,18 @@ fn test_adversarial_guardrail_3_derived_tables_reject_sync_columns() {
 
     assert_eq!(
         declared_tables.len(),
-        17,
-        "Expected exactly 17 declared domain tables, got: {:?}",
+        19,
+        "Expected exactly 19 declared domain tables (including synced_settings and derived_recovery_trackers), got: {:?}",
         declared_tables
     );
 
     // 2. Adversarially verify that derived tables have NO sync tracking columns
-    for derived in &["derived_weak_points", "derived_rag_chunks", "derived_rag_chunks_fts"] {
+    for derived in &[
+        "derived_weak_points",
+        "derived_recovery_trackers",
+        "derived_rag_chunks",
+        "derived_rag_chunks_fts",
+    ] {
         // Query columns via PRAGMA table_info
         let cols_query = format!("PRAGMA table_info({});", derived);
         let cols = manager.query_sql(None, &cols_query, &[]).expect("table_info");

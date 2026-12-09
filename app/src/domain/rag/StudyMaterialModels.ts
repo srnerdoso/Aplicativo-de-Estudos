@@ -38,7 +38,13 @@ export interface RAGReference {
   readonly rrfScore: number;
 }
 
+export interface MaterialQuestionAssociation {
+  readonly targetKind: 'question';
+  readonly targetId: string;
+}
+
 export class StudyMaterial extends AggregateRoot<string> {
+  private _questionIds: string[];
   private constructor(
     id: string,
     private _title: string,
@@ -53,8 +59,10 @@ export class StudyMaterial extends AggregateRoot<string> {
     private _syncMetadata: SyncMetadata,
     private _createdAt: string,
     private _updatedAt: string,
+    questionIds: ReadonlyArray<string> = [],
   ) {
     super(id);
+    this._questionIds = Array.from(new Set(questionIds.map((q) => q.trim()).filter(Boolean)));
   }
 
   public static create(input: {
@@ -222,6 +230,20 @@ export class StudyMaterial extends AggregateRoot<string> {
     this._updatedAt = new Date().toISOString();
   }
 
+  public addQuestionAssociation(questionId: string): void {
+    const trimmed = questionId.trim();
+    if (trimmed && !this._questionIds.includes(trimmed)) {
+      this._questionIds.push(trimmed);
+      this._updatedAt = new Date().toISOString();
+    }
+  }
+
+  public removeQuestionAssociation(questionId: string): void {
+    const trimmed = questionId.trim();
+    this._questionIds = this._questionIds.filter((q) => q !== trimmed);
+    this._updatedAt = new Date().toISOString();
+  }
+
   public moveToTrash(deletedAt: string, trashBatchId: string): void {
     this._lifecycle = LifecycleState.trashed(deletedAt, trashBatchId);
     this._indexingStatus = 'removed';
@@ -260,6 +282,9 @@ export class StudyMaterial extends AggregateRoot<string> {
   }
   get associations(): ReadonlyArray<KnowledgeNodeRef> {
     return this._associations;
+  }
+  get associatedQuestionIds(): ReadonlyArray<string> {
+    return this._questionIds;
   }
   get indexingStatus(): IndexingStatus {
     return this._indexingStatus;

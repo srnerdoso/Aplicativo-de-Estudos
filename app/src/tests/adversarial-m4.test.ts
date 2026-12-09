@@ -119,7 +119,7 @@ describe('Milestone M4 Adversarial Stress & Guardrails Verification Suite', () =
       'skills',
       'ai_conversations',
       'sync_tombstones',
-      'sync_conflicts',
+      'synced_settings',
     ];
 
     for (const table of primaryTables) {
@@ -397,6 +397,6 @@ describe('Milestone M4 Adversarial Stress & Guardrails Verification Suite', () =
       },
     });
 
-    expect(attemptDecision.outcome).toBe('keep_local');
+    expect(attemptDecision.outcome).toBe('conflict_detected');
   });
 });

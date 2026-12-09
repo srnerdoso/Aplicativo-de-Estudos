@@ -13,8 +13,8 @@
 **Decisão:**
 - Cada item sincronizável possui um envelope de metadados `SyncItemDescriptor`:
   - `entityType: SyncEntityType` e `entityId: string`;
-  - `revision: number` (inteiro monotônico incrementado a cada mutação local);
-  - `baseRevision: number` (última revisão confirmada em comum com o estado remoto);
+  - `revision: HlcTimestamp` (string HLC `TEXT` `<14-digit-wallMs>-<4-hex-counter>-<deviceId>`, lexicograficamente comparável);
+  - `baseRevision: HlcTimestamp` (última revisão HLC confirmada em comum com o estado remoto);
   - `contentHash: string` (SHA-256 canônico do payload serializado);
   - `lastModifiedByDeviceId: string` e `updatedAt: Timestamp`.
 - O estado remoto no `SyncProvider` mantém um arquivo de manifesto leve `sync-manifest.json` (listando `(entityType, entityId, revision, contentHash, updatedAt)` e os `Tombstone`s ativos) mais objetos/arquivos endereçados por conteúdo (`blobs/<contentHash>`).
@@ -28,10 +28,11 @@
 
 **Decisão:**
 - **Lixeira sincronizada (`RF-106`):** como `LifecycleState` (`Active` | `Trashed { trashedAt, batchId }`) faz parte do próprio agregado, mover para a lixeira ou restaurar incrementa `revision` e sincroniza normalmente como atualização de estado da entidade.
-- **Exclusão permanente (`RN-15`):** quando um item é excluído permanentemente da lixeira (`UC-48`), o registro da entidade é apagado e substituído por um `Tombstone { entityType, entityId, lastRevision, deletedAt, deletedByDeviceId }`.
+- **Exclusão permanente (`RN-15`):** quando um item é excluído permanentemente da lixeira (`UC-48`), o registro da entidade é apagado e substituído por um `Tombstone { entityType, entityId, lastRevision: HlcTimestamp, deletedAt, deletedByDeviceId }`.
+- **Limpeza física de materiais e GC de blobs (`DM-01`):** ao aplicar ou purgar um `Tombstone` de `study_materials`, o arquivo físico local só é removido se nenhuma outra linha ativa de `study_materials` referenciar o mesmo `content_sha256`. No provedor remoto, o Garbage Collector (GC) remove `blobs/<contentHash>` órfãos que não constem no `sync-manifest.json` ativo.
 - Quando um dispositivo encontra um `Tombstone` remoto:
   - Se a versão local tinha `revision <= tombstone.lastRevision` (não foi modificada concorrentemente após a exclusão), o item local é removido silenciosamente.
-  - Se a versão local foi editada ou restaurada concorrentemente em outro dispositivo (`local.revision > tombstone.lastRevision` com `baseRevision` anterior), registra-se um `SyncConflict` do tipo `EditVsDelete` para decisão explícita do usuário ([[SRS#RN-16 — Conflitos|RN-16]]).
+  - Se a versão local foi editada ou restaurada concorrentemente em outro dispositivo (`local.revision > tombstone.lastRevision` com `baseRevision` anterior), registra-se um `SyncConflict` do tipo `edit_vs_delete` (`EditVsDelete`) para decisão explícita do usuário ([[SRS#RN-16 — Conflitos|RN-16]]).
 
 ---
 
@@ -67,8 +68,8 @@
 **Contexto:** [[SRS#RF-93 — Dados sincronizados|RF-93]] lista os 9 grupos de dados sincronizados, enquanto [[SRS#RN-07 — Credenciais|RN-07]], [[SRS#RN-21 — Dados derivados|RN-21]], [[SRS#RN-22 — Backup|RN-22]] e [[SRS#RN-26 — Configurações locais|RN-26]] proíbem ou dispensam a sincronização de outros artefatos.
 
 **Decisão:**
-- **Sincronizados (`RF-93`):** (1) questões; (2) disciplinas; (3) assuntos e subassuntos; (4) simulados; (5) tentativas; (6) histórico de conversas de IA; (7) arquivos e metadados de materiais/PDFs; (8) Skills; (9) configurações funcionais sincronizáveis (`SyncedSettings`).
-- **Nunca sincronizados:** credenciais de IA e tokens OAuth (`RN-07`, `RF-123`); configurações locais de dispositivo como zoom, tamanho de fonte e responsividade (`RN-26`, `RF-119`); estatísticas, pontos fracos e índices vetoriais/FTS do RAG (`RN-21`, reconstruídos localmente); snapshots de backup local (`RN-22`).
+- **Sincronizados (`RF-93`):** (1) questões; (2) disciplinas; (3) assuntos e subassuntos; (4) simulados; (5) tentativas; (6) histórico de conversas de IA; (7) arquivos e metadados de materiais/PDFs; (8) Skills (com reaprovação local obrigatória para skills não-builtin: `status = 'inactive'`, `enabled = 0`, `approved_permissions_json = NULL` no dispositivo receptor per `RF-65`, `RF-67` e `AI-04`); (9) configurações funcionais sincronizáveis (`SyncedSettings`: `activeAiProviderId`, `globalAiModelId`, `defaultCorrectionTiming`, `weakPointConfig`, `trashRetentionDays`, `autoSyncEnabled`, `ragAutoIndexEnabled`, `notificationsEnabled`, `dailyTargetMinutes`, `dailyQuestionGoal` — excluindo `autoBackupFrequency` per `RN-22`).
+- **Nunca sincronizados:** `sync_conflicts` (Local-Only Operacional), `GoogleAccountBinding`, `deviceId`, `lastSyncCursor`, credenciais de IA e tokens OAuth (`RN-07`, `RF-123`, `SEC-01`); configurações locais de dispositivo (`LocalDeviceSettings`, como zoom, tamanho de fonte, responsividade e intervalo de backup local `RN-26`, `RF-119`, `RN-22`); tabelas derivadas (`derived_weak_points`, `derived_recovery_trackers`, `derived_rag_chunks`, `derived_rag_chunks_fts` — `RN-21`, reconstruídos localmente); snapshots de backup local (`RN-22`).
 
 ---
 

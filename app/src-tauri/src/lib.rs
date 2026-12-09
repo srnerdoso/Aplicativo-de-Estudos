@@ -122,6 +122,10 @@ pub fn run() {
             rag::rag_embed_texts,
             db::rag_replace_chunks_batch,
             sync::sync_validate_local_folder,
+            sync::sync_local_folder_pull,
+            sync::sync_local_folder_push,
+            sync::sync_local_folder_gc_blobs,
+            sync::sync_delete_material_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

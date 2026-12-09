@@ -35,6 +35,7 @@ import { InMemoryRecoveryTrackerRepository } from '../repositories/analytics/InM
 import { InMemoryStudyMaterialRepository, InMemoryDerivedRagIndexRepository } from '../repositories/rag/InMemoryRagRepositories';
 import { InMemorySkillRepository, InMemoryConversationRepository } from '../repositories/ai/InMemoryAiRepositories';
 import { InMemorySyncRepository, FakeCloudSyncProvider } from '../repositories/sync/InMemorySyncRepository';
+import { TauriLocalFolderSyncProvider, TauriMaterialFileCleanupAdapter } from '../sync/TauriLocalFolderSyncProvider';
 import { IAiProviderPort, IConversationRepository } from '../../domain/ai/IAiRepositories';
 import { IAttemptRepository } from '../../domain/simulation/IAttemptRepository';
 import { ICloudSyncProviderPort } from '../../domain/sync/ISyncRepositories';
@@ -718,6 +719,8 @@ export function createProductionCompositionRoot(
       })
     : undefined;
 
+  const tauriActive = isTauriRuntime;
+  const tauriMaterialCleanup = tauriActive ? new TauriMaterialFileCleanupAdapter() : undefined;
   const lifecycleApp = new LifecycleApplicationService(
     uow,
     knowledgeRepo,
@@ -734,17 +737,40 @@ export function createProductionCompositionRoot(
       deviceId: options?.deviceId ?? 'dev-default',
       backupStatePort: sqliteBackupStatePort,
       backupArchiveStorage,
+      materialFileCleanup: tauriMaterialCleanup,
       onAfterBackupRestore: async () => {
         await analyticsApp.rebuildDerivedWeakPoints();
       },
     },
   );
+  const defaultSyncProvider: ICloudSyncProviderPort = tauriActive
+    ? new TauriLocalFolderSyncProvider({
+        getTargetFolder: () => {
+          try {
+            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('studyapp.syncConnection') : null;
+            if (!raw) return null;
+            const parsed = JSON.parse(raw) as { providerId?: string; connected?: boolean; targetLabel?: string };
+            return parsed.connected && parsed.providerId === 'local_folder' && parsed.targetLabel
+              ? parsed.targetLabel
+              : null;
+          } catch {
+            return null;
+          }
+        },
+      })
+    : new FakeCloudSyncProvider();
   const syncApp = new SyncApplicationService(
     uow,
     syncRepo,
-    options?.cloudSyncProvider ?? new FakeCloudSyncProvider(),
+    options?.cloudSyncProvider ?? defaultSyncProvider,
     root.clock,
     syncRepo,
+    {
+      materialFileCleanup: tauriMaterialCleanup,
+      onMaterialDeleted: async (materialId) => {
+        await ragIndexRepo.deleteChunksForMaterial(materialId);
+      },
+    },
   );
 
   return {

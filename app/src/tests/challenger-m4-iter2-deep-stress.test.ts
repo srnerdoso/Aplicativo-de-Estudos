@@ -223,7 +223,7 @@ describe('CHALLENGER M4 ITERATION 2: Empirical Stress Harness for BC-06 & BC-07'
         'skills',
         'ai_conversations',
         'sync_tombstones',
-        'sync_conflicts',
+        'synced_settings',
       ];
 
       expect(SyncEngineService.SYNCABLE_ENTITY_TYPES).toHaveLength(14);
@@ -323,7 +323,7 @@ describe('CHALLENGER M4 ITERATION 2: Empirical Stress Harness for BC-06 & BC-07'
       expect(decision.appliedPayloadJson).toBe(remote.payloadJson);
     });
 
-    it('Keeps local attempt records immutable (Guardrail 4, Y-08)', () => {
+    it('Emits conflict_detected for incompatible attempt mutations without overwriting local (Guardrail 4, Y-04)', () => {
       const localAttempt = {
         syncRevision: '01700000001000-0000-local',
         syncBaseRevision: null,
@@ -344,7 +344,8 @@ describe('CHALLENGER M4 ITERATION 2: Empirical Stress Harness for BC-06 & BC-07'
         remote: remoteAttempt,
       });
 
-      expect(decision.outcome).toBe('keep_local');
+      expect(decision.outcome).toBe('conflict_detected');
+      expect(decision.conflict?.conflictKind).toBe('concurrent_edit');
     });
   });
 
