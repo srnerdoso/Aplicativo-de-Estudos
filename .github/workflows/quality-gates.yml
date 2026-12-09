@@ -25,7 +25,7 @@ jobs:
       has_rust: ${{ steps.check.outputs.has_rust }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Check lockfiles
         id: check
         run: |
@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Run StudyApp Docs Auditor (PowerShell Core)
         shell: pwsh
@@ -58,7 +58,7 @@ jobs:
         working-directory: app
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
@@ -93,7 +93,7 @@ jobs:
         working-directory: app/src-tauri
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install Linux System Dependencies (Tauri 2 & Keyring/libsecret)
         working-directory: .
