@@ -250,4 +250,36 @@ describe('SyncApplicationService & Store localItems loading (Issue #53)', () => 
     expect(resolvedCount).toBe(1);
     expect(await root.repositories.sync.listPendingConflicts()).toHaveLength(0);
   });
+
+  it('Y-10: syncBidirectional retries on MANIFEST_ETAG_CONFLICT and runs gcOrphanBlobs after clean push', async () => {
+    const root = createTestingCompositionRoot({ deviceId: 'dev-a' });
+    const pullManifestPackage = vi.fn().mockResolvedValue({
+      etag: 'etag-1',
+      deviceId: 'dev-b',
+      items: [],
+      tombstones: [],
+    });
+    const pushManifestPackage = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('MANIFEST_ETAG_CONFLICT: stale etag'))
+      .mockResolvedValueOnce({ etag: 'etag-2' });
+    const gcOrphanBlobs = vi.fn().mockResolvedValue({ removedCount: 1, retainedCount: 2 });
+
+    const syncApp = new SyncApplicationService(
+      root.uow,
+      root.repositories.sync,
+      {
+        pushPackage: vi.fn(),
+        pullLatestPackage: vi.fn(),
+        pullManifestPackage,
+        pushManifestPackage,
+        gcOrphanBlobs,
+      },
+      root.clock,
+    );
+
+    await syncApp.syncBidirectional('dev-a', new Map());
+    expect(pushManifestPackage).toHaveBeenCalledTimes(2);
+    expect(gcOrphanBlobs).toHaveBeenCalledTimes(1);
+  });
 });

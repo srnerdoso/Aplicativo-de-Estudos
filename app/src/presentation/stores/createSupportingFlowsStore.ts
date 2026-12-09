@@ -377,6 +377,20 @@ async function loadRealLocalSyncItems(
   addList('skills', skills);
   addList('ai_conversations', conversations);
 
+  const syncedSettingsRepo = (root as unknown as {
+    syncedSettingsRepo?: { findById: (id: string) => Promise<unknown | null> };
+  }).syncedSettingsRepo;
+  if (typeof syncedSettingsRepo?.findById === 'function') {
+    try {
+      const settings = await syncedSettingsRepo.findById('synced_settings');
+      if (settings) {
+        addList('synced_settings', [settings]);
+      }
+    } catch {
+      // ignore if synced_settings table is not yet initialized
+    }
+  }
+
   return items;
 }
 
@@ -1405,7 +1419,13 @@ export function createSupportingFlowsStore(
       set({ isSyncing: true, syncStatus: 'syncing', syncError: null });
       try {
         const effectiveLocalItems = localItems ?? (await loadRealLocalSyncItems(root));
-        const result = await root.syncApp.pullAndReconcile(deviceId, effectiveLocalItems);
+        const syncAppWithBidi = root.syncApp as unknown as {
+          syncBidirectional?: typeof root.syncApp.syncBidirectional;
+        };
+        const result =
+          typeof syncAppWithBidi.syncBidirectional === 'function'
+            ? await syncAppWithBidi.syncBidirectional(deviceId, effectiveLocalItems)
+            : await root.syncApp.pullAndReconcile(deviceId, effectiveLocalItems);
         const conflicts = await root.repositories.sync.listPendingConflicts();
         const syncedAt = new Date().toISOString();
         const updatedConnection: SyncConnectionState = {
@@ -1603,6 +1623,22 @@ export function createSupportingFlowsStore(
         globalAiModel: trimmed,
         ...(get().modelCatalogStatus === 'ready' && isAvailable ? { modelCatalogWarning: null } : {}),
       });
+      const syncedRepo = (root as unknown as {
+        syncedSettingsRepo?: {
+          findById: (id: string) => Promise<{ updateSettings: (p: { globalAiModelId: string }, rev: string, hash: string) => void } | null>;
+          save: (s: unknown, txId?: string | null) => Promise<void>;
+        };
+      }).syncedSettingsRepo;
+      if (syncedRepo) {
+        void root.uow.execute(async (txId) => {
+          const existing = await syncedRepo.findById('synced_settings');
+          if (existing) {
+            const nextRev = root.clock.now().toString();
+            existing.updateSettings({ globalAiModelId: trimmed }, nextRev, `hash-${nextRev}`);
+            await syncedRepo.save(existing, txId);
+          }
+        }).catch(() => {});
+      }
     },
 
     ollamaModels: [],

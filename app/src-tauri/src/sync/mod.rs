@@ -385,13 +385,15 @@ pub struct BlobGcResult {
 }
 
 pub fn validate_blob_hash(hash: &str) -> Result<(), String> {
-    let trimmed = hash.trim();
-    if trimmed.is_empty()
-        || trimmed.contains("..")
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
+    if hash.is_empty()
+        || hash == "."
+        || hash == ".."
+        || hash.contains("..")
+        || !hash
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
     {
-        return Err(format!("Invalid blob hash '{}': path traversal or empty", hash));
+        return Err(format!("Invalid blob hash '{}': path traversal or invalid characters", hash));
     }
     Ok(())
 }
@@ -610,6 +612,9 @@ pub fn gc_orphan_blobs_impl(folder_path: &str) -> Result<BlobGcResult, String> {
         let path = entry.path();
         if path.is_file() {
             let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(".tmp-") || name.starts_with(".studyapp-write-probe-") {
+                continue;
+            }
             if referenced.contains(&name) {
                 retained_count += 1;
             } else {
@@ -657,6 +662,22 @@ pub fn sync_local_folder_gc_blobs(folder_path: String) -> Result<BlobGcResult, S
 }
 
 #[tauri::command]
-pub fn sync_delete_material_file(file_path: String) -> Result<bool, String> {
-    crate::rag::storage::delete_material_file(Path::new(&file_path))
+pub fn sync_delete_material_file(app: tauri::AppHandle, file_path: String) -> Result<bool, String> {
+    let materials_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app_data_dir: {}", e))?
+        .join("materials");
+    let canonical_dir = fs::canonicalize(&materials_dir)
+        .map_err(|e| format!("Failed to canonicalize materials dir: {}", e))?;
+    let target = Path::new(&file_path);
+    if !target.exists() {
+        return Ok(false);
+    }
+    let canonical_target = fs::canonicalize(target)
+        .map_err(|e| format!("Failed to canonicalize target file: {}", e))?;
+    if !canonical_target.starts_with(&canonical_dir) {
+        return Err("SECURITY_VIOLATION: file_path is outside materials directory".to_string());
+    }
+    crate::rag::storage::delete_material_file(&canonical_target)
 }

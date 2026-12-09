@@ -316,7 +316,21 @@ describe('SqliteSyncRepository (BC-07)', () => {
       }),
     });
 
+    const matTable = new Map<string, Record<string, unknown>>();
+    matTable.set('mat-1', { id: 'mat-1', file_path: '/tmp/mat-1.md', content_sha256: 'sha-mat-1' });
+    conn.tables.set('study_materials', matTable);
+
+    const origQuery = conn.query.bind(conn);
+    conn.query = async <T>(sql: string, params: unknown[] = []): Promise<T[]> => {
+      if (sql.includes('FROM study_materials WHERE id = ?')) {
+        const row = matTable.get(String(params[0]));
+        return row ? ([row] as T[]) : [];
+      }
+      return origQuery<T>(sql, params);
+    };
+
     const deleted = await repo.deleteLocalItem('study_materials', 'mat-1', 'tx-1');
-    expect(deleted).toBeDefined();
+    expect(deleted).toEqual({ filePath: '/tmp/mat-1.md', contentSha256: 'sha-mat-1' });
+    expect(conn.executedCalls.some((c) => c.sql.includes('DELETE FROM study_materials WHERE id = ?'))).toBe(true);
   });
 });

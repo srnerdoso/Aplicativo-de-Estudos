@@ -741,23 +741,28 @@ export function createProductionCompositionRoot(
       },
     },
   );
-  const tauriMaterialCleanup = new TauriMaterialFileCleanupAdapter();
-  const defaultTauriSyncProvider = new TauriLocalFolderSyncProvider({
-    getTargetFolder: () => {
-      try {
-        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('studyapp.sync.connection.v1') : null;
-        if (!raw) return null;
-        const parsed = JSON.parse(raw) as { connected?: boolean; targetLabel?: string };
-        return parsed.connected && parsed.targetLabel ? parsed.targetLabel : null;
-      } catch {
-        return null;
-      }
-    },
-  });
+  const tauriActive = isTauriRuntime;
+  const tauriMaterialCleanup = tauriActive ? new TauriMaterialFileCleanupAdapter() : undefined;
+  const defaultSyncProvider: ICloudSyncProviderPort = tauriActive
+    ? new TauriLocalFolderSyncProvider({
+        getTargetFolder: () => {
+          try {
+            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('studyapp.syncConnection') : null;
+            if (!raw) return null;
+            const parsed = JSON.parse(raw) as { providerId?: string; connected?: boolean; targetLabel?: string };
+            return parsed.connected && parsed.providerId === 'local_folder' && parsed.targetLabel
+              ? parsed.targetLabel
+              : null;
+          } catch {
+            return null;
+          }
+        },
+      })
+    : new FakeCloudSyncProvider();
   const syncApp = new SyncApplicationService(
     uow,
     syncRepo,
-    options?.cloudSyncProvider ?? defaultTauriSyncProvider,
+    options?.cloudSyncProvider ?? defaultSyncProvider,
     root.clock,
     syncRepo,
     {

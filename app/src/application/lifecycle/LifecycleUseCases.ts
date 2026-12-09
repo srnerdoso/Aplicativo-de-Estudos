@@ -849,10 +849,10 @@ export class LifecycleApplicationService {
       if (deletedMaterialFilePath && this.extras.materialFileCleanup) {
         let stillReferenced = false;
         const matRepo = this.extras.studyMaterialRepo as unknown as {
-          listAll?: () => Promise<Array<{ id: string; contentSha256: string }>>;
+          listAll?: (includeTrashed?: boolean) => Promise<Array<{ id: string; contentSha256: string }>>;
         };
         if (deletedMaterialSha256 && matRepo?.listAll) {
-          const remaining = await matRepo.listAll();
+          const remaining = await matRepo.listAll(true);
           stillReferenced = remaining.some(
             (m) => m.id !== id && m.contentSha256 === deletedMaterialSha256,
           );

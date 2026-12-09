@@ -269,35 +269,50 @@ export class SyncApplicationService {
     deviceId: string,
     localItems?: Map<string, SyncItemDescriptor>,
   ): Promise<PullReconcileResult & { pushedItemsCount: number; pushedTombstonesCount: number }> {
+    const MAX_ETAG_RETRIES = 3;
     try {
-      const pullResult = await this.pullAndReconcile(deviceId, localItems);
-      const refreshedLocalItems = localItems ?? (await this.loadLocalItems());
-      const outbound = await this.buildOutboundPackage(deviceId, refreshedLocalItems);
+      for (let attempt = 1; attempt <= MAX_ETAG_RETRIES; attempt++) {
+        const pullResult = await this.pullAndReconcile(deviceId, localItems);
+        const refreshedLocalItems = localItems ?? (await this.loadLocalItems());
+        const outbound = await this.buildOutboundPackage(deviceId, refreshedLocalItems);
 
-      if (typeof this.cloudSyncProvider.pushManifestPackage === 'function') {
-        const pushRes = await this.cloudSyncProvider.pushManifestPackage({
-          deviceId,
-          expectedEtag: this.lastKnownEtag,
-          items: outbound.items,
-          tombstones: outbound.tombstones,
-        });
-        this.lastKnownEtag = pushRes.etag;
-      } else {
-        await this.cloudSyncProvider.pushPackage(
-          deviceId,
-          JSON.stringify({
+        if (typeof this.cloudSyncProvider.pushManifestPackage === 'function') {
+          try {
+            const pushRes = await this.cloudSyncProvider.pushManifestPackage({
+              deviceId,
+              expectedEtag: this.lastKnownEtag,
+              items: outbound.items,
+              tombstones: outbound.tombstones,
+            });
+            this.lastKnownEtag = pushRes.etag;
+            if (typeof this.cloudSyncProvider.gcOrphanBlobs === 'function') {
+              await this.cloudSyncProvider.gcOrphanBlobs();
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (msg.includes('MANIFEST_ETAG_CONFLICT') && attempt < MAX_ETAG_RETRIES) {
+              continue;
+            }
+            throw err;
+          }
+        } else {
+          await this.cloudSyncProvider.pushPackage(
             deviceId,
-            items: outbound.items,
-            tombstones: outbound.tombstones,
-          }),
-        );
-      }
+            JSON.stringify({
+              deviceId,
+              items: outbound.items,
+              tombstones: outbound.tombstones,
+            }),
+          );
+        }
 
-      return {
-        ...pullResult,
-        pushedItemsCount: outbound.items.length,
-        pushedTombstonesCount: outbound.tombstones.length,
-      };
+        return {
+          ...pullResult,
+          pushedItemsCount: outbound.items.length,
+          pushedTombstonesCount: outbound.tombstones.length,
+        };
+      }
+      throw new Error('MANIFEST_ETAG_CONFLICT: exceeded max retries');
     } catch (error) {
       this.notifySyncFailure(error);
       throw error;
@@ -332,14 +347,22 @@ export class SyncApplicationService {
       const conflict = await this.syncRepo.findConflictById(conflictId, txId);
       await this.syncRepo.resolveConflict(conflictId, resolvedPayloadJson, txId);
       if (conflict && this.localStatePort) {
-        await this.localStatePort.applyRemoteItem(
-          {
-            entityType: conflict.entityType,
-            entityId: conflict.entityId,
-            payloadJson: resolvedPayloadJson,
-          },
-          txId,
-        );
+        if (
+          conflict.conflictKind === 'edit_vs_delete' &&
+          resolvedPayloadJson === conflict.remotePayloadJson &&
+          typeof this.localStatePort.deleteLocalItem === 'function'
+        ) {
+          await this.localStatePort.deleteLocalItem(conflict.entityType, conflict.entityId, txId);
+        } else {
+          await this.localStatePort.applyRemoteItem(
+            {
+              entityType: conflict.entityType,
+              entityId: conflict.entityId,
+              payloadJson: resolvedPayloadJson,
+            },
+            txId,
+          );
+        }
       }
     });
   }
@@ -363,14 +386,22 @@ export class SyncApplicationService {
         }
         await this.syncRepo.resolveConflict(conflict.id, resolvedPayloadJson, txId);
         if (this.localStatePort) {
-          await this.localStatePort.applyRemoteItem(
-            {
-              entityType: conflict.entityType,
-              entityId: conflict.entityId,
-              payloadJson: resolvedPayloadJson,
-            },
-            txId,
-          );
+          if (
+            conflict.conflictKind === 'edit_vs_delete' &&
+            strategy === 'replace_all_remote' &&
+            typeof this.localStatePort.deleteLocalItem === 'function'
+          ) {
+            await this.localStatePort.deleteLocalItem(conflict.entityType, conflict.entityId, txId);
+          } else {
+            await this.localStatePort.applyRemoteItem(
+              {
+                entityType: conflict.entityType,
+                entityId: conflict.entityId,
+                payloadJson: resolvedPayloadJson,
+              },
+              txId,
+            );
+          }
         }
         resolvedCount += 1;
       }
@@ -380,6 +411,24 @@ export class SyncApplicationService {
 
   private notifySyncFailure(error: unknown): void {
     const err = error instanceof Error ? error : new Error(String(error));
+    try {
+      const uowWithEvents = this.uow as unknown as {
+        addDomainEvents?: (events: Array<Record<string, unknown>>) => void;
+      };
+      if (typeof uowWithEvents.addDomainEvents === 'function') {
+        uowWithEvents.addDomainEvents([
+          {
+            eventId: `evt-sync-failed-${Date.now()}`,
+            eventName: 'SyncFailedNotice',
+            aggregateId: 'sync_session',
+            occurredAt: new Date().toISOString(),
+            payload: { message: err.message },
+          },
+        ]);
+      }
+    } catch {
+      // Ignore if outside an active UnitOfWork transaction so original error propagates
+    }
     if (this.options.onSyncFailed) {
       this.options.onSyncFailed(err);
     }

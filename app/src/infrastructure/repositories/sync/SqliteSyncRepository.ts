@@ -295,6 +295,7 @@ const PRIMARY_SYNCABLE_TABLES: Readonly<Record<string, PrimaryTableSchema>> = {
     columns: [
       'entity_type',
       'entity_id',
+      'last_revision',
       'deleted_at',
       'deleted_by_device_id',
       'sync_revision',
@@ -464,7 +465,7 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
 
   async listPendingConflicts(txId?: string | null): Promise<SyncConflict[]> {
     const rows = await this.db.query<ConflictRow>(
-      `SELECT id, entity_type, entity_id, local_payload_json, remote_payload_json,
+      `SELECT id, entity_type, entity_id, conflict_kind, local_payload_json, remote_payload_json,
               base_payload_json, resolution_status, detected_at, resolved_at,
               sync_revision, sync_base_revision
        FROM sync_conflicts
@@ -482,7 +483,7 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
     txId?: string | null,
   ): Promise<SyncConflict | null> {
     const rows = await this.db.query<ConflictRow>(
-      `SELECT id, entity_type, entity_id, local_payload_json, remote_payload_json,
+      `SELECT id, entity_type, entity_id, conflict_kind, local_payload_json, remote_payload_json,
               base_payload_json, resolution_status, detected_at, resolved_at,
               sync_revision, sync_base_revision
        FROM sync_conflicts

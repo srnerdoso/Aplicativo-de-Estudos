@@ -50,8 +50,8 @@ CREATE TABLE disciplines (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -63,8 +63,8 @@ CREATE TABLE subjects (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -76,8 +76,8 @@ CREATE TABLE subtopics (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -101,8 +101,8 @@ CREATE TABLE questions (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -126,8 +126,8 @@ CREATE TABLE simulations (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -144,8 +144,8 @@ CREATE TABLE attempts (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -181,13 +181,13 @@ CREATE TABLE study_materials (
     version_number INTEGER NOT NULL DEFAULT 1,
     content_sha256 TEXT NOT NULL,
     format TEXT NOT NULL CHECK (format IN ('pdf', 'md', 'txt', 'epub', 'docx', 'webpage')),
-    byte_size INTEGER NOT NULL,
-    storage_uri TEXT NOT NULL,
+    file_size_bytes INTEGER NOT NULL,
+    file_path TEXT NOT NULL,
     -- associations_json suporta { kind: 'discipline' | 'subject' | 'subtopic' | 'question', id: string } (RF-81)
     associations_json TEXT NOT NULL DEFAULT '[]',
     indexing_status TEXT NOT NULL CHECK (indexing_status IN ('pending', 'indexing', 'indexed', 'failed', 'removed')),
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
-    trashed_at TEXT,
+    deleted_at TEXT,
     trash_batch_id TEXT,
     sync_revision TEXT NOT NULL,
     sync_base_revision TEXT,
@@ -206,8 +206,8 @@ CREATE TABLE skills (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -221,8 +221,8 @@ CREATE TABLE ai_conversations (
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
