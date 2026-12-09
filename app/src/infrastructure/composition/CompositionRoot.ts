@@ -562,8 +562,6 @@ export function createStudyAppCompositionRoot(
     syncRepo,
   ]);
 
-  const tauriActive = isTauriRuntime;
-  const tauriMaterialCleanup = tauriActive ? new TauriMaterialFileCleanupAdapter() : undefined;
   const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock, {
     simulationRepo,
     studyMaterialRepo,
