@@ -133,4 +133,22 @@ describe('BrowserLocalDeviceSettingsStorage (Issue #6)', () => {
     expect(restored.ollamaModel).toBe('qwen2.5:1.5b');
     expect(restored.ollamaOptions).toEqual({ numCtx: 4096, numPredict: 1024 });
   });
+
+  it('hydrates safe ollamaOptions defaults when legacy storage has no ollamaOptions key at all', () => {
+    backingStorage.setItem(
+      LOCAL_DEVICE_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        themeMode: 'dark',
+        layoutDensity: 'compact',
+        fontScalePercent: 110,
+        readingFontFamily: 'lexend',
+        ollamaModel: 'llama3.2:3b',
+      })
+    );
+
+    const restored = settingsStorage.load('device-local');
+    expect(restored.themeMode).toBe('dark');
+    expect(restored.ollamaModel).toBe('llama3.2:3b');
+    expect(restored.ollamaOptions).toEqual({ numCtx: 4096, numPredict: 1024 });
+  });
 });

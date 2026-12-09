@@ -28,6 +28,7 @@ export interface OpenAnswerGradingInput {
   readonly expectedKeywords?: ReadonlyArray<string>;
   readonly modelId?: string;
   readonly provider?: 'gemini' | 'ollama';
+  readonly ollamaOptions?: OllamaInferenceOptions;
 }
 
 export interface OpenAnswerGradingResult {
@@ -138,6 +139,7 @@ export class OpenAnswerGraderAgent extends BaseSpecialistAgent {
       systemInstruction: this.defaultInstruction,
       ...(input.modelId ? { modelId: input.modelId } : {}),
       ...(input.provider ? { provider: input.provider } : {}),
+      ...(input.ollamaOptions ? { ollamaOptions: input.ollamaOptions } : {}),
     });
 
     const aiModel = input.modelId?.trim() || 'gemini-default';

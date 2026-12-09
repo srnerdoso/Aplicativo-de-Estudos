@@ -464,10 +464,11 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
 ];
 
 const MAX_TOOL_CALL_ITERATIONS = 4;
-const MAX_LOCAL_TOOL_CALL_ITERATIONS = 2;
-const MAX_LOCAL_HISTORY_TURNS = 6;
-const MAX_LOCAL_RAG_CHUNKS = 3;
-const MAX_LOCAL_RAG_EXCERPT_CHARS = 800;
+export const MAX_LOCAL_TOOL_CALL_ITERATIONS = 2;
+export const MAX_LOCAL_HISTORY_TURNS = 6;
+export const LOCAL_RAG_MAX_CHUNKS = 3;
+export const LOCAL_RAG_MAX_EXCERPT_CHARS = 800;
+export const LOCAL_TITLE_MAX_PREDICT_TOKENS = 64;
 const SPOILER_RESTRICTED_TOOLS = new Set(['search_questions', 'get_question']);
 let messageIdSequence = 0;
 
@@ -508,6 +509,7 @@ export class AiApplicationService {
       maxTokenBudget?: number;
       modelId?: string;
       provider?: 'gemini' | 'ollama';
+      ollamaOptions?: OllamaInferenceOptions;
       ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
     },
   ) {
@@ -520,6 +522,7 @@ export class AiApplicationService {
       maxTokenBudget: options?.maxTokenBudget,
       modelId: options?.modelId,
       provider: options?.provider,
+      ollamaOptions: options?.ollamaOptions,
       slices: {
         ragChunks: options?.ragContext,
       },
@@ -610,9 +613,9 @@ export class AiApplicationService {
       isLocalOllama &&
       (input.ollamaOptions?.numCtx ?? 4096) <= 4096 &&
       input.ragContext
-        ? input.ragContext.slice(0, MAX_LOCAL_RAG_CHUNKS).map((chunk) => ({
+        ? input.ragContext.slice(0, LOCAL_RAG_MAX_CHUNKS).map((chunk) => ({
             ...chunk,
-            excerpt: chunk.excerpt.slice(0, MAX_LOCAL_RAG_EXCERPT_CHARS),
+            excerpt: chunk.excerpt.slice(0, LOCAL_RAG_MAX_EXCERPT_CHARS),
           }))
         : input.ragContext;
 
@@ -681,10 +684,18 @@ export class AiApplicationService {
             status: 'done',
           });
         } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          const isTimeoutErr =
+            errMsg.includes('Timeout') ||
+            errMsg.toLowerCase().includes('tempo limite') ||
+            errMsg.toLowerCase().includes('demorou mais');
           emitActivityStep(input.onStep, {
             id: thinkingStepId,
             kind: 'thinking',
-            label: 'Erro ao consultar o modelo de IA',
+            label:
+              isLocalOllama && isTimeoutErr
+                ? 'Tempo limite excedido no Ollama local'
+                : 'Erro ao consultar o modelo de IA',
             status: 'error',
           });
           throw err;
@@ -703,6 +714,10 @@ export class AiApplicationService {
           .sort()
           .join('|');
         if (isLocalOllama && lastToolSignature !== null && currentSignature === lastToolSignature) {
+          if (aiReply.trim().length === 0) {
+            aiReply =
+              'O modelo local atingiu o limite de consultas repetidas. Tente reformular a pergunta ou aumentar num_ctx nas configurações avançadas do Ollama.';
+          }
           break;
         }
         lastToolSignature = currentSignature;
@@ -859,8 +874,17 @@ export class AiApplicationService {
         aiReply = await this.aiProvider.generateResponse(input.userMessage, {
           systemInstruction,
           ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(input.provider ? { provider: input.provider } : {}),
+          ...(input.ollamaBaseUrl ? { ollamaBaseUrl: input.ollamaBaseUrl } : {}),
+          ...(input.fallbackToOllamaOnQuota
+            ? { fallbackToOllamaOnQuota: input.fallbackToOllamaOnQuota }
+            : {}),
+          ...(input.ollamaFallbackModel
+            ? { ollamaFallbackModel: input.ollamaFallbackModel }
+            : {}),
+          ...(input.ollamaOptions ? { ollamaOptions: input.ollamaOptions } : {}),
           ...(history.length > 0 ? { history } : {}),
-          ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+          ...(effectiveRagContext ? { ragContext: effectiveRagContext } : {}),
         });
         emitActivityStep(input.onStep, {
           id: 'thinking-0',
@@ -998,7 +1022,7 @@ export class AiApplicationService {
           ? {
               ollamaOptions: {
                 ...input.ollamaOptions,
-                numPredict: Math.min(input.ollamaOptions?.numPredict ?? 1024, 64),
+                numPredict: Math.min(input.ollamaOptions?.numPredict ?? 1024, LOCAL_TITLE_MAX_PREDICT_TOKENS),
               },
             }
           : input.ollamaOptions

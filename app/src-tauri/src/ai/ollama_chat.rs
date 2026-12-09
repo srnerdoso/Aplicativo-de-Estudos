@@ -734,7 +734,6 @@ mod tests {
             provider: Some("ollama".to_string()),
             ollama_base_url: None,
             ollama_options: None,
-            ollama_options: None,
         };
 
         let payload = build_ollama_chat_payload(&req, false);

@@ -46,13 +46,21 @@ class RecordingAiProvider implements IAiProviderPort {
   }
 }
 
-function createHarness(aiProvider: IAiProviderPort) {
+function createHarness(aiProvider: IAiProviderPort, toolExecutor?: (toolName: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>) {
   const bus = new InProcessEventBus();
   const skillRepo = new InMemorySkillRepository();
   const convRepo = new InMemoryConversationRepository();
   const uow = new InMemoryUnitOfWork(bus, [skillRepo, convRepo]);
   const clock = new HybridLogicalClock('dev-issue-69');
-  const aiApp = new AiApplicationService(uow, skillRepo, convRepo, aiProvider, clock);
+  const aiApp = new AiApplicationService(
+    uow,
+    skillRepo,
+    convRepo,
+    aiProvider,
+    clock,
+    undefined,
+    toolExecutor
+  );
   return { aiApp, convRepo };
 }
 
@@ -62,7 +70,11 @@ describe('AiApplicationService — Local Ollama Resilience (Issue #69)', () => {
       text: '',
       toolCalls: [{ id: 'tc-1', name: 'search_documents', args: { query: 'controle' } }],
     }));
-    const { aiApp } = createHarness(provider);
+    let toolCallsCount = 0;
+    const { aiApp } = createHarness(provider, async () => {
+      toolCallsCount += 1;
+      return { found: true };
+    });
     await aiApp.startConversation('conv-dup', 'Teste');
 
     const result = await aiApp.sendMessage({
@@ -74,7 +86,8 @@ describe('AiApplicationService — Local Ollama Resilience (Issue #69)', () => {
     });
 
     expect(provider.calls.length).toBeLessThanOrEqual(2);
-    expect(result).toBeDefined();
+    expect(toolCallsCount).toBe(1);
+    expect(result.assistantReply.trim().length).toBeGreaterThan(0);
   });
 
   it('caps local Ollama history to 6 turns and RAG chunks to 3 x 800 chars when numCtx <= 4096', async () => {
@@ -153,6 +166,6 @@ describe('AiApplicationService — Local Ollama Resilience (Issue #69)', () => {
       })
     ).rejects.toThrow();
 
-    expect(steps.some((s) => s.status === 'error')).toBe(true);
+    expect(steps.some((s) => s.status === 'error' && s.label === 'Tempo limite excedido no Ollama local')).toBe(true);
   });
 });

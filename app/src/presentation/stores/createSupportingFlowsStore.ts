@@ -1004,6 +1004,7 @@ export function createSupportingFlowsStore(
               ollamaBaseUrl: titleRefinementPlan.ollamaBaseUrl,
               fallbackToOllamaOnQuota: titleRefinementPlan.fallbackToOllamaOnQuota,
               ollamaFallbackModel: titleRefinementPlan.ollamaFallbackModel,
+              ollamaOptions: titleRefinementPlan.ollamaOptions,
               spoilerProtectionActive: result.spoilerProtectionActive,
             })
             .then(async (refined) => {
@@ -1690,21 +1691,27 @@ export function createSupportingFlowsStore(
 
     setOllamaOptions: (options) => {
       const current = get().deviceSettings;
-      const nextSettings = new LocalDeviceSettings(current.deviceId, {
-        fontScalePercent: current.fontScalePercent,
-        themeMode: current.themeMode,
-        layoutDensity: current.layoutDensity,
-        readingFontFamily: current.readingFontFamily,
-        backupIntervalMinutes: current.backupIntervalMinutes,
-        pinLockEnabled: current.pinLockEnabled,
-        aiProvider: current.aiProvider,
-        ollamaBaseUrl: current.ollamaBaseUrl,
-        ollamaModel: current.ollamaModel,
-        ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
-        ollamaOptions: options,
-      });
-      settingsStorage.save(nextSettings);
-      set({ deviceSettings: nextSettings });
+      try {
+        const nextSettings = new LocalDeviceSettings(current.deviceId, {
+          fontScalePercent: current.fontScalePercent,
+          themeMode: current.themeMode,
+          layoutDensity: current.layoutDensity,
+          readingFontFamily: current.readingFontFamily,
+          backupIntervalMinutes: current.backupIntervalMinutes,
+          pinLockEnabled: current.pinLockEnabled,
+          aiProvider: current.aiProvider,
+          ollamaBaseUrl: current.ollamaBaseUrl,
+          ollamaModel: current.ollamaModel,
+          ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+          ollamaOptions: { ...current.ollamaOptions, ...options },
+        });
+        settingsStorage.save(nextSettings);
+        set({ deviceSettings: nextSettings, ollamaError: null });
+      } catch (err) {
+        set({
+          ollamaError: err instanceof Error ? err.message : 'Configuração inválida do Ollama.',
+        });
+      }
     },
 
     resetOllamaOptions: () => {
@@ -1723,7 +1730,7 @@ export function createSupportingFlowsStore(
         ollamaOptions: createDefaultOllamaRuntimeOptions(),
       });
       settingsStorage.save(nextSettings);
-      set({ deviceSettings: nextSettings });
+      set({ deviceSettings: nextSettings, ollamaError: null });
     },
 
     refreshOllamaModels: async () => {
