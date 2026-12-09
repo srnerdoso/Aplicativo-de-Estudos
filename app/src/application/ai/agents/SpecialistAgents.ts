@@ -1,6 +1,6 @@
 import { SpecialistAgentRole } from '../../../domain/ai/AiDomainModels';
 import { ContextBundle, RequestedContextKind } from '../../../domain/ai/ContextComposerService';
-import { IAiProviderPort } from '../../../domain/ai/IAiRepositories';
+import { IAiProviderPort, OllamaInferenceOptions } from '../../../domain/ai/IAiRepositories';
 import { InvariantViolationException } from '../../../domain/shared/DomainException';
 
 export interface SpecialistAgentRequest {
@@ -12,6 +12,7 @@ export interface SpecialistAgentRequest {
   readonly ollamaBaseUrl?: string;
   readonly fallbackToOllamaOnQuota?: boolean;
   readonly ollamaFallbackModel?: string;
+  readonly ollamaOptions?: OllamaInferenceOptions;
 }
 
 export interface SpecialistAgentResponse {
@@ -67,6 +68,7 @@ abstract class BaseSpecialistAgent implements ISpecialistAgent {
       ...(request.ollamaFallbackModel
         ? { ollamaFallbackModel: request.ollamaFallbackModel }
         : {}),
+      ...(request.ollamaOptions ? { ollamaOptions: request.ollamaOptions } : {}),
       ...(request.contextBundle.conversationWindow.length > 0
         ? { history: request.contextBundle.conversationWindow }
         : {}),
