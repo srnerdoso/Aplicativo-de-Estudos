@@ -40,7 +40,7 @@ erDiagram
 
 ## 4. Schema DDL Relacional (Tabelas Sincronizáveis vs Derivadas)
 
-### 4.1 Tabelas de Domínio Sincronizáveis
+### 4.1 Tabelas de Domínio Sincronizáveis (14 tabelas primárias)
 
 ```sql
 -- BC-01: Hierarquia de Conhecimento
@@ -180,16 +180,17 @@ CREATE TABLE study_materials (
     title TEXT NOT NULL,
     version_number INTEGER NOT NULL DEFAULT 1,
     content_sha256 TEXT NOT NULL,
-    format TEXT NOT NULL CHECK (format IN ('pdf', 'txt', 'markdown', 'webpage')),
+    format TEXT NOT NULL CHECK (format IN ('pdf', 'md', 'txt', 'epub', 'docx', 'webpage')),
     byte_size INTEGER NOT NULL,
     storage_uri TEXT NOT NULL,
+    -- associations_json suporta { kind: 'discipline' | 'subject' | 'subtopic' | 'question', id: string } (RF-81)
     associations_json TEXT NOT NULL DEFAULT '[]',
     indexing_status TEXT NOT NULL CHECK (indexing_status IN ('pending', 'indexing', 'indexed', 'failed', 'removed')),
     lifecycle_status TEXT NOT NULL CHECK (lifecycle_status IN ('active', 'trashed')),
     trashed_at TEXT,
     trash_batch_id TEXT,
-    sync_revision INTEGER NOT NULL DEFAULT 1,
-    sync_base_revision INTEGER NOT NULL DEFAULT 0,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
     sync_content_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -226,21 +227,44 @@ CREATE TABLE ai_conversations (
     updated_at TEXT NOT NULL
 );
 
--- BC-07: Tombstones e Conflitos de Sincronização
+-- BC-07: Tombstones de Sincronização
 CREATE TABLE sync_tombstones (
     entity_type TEXT NOT NULL,
     entity_id TEXT NOT NULL,
-    last_revision INTEGER NOT NULL,
+    last_revision TEXT NOT NULL,
     deleted_at TEXT NOT NULL,
     deleted_by_device_id TEXT NOT NULL,
     PRIMARY KEY (entity_type, entity_id)
 );
 
+-- BC-08: Configurações Funcionais Sincronizáveis (exclui autoBackupFrequency per RN-22)
+CREATE TABLE synced_settings (
+    id TEXT PRIMARY KEY,
+    active_ai_provider_id TEXT NOT NULL DEFAULT 'gemini',
+    global_ai_model_id TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+    default_correction_timing TEXT NOT NULL DEFAULT 'on_finish',
+    weak_point_config_json TEXT NOT NULL,
+    trash_retention_days INTEGER NOT NULL DEFAULT 30,
+    auto_sync_enabled INTEGER NOT NULL DEFAULT 1,
+    rag_auto_index_enabled INTEGER NOT NULL DEFAULT 1,
+    notifications_enabled INTEGER NOT NULL DEFAULT 1,
+    daily_target_minutes INTEGER NOT NULL DEFAULT 60,
+    daily_question_goal INTEGER NOT NULL DEFAULT 20,
+    sync_revision TEXT NOT NULL,
+    sync_base_revision TEXT,
+    sync_content_hash TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+```
+
+### 4.2 Tabela Operacional Local de Conflitos (Local-Only — Nunca Sincronizada)
+
+```sql
 CREATE TABLE sync_conflicts (
     id TEXT PRIMARY KEY,
     entity_type TEXT NOT NULL,
     entity_id TEXT NOT NULL,
-    conflict_kind TEXT NOT NULL,
+    conflict_kind TEXT NOT NULL DEFAULT 'concurrent_edit',
     local_hash TEXT NOT NULL,
     remote_hash TEXT NOT NULL,
     local_payload_json TEXT NOT NULL,
@@ -248,10 +272,19 @@ CREATE TABLE sync_conflicts (
     base_payload_json TEXT,
     detected_at TEXT NOT NULL
 );
+```
 
-### 4.2 Tabelas Derivadas Locais (Reconstruíveis — [[SRS#RN-21 — Dados derivados|RN-21]])
+### 4.3 Tabelas Derivadas Locais (Reconstruíveis — [[SRS#RN-21 — Dados derivados|RN-21]])
 
 ```sql
+-- BC-03: Rastreadores de Recuperação Derivados (Reconstruíveis a partir de attempts)
+CREATE TABLE derived_recovery_trackers (
+    id TEXT PRIMARY KEY,
+    node_kind TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    consecutive_correct_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
 -- BC-03: Projeções de Pontos Fracos (Reconstruíveis a partir de attempts)
 CREATE TABLE derived_weak_points (
     id TEXT PRIMARY KEY,

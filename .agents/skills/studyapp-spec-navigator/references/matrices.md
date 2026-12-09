@@ -39,20 +39,22 @@ Referência consolidada da skill `studyapp-spec-navigator`.
 
 | Tabela | BC | Categoria | Chave Primária | Rastreamento Causal & Sync | Estratégia de Merge |
 |---|---|---|---|---|---|
-| `disciplines` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | LWW + sufixo `_copy_n` em colisão de nomes |
-| `subjects` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | LWW + sufixo `_copy_n` em colisão de nomes |
-| `subtopics` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | LWW + sufixo `_copy_n` em colisão de nomes |
-| `questions` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Merge em rascunhos / LWW em metadados |
+| `disciplines` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Merge determinístico (DY-04, `_copy_n`) |
+| `subjects` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Merge determinístico (DY-04, `_copy_n`) |
+| `subtopics` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Merge determinístico (DY-04, `_copy_n`) |
+| `questions` | `BC-01` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Merge determinístico (DY-04) |
 | `question_classifications` | `BC-01` | Primária | `(question_id, node_kind, node_id)` | Vinculada ao ciclo da questão | Set-Union (União de classificações) |
-| `simulations` | `BC-02` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | LWW |
-| `attempts` | `BC-02` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | Append-Only (imutável) / LWW em status |
+| `simulations` | `BC-02` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Merge determinístico (DY-04, `_copy_n`) |
+| `attempts` | `BC-02` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | Append-Only em `revisions` (DY-04) / 3-Way Conflict Detection (Y-04 / RN-16) |
 | `attempt_responses` | `BC-02` | Primária | `(attempt_id, question_id)` | Vinculada à tentativa | Append-Only (QuestionSnapshot imutável) |
 | `answer_revisions` | `BC-02` | Primária | `id TEXT` | `amended_at` | Append-Only (trilha de auditoria histórica) |
-| `study_materials` | `BC-04` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | LWW em metadados / Versionamento de arquivo |
-| `skills` | `BC-05` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | LWW + versionamento de manifesto |
-| `ai_conversations` | `BC-05` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | Append-Only em mensagens / LWW em título |
-| `sync_tombstones` | `BC-07` | Primária | `(entity_type, entity_id)` | `deleted_at, deleted_by_device_id` | Set-Union (Tombstone prevalece sobre mutação anterior) |
-| `sync_conflicts` | `BC-07` | Primária | `id TEXT` | `detected_at` | Local-Only / Append-Only (resolução manual) |
+| `study_materials` | `BC-04` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Versionamento de arquivo |
+| `skills` | `BC-05` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Reaprovação local (AI-04) |
+| `ai_conversations` | `BC-05` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) + Merge determinístico |
+| `sync_tombstones` | `BC-07` | Primária | `(entity_type, entity_id)` | `last_revision, deleted_at, deleted_by_device_id` | Set-Union (Tombstone prevalece se `local <= last_revision`; senão `EditVsDelete`) |
+| `synced_settings` | `BC-08` | Primária | `id TEXT` | `sync_revision, sync_base_revision, sync_content_hash, updated_at` | 3-Way Conflict Detection (Y-04 / RN-16) |
+| `sync_conflicts` | `BC-07` | Local-Only Operacional | `id TEXT` | `detected_at` | Local-Only / Nunca sincronizada (resolução manual) |
 | `derived_weak_points` | `BC-03` | Derivada | `id TEXT` | Nenhuma (nunca sincroniza) | Reconstruível via projeção analítica de `attempts` |
+| `derived_recovery_trackers` | `BC-03` | Derivada | `id TEXT` | Nenhuma (nunca sincroniza) | Reconstruível via projeção analítica de `attempts` |
 | `derived_rag_chunks` | `BC-04` | Derivada | `id TEXT` | Nenhuma (nunca sincroniza) | Reconstruível via reindexação de `study_materials` |
 | `derived_rag_chunks_fts` | `BC-04` | Derivada (FTS5) | `chunk_id` | Nenhuma (nunca sincroniza) | Reconstruível via tabela virtual FTS5 |

@@ -91,7 +91,7 @@ stateDiagram-v2
 | ID | Invariante | Garantida por | Origem |
 |---|---|---|---|
 | `M-01` | Não podem existir dois `StudyMaterial` `Active` com o mesmo `currentVersion.contentSha256`. | `MaterialDeduplicationPolicy` | [[SRS#RF-82 — Reutilização\|RF-82]], [[SRS#RN-08 — Material único\|RN-08]], [[decisoes-materiais-rag#DM-01 — Identidade única do material, deduplicação física e associações (RN-08)\|DM-01]] |
-| `M-02` | `MaterialFormat` deve pertencer aos formatos suportados (`pdf`, `txt`, `markdown`, `webpage`) e `title` não pode ser vazio. | `StudyMaterial` | [[SRS#RF-80 — Formatos\|RF-80]] |
+| `M-02` | `MaterialFormat` deve pertencer aos formatos suportados (`pdf`, `md`, `txt`, `epub`, `docx`, `webpage`) e `title` não pode ser vazio. | `StudyMaterial` | [[SRS#RF-80 — Formatos\|RF-80]] |
 | `M-03` | Um `StudyMaterial` pode ter `0..*` `MaterialAssociation`s (para `Discipline`, `Subject`, `Subtopic` ou `Question`) sem duplicar a entidade nem o índice. | `StudyMaterial` | [[SRS#RF-81 — Associação de materiais\|RF-81]], [[SRS#RN-08 — Material único\|RN-08]] |
 | `M-04` | A substituição do arquivo de um material já `Indexed` exige confirmação explícita prévia, incrementa `versionNumber` em `+1` e invalida imediatamente o índice da versão anterior. | `StudyMaterial.replaceContent` | [[SRS#RF-87 — Substituição de material\|RF-87]], [[SRS#RN-09 — Índice por versão\|RN-09]], [[decisoes-materiais-rag#DM-02 — Modelo de versões do material e vínculo estrito do índice RAG (RN-09 e RN-10)\|DM-02]] |
 | `M-05` | Todo `RAGIndexHeader` e `DocumentChunk` está estritamente vinculado ao par `(materialId, versionNumber)`. Chunks de versões antigas jamais são retornados em buscas. | `RAGRetrievalService` | [[SRS#RN-09 — Índice por versão\|RN-09]] |
