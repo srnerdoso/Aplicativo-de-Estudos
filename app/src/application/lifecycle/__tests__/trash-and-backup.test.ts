@@ -118,7 +118,7 @@ describe('Issue #43: Trash, Restore, Permanent Delete with Tombstone & Atomic Ba
 
     expect(await root.repositories.question.findById('q-purge')).toBeNull();
     const tombstones = await root.repositories.sync.listTombstones();
-    expect(tombstones.some((t) => t.entityType === 'question' && t.entityId === 'q-purge')).toBe(true);
+    expect(tombstones.some((t) => t.entityType === 'questions' && t.entityId === 'q-purge')).toBe(true);
   });
 
   it('creates manual backup snapshots (UC-51) and restores with mandatory pre_restore snapshot (UC-53 / L-09 / L-10)', async () => {

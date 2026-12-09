@@ -133,12 +133,14 @@ describe('SqliteSyncRepository (BC-07)', () => {
     const t1: Tombstone = {
       entityType: 'questions',
       entityId: 'q-1',
+      lastRevision: '1',
       deletedAt: '2026-01-01T10:00:00.000Z',
       deletedByDeviceId: 'dev-a',
     };
     const t2: Tombstone = {
       entityType: 'disciplines',
       entityId: 'd-1',
+      lastRevision: '1',
       deletedAt: '2026-01-02T10:00:00.000Z',
       deletedByDeviceId: 'dev-b',
     };
@@ -161,6 +163,7 @@ describe('SqliteSyncRepository (BC-07)', () => {
       id: 'conf-1',
       entityType: 'questions',
       entityId: 'q-42',
+      conflictKind: 'concurrent_edit',
       localRevision: 'rev-local-2',
       remoteRevision: 'rev-remote-3',
       localPayloadJson: '{"prompt":"Local"}',
