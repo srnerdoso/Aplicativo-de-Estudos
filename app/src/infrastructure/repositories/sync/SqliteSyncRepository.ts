@@ -303,18 +303,20 @@ const PRIMARY_SYNCABLE_TABLES: Readonly<Record<string, PrimaryTableSchema>> = {
       'updated_at',
     ],
   },
-  sync_conflicts: {
+  synced_settings: {
     primaryKey: ['id'],
     columns: [
       'id',
-      'entity_type',
-      'entity_id',
-      'local_payload_json',
-      'remote_payload_json',
-      'base_payload_json',
-      'resolution_status',
-      'detected_at',
-      'resolved_at',
+      'active_ai_provider_id',
+      'global_ai_model_id',
+      'default_correction_timing',
+      'weak_point_config_json',
+      'trash_retention_days',
+      'auto_sync_enabled',
+      'rag_auto_index_enabled',
+      'notifications_enabled',
+      'daily_target_minutes',
+      'daily_question_goal',
       'sync_revision',
       'sync_base_revision',
       'sync_content_hash',
@@ -336,6 +338,7 @@ const DATA_ENTITY_TABLES = [
   'study_materials',
   'skills',
   'ai_conversations',
+  'synced_settings',
 ] as const;
 
 function buildEntityId(table: string, row: Record<string, unknown>): string {
@@ -350,26 +353,32 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
   async recordTombstone(tombstone: Tombstone, txId?: string | null): Promise<void> {
     SyncEngineService.assertSyncableEntityType(tombstone.entityType);
     const now = new Date().toISOString();
+    const lastRev = tombstone.lastRevision || '1';
     await this.db.execute(
       `INSERT INTO sync_tombstones (
         entity_type,
         entity_id,
+        last_revision,
         deleted_at,
         deleted_by_device_id,
         sync_revision,
         sync_base_revision,
         sync_content_hash,
         updated_at
-      ) VALUES (?, ?, ?, ?, '1', '0', '', ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, '0', '', ?)
       ON CONFLICT(entity_type, entity_id) DO UPDATE SET
+        last_revision = excluded.last_revision,
         deleted_at = excluded.deleted_at,
         deleted_by_device_id = excluded.deleted_by_device_id,
+        sync_revision = excluded.sync_revision,
         updated_at = excluded.updated_at`,
       [
         tombstone.entityType,
         tombstone.entityId,
+        lastRev,
         tombstone.deletedAt,
         tombstone.deletedByDeviceId,
+        lastRev,
         now,
       ],
       txId,
@@ -378,16 +387,16 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
 
   async listTombstones(since?: string, txId?: string | null): Promise<Tombstone[]> {
     const rows = since
-      ? await this.db.query<TombstoneRow>(
-          `SELECT entity_type, entity_id, deleted_at, deleted_by_device_id
+      ? await this.db.query<TombstoneRow & { last_revision?: string; sync_revision?: string }>(
+          `SELECT entity_type, entity_id, COALESCE(NULLIF(last_revision, ''), sync_revision, '') AS last_revision, deleted_at, deleted_by_device_id
            FROM sync_tombstones
            WHERE deleted_at >= ?
            ORDER BY deleted_at ASC`,
           [since],
           txId,
         )
-      : await this.db.query<TombstoneRow>(
-          `SELECT entity_type, entity_id, deleted_at, deleted_by_device_id
+      : await this.db.query<TombstoneRow & { last_revision?: string; sync_revision?: string }>(
+          `SELECT entity_type, entity_id, COALESCE(NULLIF(last_revision, ''), sync_revision, '') AS last_revision, deleted_at, deleted_by_device_id
            FROM sync_tombstones
            ORDER BY deleted_at ASC`,
           [],
@@ -397,6 +406,7 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
     return rows.map((r) => ({
       entityType: r.entity_type,
       entityId: r.entity_id,
+      lastRevision: r.last_revision ?? r.sync_revision ?? '',
       deletedAt: r.deleted_at,
       deletedByDeviceId: r.deleted_by_device_id,
     }));
@@ -411,6 +421,7 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
         id,
         entity_type,
         entity_id,
+        conflict_kind,
         local_payload_json,
         remote_payload_json,
         base_payload_json,
@@ -421,10 +432,12 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
         sync_base_revision,
         sync_content_hash,
         updated_at
-      ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, '', ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
       ON CONFLICT(id) DO UPDATE SET
+        conflict_kind = excluded.conflict_kind,
         local_payload_json = excluded.local_payload_json,
         remote_payload_json = excluded.remote_payload_json,
+        base_payload_json = excluded.base_payload_json,
         resolution_status = excluded.resolution_status,
         resolved_at = excluded.resolved_at,
         sync_revision = excluded.sync_revision,
@@ -434,8 +447,10 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
         conflict.id,
         conflict.entityType,
         conflict.entityId,
+        conflict.conflictKind ?? 'concurrent_edit',
         conflict.localPayloadJson,
         conflict.remotePayloadJson,
+        conflict.basePayloadJson ?? null,
         resolutionStatus,
         conflict.detectedAt,
         conflict.resolvedAt ?? null,
@@ -570,15 +585,66 @@ export class SqliteSyncRepository implements ISyncRepository, ISyncLocalStatePor
     return items;
   }
 
-  private mapConflictRow(row: ConflictRow): SyncConflict {
+  async deleteLocalItem(
+    entityType: string,
+    entityId: string,
+    txId?: string | null,
+  ): Promise<{ filePath?: string; contentSha256?: string } | void> {
+    SyncEngineService.assertSyncableEntityType(entityType);
+    const schema = PRIMARY_SYNCABLE_TABLES[entityType];
+    if (!schema) return;
+
+    let materialInfo: { filePath?: string; contentSha256?: string } | undefined;
+    if (entityType === 'study_materials') {
+      const rows = await this.db.query<{ file_path?: string; content_sha256?: string }>(
+        `SELECT file_path, content_sha256 FROM study_materials WHERE id = ? LIMIT 1`,
+        [entityId],
+        txId,
+      );
+      materialInfo = {
+        filePath: rows[0]?.file_path,
+        contentSha256: rows[0]?.content_sha256,
+      };
+    }
+
+    const pkCols = schema.primaryKey;
+    const pkVals = pkCols.length === 1 ? [entityId] : entityId.split(':');
+    const whereClause = pkCols.map((c) => `${c} = ?`).join(' AND ');
+    await this.db.execute(`DELETE FROM ${entityType} WHERE ${whereClause}`, pkVals, txId);
+
+    return materialInfo;
+  }
+
+  async isMaterialShaReferenced(
+    contentSha256: string,
+    excludeMaterialId?: string,
+    txId?: string | null,
+  ): Promise<boolean> {
+    const rows = excludeMaterialId
+      ? await this.db.query<{ cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM study_materials WHERE content_sha256 = ? AND id != ?`,
+          [contentSha256, excludeMaterialId],
+          txId,
+        )
+      : await this.db.query<{ cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM study_materials WHERE content_sha256 = ?`,
+          [contentSha256],
+          txId,
+        );
+    return Number(rows[0]?.cnt ?? 0) > 0;
+  }
+
+  private mapConflictRow(row: ConflictRow & { conflict_kind?: string; base_payload_json?: string | null }): SyncConflict {
     return {
       id: row.id,
       entityType: row.entity_type,
       entityId: row.entity_id,
+      conflictKind: row.conflict_kind === 'edit_vs_delete' ? 'edit_vs_delete' : 'concurrent_edit',
       localRevision: row.sync_base_revision ?? '0',
       remoteRevision: row.sync_revision,
       localPayloadJson: row.local_payload_json,
       remotePayloadJson: row.remote_payload_json,
+      basePayloadJson: row.base_payload_json ?? null,
       detectedAt: row.detected_at,
       resolvedAt: row.resolved_at,
     };

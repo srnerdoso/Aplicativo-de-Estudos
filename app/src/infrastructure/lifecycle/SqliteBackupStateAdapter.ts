@@ -21,7 +21,7 @@ const PRIMARY_TABLES_INSERT_ORDER = [
   'skills',
   'ai_conversations',
   'sync_tombstones',
-  'sync_conflicts',
+  'synced_settings',
 ] as const;
 
 type TableRowsMap = Record<string, Record<string, unknown>[]>;

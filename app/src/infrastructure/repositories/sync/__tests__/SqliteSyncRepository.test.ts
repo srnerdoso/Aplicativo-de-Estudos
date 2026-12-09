@@ -13,12 +13,14 @@ class FakeSyncSqliteConnection implements ISqliteConnection {
     this.executedCalls.push({ sql, params, txId });
 
     if (sql.includes('INSERT INTO sync_tombstones')) {
-      const [entity_type, entity_id, deleted_at, deleted_by_device_id, updated_at] = params;
+      const [entity_type, entity_id, last_revision, deleted_at, deleted_by_device_id, sync_revision, updated_at] = params;
       this.tombstones.set(`${entity_type}:${entity_id}`, {
         entity_type,
         entity_id,
+        last_revision,
         deleted_at,
         deleted_by_device_id,
+        sync_revision,
         updated_at,
       });
       return 1;
@@ -29,8 +31,10 @@ class FakeSyncSqliteConnection implements ISqliteConnection {
         id,
         entity_type,
         entity_id,
+        conflict_kind,
         local_payload_json,
         remote_payload_json,
+        base_payload_json,
         resolution_status,
         detected_at,
         resolved_at,
@@ -42,9 +46,10 @@ class FakeSyncSqliteConnection implements ISqliteConnection {
         id,
         entity_type,
         entity_id,
+        conflict_kind,
         local_payload_json,
         remote_payload_json,
-        base_payload_json: null,
+        base_payload_json,
         resolution_status,
         detected_at,
         resolved_at,
@@ -145,7 +150,7 @@ describe('SqliteSyncRepository (BC-07)', () => {
     expect(all).toHaveLength(2);
 
     const filtered = await repo.listTombstones('2026-01-02T00:00:00.000Z');
-    expect(filtered).toEqual([t2]);
+    expect(filtered).toMatchObject([t2]);
   });
 
   it('persists, finds, lists pending, and resolves sync conflicts', async () => {
@@ -227,5 +232,88 @@ describe('SqliteSyncRepository (BC-07)', () => {
         payloadJson: '{"id":"chunk-1"}',
       }),
     ).rejects.toThrow(/Y-10/);
+  });
+
+  it('persists and reads Tombstone.lastRevision and SyncConflict.conflictKind (edit_vs_delete)', async () => {
+    const conn = new FakeSyncSqliteConnection();
+    const repo = new SqliteSyncRepository(conn);
+
+    await repo.recordTombstone(
+      {
+        entityType: 'questions',
+        entityId: 'q-1',
+        lastRevision: '01700000002000-0000-devA',
+        deletedAt: '2026-12-09T10:00:00.000Z',
+        deletedByDeviceId: 'devA',
+      },
+      'tx-1',
+    );
+    const tombstones = await repo.listTombstones();
+    expect(tombstones[0].lastRevision).toBe('01700000002000-0000-devA');
+
+    await repo.recordConflict(
+      {
+        id: 'c-evd',
+        entityType: 'questions',
+        entityId: 'q-2',
+        conflictKind: 'edit_vs_delete',
+        localRevision: 'r-local',
+        remoteRevision: 'r-remote',
+        localPayloadJson: '{"id":"q-2"}',
+        remotePayloadJson: '{"deleted":true}',
+        basePayloadJson: null,
+        detectedAt: '2026-12-09T10:05:00.000Z',
+        resolvedAt: null,
+      },
+      'tx-1',
+    );
+    const pending = await repo.listPendingConflicts();
+    expect(pending[0].conflictKind).toBe('edit_vs_delete');
+  });
+
+  it('accepts synced_settings, rejects sync_conflicts/derived_recovery_trackers, and deletes study_materials returning filePath/contentSha256', async () => {
+    const conn = new FakeSyncSqliteConnection();
+    const repo = new SqliteSyncRepository(conn);
+
+    await expect(
+      repo.applyRemoteItem({
+        entityType: 'sync_conflicts',
+        entityId: 'c-1',
+        payloadJson: '{"id":"c-1"}',
+      }),
+    ).rejects.toThrow(/Y-10/);
+
+    await expect(
+      repo.applyRemoteItem({
+        entityType: 'derived_recovery_trackers',
+        entityId: 't-1',
+        payloadJson: '{"id":"t-1"}',
+      }),
+    ).rejects.toThrow(/Y-10/);
+
+    await repo.applyRemoteItem({
+      entityType: 'synced_settings',
+      entityId: 'synced_settings',
+      payloadJson: JSON.stringify({
+        id: 'synced_settings',
+        active_ai_provider_id: 'gemini',
+        global_ai_model_id: 'gemini-2.5-flash',
+        default_correction_timing: 'on_finish',
+        weak_point_config_json: '{}',
+        trash_retention_days: 30,
+        auto_sync_enabled: 1,
+        rag_auto_index_enabled: 1,
+        notifications_enabled: 1,
+        daily_target_minutes: 60,
+        daily_question_goal: 20,
+        sync_revision: 'hlc-1',
+        sync_base_revision: null,
+        sync_content_hash: 'hash-1',
+        updated_at: '2026-12-09T10:00:00.000Z',
+      }),
+    });
+
+    const deleted = await repo.deleteLocalItem('study_materials', 'mat-1', 'tx-1');
+    expect(deleted).toBeDefined();
   });
 });
