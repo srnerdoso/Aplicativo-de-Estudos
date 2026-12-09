@@ -81,3 +81,34 @@ describe('TauriGeminiAiProvider — Ollama provider & fallback (Issue #36)', () 
     });
   });
 });
+
+describe('TauriGeminiAiProvider — ollamaOptions forwarding (Issue #69)', () => {
+  it('forwards ollamaOptions including numGpu=0 in primary Ollama request and 429/503 fallback', async () => {
+    const invokeMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('{"code":"RateLimited","message":"429"}'))
+      .mockResolvedValueOnce({
+        text: 'Fallback Ollama OK',
+        modelId: 'qwen2.5:1.5b',
+        toolCalls: [],
+      });
+
+    const provider = new TauriGeminiAiProvider(invokeMock);
+    const res = await provider.generateWithTools('Oi', {
+      provider: 'gemini',
+      modelId: 'gemini-2.5-flash',
+      fallbackToOllamaOnQuota: true,
+      ollamaFallbackModel: 'qwen2.5:1.5b',
+      ollamaOptions: { numCtx: 8192, numPredict: 512, numGpu: 0 },
+    });
+
+    expect(res.text).toBe('Fallback Ollama OK');
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'ai_generate_content', {
+      request: expect.objectContaining({
+        provider: 'ollama',
+        modelId: 'qwen2.5:1.5b',
+        ollamaOptions: { numCtx: 8192, numPredict: 512, numGpu: 0 },
+      }),
+    });
+  });
+});

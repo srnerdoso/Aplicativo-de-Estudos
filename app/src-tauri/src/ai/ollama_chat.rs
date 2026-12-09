@@ -1,6 +1,6 @@
 use crate::ai::gemini_chat::{
     AiCommandError, AiErrorCode, GenerateContentRequest, GenerateContentResponse, GenerateFuture,
-    GenerateTransport, StreamChunk, ToolCallPayload,
+    GenerateTransport, OllamaOptionsInput, StreamChunk, ToolCallPayload,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -11,6 +11,43 @@ use std::time::Duration;
 pub const DEFAULT_OLLAMA_BASE_URL: &str = "http://localhost:11434";
 pub const OLLAMA_GENERATE_TIMEOUT_SECS: u64 = 120;
 pub const OLLAMA_TAGS_TIMEOUT_SECS: u64 = 10;
+pub const DEFAULT_OLLAMA_NUM_CTX: u32 = 4096;
+pub const DEFAULT_OLLAMA_NUM_PREDICT: u32 = 1024;
+pub const OLLAMA_NUM_CTX_MIN: u32 = 512;
+pub const OLLAMA_NUM_CTX_MAX: u32 = 131072;
+pub const OLLAMA_NUM_PREDICT_MIN: u32 = 64;
+pub const OLLAMA_NUM_PREDICT_MAX: u32 = 16384;
+pub const OLLAMA_NUM_THREAD_MIN: u32 = 1;
+pub const OLLAMA_NUM_THREAD_MAX: u32 = 128;
+pub const OLLAMA_NUM_GPU_MAX: u32 = 999;
+
+pub fn build_ollama_options_value(input: Option<&OllamaOptionsInput>) -> Value {
+    let num_ctx = input
+        .and_then(|o| o.num_ctx)
+        .unwrap_or(DEFAULT_OLLAMA_NUM_CTX)
+        .clamp(OLLAMA_NUM_CTX_MIN, OLLAMA_NUM_CTX_MAX);
+    let num_predict = input
+        .and_then(|o| o.num_predict)
+        .unwrap_or(DEFAULT_OLLAMA_NUM_PREDICT)
+        .clamp(OLLAMA_NUM_PREDICT_MIN, OLLAMA_NUM_PREDICT_MAX);
+
+    let mut map = serde_json::Map::new();
+    map.insert("num_ctx".to_string(), json!(num_ctx));
+    map.insert("num_predict".to_string(), json!(num_predict));
+
+    if let Some(num_thread) = input.and_then(|o| o.num_thread) {
+        map.insert(
+            "num_thread".to_string(),
+            json!(num_thread.clamp(OLLAMA_NUM_THREAD_MIN, OLLAMA_NUM_THREAD_MAX)),
+        );
+    }
+
+    if let Some(num_gpu) = input.and_then(|o| o.num_gpu) {
+        map.insert("num_gpu".to_string(), json!(num_gpu.min(OLLAMA_NUM_GPU_MAX)));
+    }
+
+    Value::Object(map)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -164,7 +201,8 @@ pub fn build_ollama_chat_payload(request: &GenerateContentRequest, include_tools
     let mut payload = json!({
         "model": request.model_id.trim(),
         "messages": messages,
-        "stream": false
+        "stream": false,
+        "options": build_ollama_options_value(request.ollama_options.as_ref())
     });
 
     if include_tools && !request.tool_declarations.is_empty() {
@@ -488,7 +526,7 @@ pub fn map_ollama_http_error(status: reqwest::StatusCode, raw_body: &str) -> AiC
         ),
         408 | 504 => AiCommandError::new(
             AiErrorCode::Timeout,
-            "O Ollama local demorou mais do que o esperado para responder. Tente novamente.",
+            "O Ollama local demorou mais do que o esperado para responder. Reduza num_ctx ou num_predict nas configurações avançadas em Sync & Ajustes e tente novamente.",
         ),
         500 | 502 | 503 => AiCommandError::new(
             AiErrorCode::ServerUnavailable,
@@ -615,7 +653,7 @@ impl GenerateTransport for OllamaChatClient {
                     if e.is_timeout() {
                         AiCommandError::new(
                             AiErrorCode::Timeout,
-                            "O Ollama local demorou mais do que o esperado para responder. Tente novamente.",
+                            "O Ollama local demorou mais do que o esperado para responder. Reduza num_ctx ou num_predict nas configurações avançadas em Sync & Ajustes e tente novamente.",
                         )
                     } else {
                         AiCommandError::new(
@@ -682,6 +720,68 @@ mod tests {
     use super::*;
     use crate::ai::gemini_chat::{ChatTurnInput, RagContextChunkInput, ToolDeclarationInput};
     use std::sync::Mutex;
+
+    #[test]
+    fn build_ollama_chat_payload_always_includes_safe_default_options() {
+        let req = GenerateContentRequest {
+            model_id: "qwen2.5:1.5b".to_string(),
+            system_instruction: "Tutor".to_string(),
+            user_prompt: "Oi".to_string(),
+            history: vec![],
+            rag_context: vec![],
+            tool_declarations: vec![],
+            tool_turns: vec![],
+            provider: Some("ollama".to_string()),
+            ollama_base_url: None,
+            ollama_options: None,
+        };
+
+        let payload = build_ollama_chat_payload(&req, false);
+        assert_eq!(payload["options"]["num_ctx"], DEFAULT_OLLAMA_NUM_CTX);
+        assert_eq!(payload["options"]["num_predict"], DEFAULT_OLLAMA_NUM_PREDICT);
+        assert!(payload["options"].get("num_thread").is_none());
+        assert!(payload["options"].get("num_gpu").is_none());
+
+        let stream_payload = build_ollama_chat_stream_payload(&req, false);
+        assert_eq!(stream_payload["stream"], true);
+        assert_eq!(stream_payload["options"]["num_ctx"], DEFAULT_OLLAMA_NUM_CTX);
+        assert_eq!(stream_payload["options"]["num_predict"], DEFAULT_OLLAMA_NUM_PREDICT);
+    }
+
+    #[test]
+    fn build_ollama_options_applies_overrides_preserves_zero_gpu_and_clamps_bounds() {
+        let opts = OllamaOptionsInput {
+            num_ctx: Some(8192),
+            num_predict: Some(2048),
+            num_thread: Some(6),
+            num_gpu: Some(0),
+        };
+        let resolved = build_ollama_options_value(Some(&opts));
+        assert_eq!(resolved["num_ctx"], 8192);
+        assert_eq!(resolved["num_predict"], 2048);
+        assert_eq!(resolved["num_thread"], 6);
+        assert_eq!(resolved["num_gpu"], 0);
+
+        let extreme = OllamaOptionsInput {
+            num_ctx: Some(10),
+            num_predict: Some(999_999),
+            num_thread: Some(0),
+            num_gpu: Some(5000),
+        };
+        let clamped = build_ollama_options_value(Some(&extreme));
+        assert_eq!(clamped["num_ctx"], OLLAMA_NUM_CTX_MIN);
+        assert_eq!(clamped["num_predict"], OLLAMA_NUM_PREDICT_MAX);
+        assert_eq!(clamped["num_thread"], OLLAMA_NUM_THREAD_MIN);
+        assert_eq!(clamped["num_gpu"], OLLAMA_NUM_GPU_MAX);
+    }
+
+    #[test]
+    fn map_ollama_timeout_error_includes_actionable_resource_guidance() {
+        let err = map_ollama_http_error(reqwest::StatusCode::GATEWAY_TIMEOUT, "");
+        assert_eq!(err.code, AiErrorCode::Timeout);
+        assert!(err.message.contains("num_ctx") || err.message.contains("num_predict"));
+        assert!(err.message.contains("Sync & Ajustes"));
+    }
 
     struct SequencedMockTransport {
         responses: Mutex<Vec<Result<String, AiCommandError>>>,
@@ -782,6 +882,7 @@ mod tests {
             tool_turns: vec![],
             provider: Some("ollama".to_string()),
             ollama_base_url: None,
+            ollama_options: None,
         };
 
         let payload = build_ollama_chat_payload(&req, true);
@@ -815,6 +916,7 @@ mod tests {
                 tool_turns: vec![],
                 provider: Some("ollama".to_string()),
                 ollama_base_url: Some("http://127.0.0.1:11434".to_string()),
+                ollama_options: None,
             };
 
             let transport = SequencedMockTransport::new(vec![
@@ -885,6 +987,7 @@ mod tests {
                 tool_turns: vec![],
                 provider: Some("ollama".to_string()),
                 ollama_base_url: Some("http://127.0.0.1:11434".to_string()),
+                ollama_options: None,
             };
 
             let ndjson = concat!(

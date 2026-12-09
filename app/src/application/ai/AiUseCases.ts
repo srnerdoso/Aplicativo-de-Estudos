@@ -6,6 +6,7 @@ import {
   IAiProviderPort,
   IConversationRepository,
   ISkillRepository,
+  OllamaInferenceOptions,
 } from '../../domain/ai/IAiRepositories';
 import {
   AntiSpoilerPolicy,
@@ -129,6 +130,7 @@ export interface SendMessageInput {
   ollamaBaseUrl?: string;
   fallbackToOllamaOnQuota?: boolean;
   ollamaFallbackModel?: string;
+  ollamaOptions?: OllamaInferenceOptions;
   skillIds?: ReadonlyArray<string>;
   ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
   attemptContext?: {
@@ -462,6 +464,11 @@ export const BUILTIN_SKILLS_SEED: ReadonlyArray<Omit<RegisterSkillInput, 'isBuil
 ];
 
 const MAX_TOOL_CALL_ITERATIONS = 4;
+export const MAX_LOCAL_TOOL_CALL_ITERATIONS = 2;
+export const MAX_LOCAL_HISTORY_TURNS = 6;
+export const LOCAL_RAG_MAX_CHUNKS = 3;
+export const LOCAL_RAG_MAX_EXCERPT_CHARS = 800;
+export const LOCAL_TITLE_MAX_PREDICT_TOKENS = 64;
 const SPOILER_RESTRICTED_TOOLS = new Set(['search_questions', 'get_question']);
 let messageIdSequence = 0;
 
@@ -502,6 +509,7 @@ export class AiApplicationService {
       maxTokenBudget?: number;
       modelId?: string;
       provider?: 'gemini' | 'ollama';
+      ollamaOptions?: OllamaInferenceOptions;
       ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
     },
   ) {
@@ -514,6 +522,7 @@ export class AiApplicationService {
       maxTokenBudget: options?.maxTokenBudget,
       modelId: options?.modelId,
       provider: options?.provider,
+      ollamaOptions: options?.ollamaOptions,
       slices: {
         ragChunks: options?.ragContext,
       },
@@ -598,6 +607,18 @@ export class AiApplicationService {
 
     const effectiveAllowedSet = new Set<string>(effectiveAllowedTools);
 
+    const isLocalOllama = input.provider === 'ollama';
+    const historyLimit = isLocalOllama ? MAX_LOCAL_HISTORY_TURNS : 12;
+    const effectiveRagContext =
+      isLocalOllama &&
+      (input.ollamaOptions?.numCtx ?? 4096) <= 4096 &&
+      input.ragContext
+        ? input.ragContext.slice(0, LOCAL_RAG_MAX_CHUNKS).map((chunk) => ({
+            ...chunk,
+            excerpt: chunk.excerpt.slice(0, LOCAL_RAG_MAX_EXCERPT_CHARS),
+          }))
+        : input.ragContext;
+
     const existingConv = await this.convRepo.findById(input.conversationId);
     const history = existingConv
       ? existingConv.messages
@@ -605,7 +626,7 @@ export class AiApplicationService {
             (m): m is ChatMessage & { role: 'user' | 'assistant' } =>
               m.role === 'user' || m.role === 'assistant',
           )
-          .slice(-12)
+          .slice(-historyLimit)
           .map((m) => ({ role: m.role, content: m.content }))
       : [];
 
@@ -622,8 +643,10 @@ export class AiApplicationService {
       });
 
       const toolTurns: AiToolTurn[] = [];
+      const maxIterations = isLocalOllama ? MAX_LOCAL_TOOL_CALL_ITERATIONS : MAX_TOOL_CALL_ITERATIONS;
+      let lastToolSignature: string | null = null;
 
-      for (let iteration = 0; iteration < MAX_TOOL_CALL_ITERATIONS; iteration++) {
+      for (let iteration = 0; iteration < maxIterations; iteration++) {
         const thinkingStepId = `thinking-${iteration}`;
         const thinkingLabel =
           iteration === 0 ? 'Analisando sua solicitação...' : 'Sintetizando resposta...';
@@ -647,8 +670,9 @@ export class AiApplicationService {
             ...(input.ollamaFallbackModel
               ? { ollamaFallbackModel: input.ollamaFallbackModel }
               : {}),
+            ...(input.ollamaOptions ? { ollamaOptions: input.ollamaOptions } : {}),
             ...(history.length > 0 ? { history } : {}),
-            ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+            ...(effectiveRagContext ? { ragContext: effectiveRagContext } : {}),
             toolDeclarations,
             ...(toolTurns.length > 0 ? { toolTurns } : {}),
           });
@@ -660,10 +684,18 @@ export class AiApplicationService {
             status: 'done',
           });
         } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          const isTimeoutErr =
+            errMsg.includes('Timeout') ||
+            errMsg.toLowerCase().includes('tempo limite') ||
+            errMsg.toLowerCase().includes('demorou mais');
           emitActivityStep(input.onStep, {
             id: thinkingStepId,
             kind: 'thinking',
-            label: 'Erro ao consultar o modelo de IA',
+            label:
+              isLocalOllama && isTimeoutErr
+                ? 'Tempo limite excedido no Ollama local'
+                : 'Erro ao consultar o modelo de IA',
             status: 'error',
           });
           throw err;
@@ -676,6 +708,19 @@ export class AiApplicationService {
         if (!providerResponse.toolCalls || providerResponse.toolCalls.length === 0) {
           break;
         }
+
+        const currentSignature = providerResponse.toolCalls
+          .map((c) => `${c.name}:${JSON.stringify(c.args ?? {})}`)
+          .sort()
+          .join('|');
+        if (isLocalOllama && lastToolSignature !== null && currentSignature === lastToolSignature) {
+          if (aiReply.trim().length === 0) {
+            aiReply =
+              'O modelo local atingiu o limite de consultas repetidas. Tente reformular a pergunta ou aumentar num_ctx nas configurações avançadas do Ollama.';
+          }
+          break;
+        }
+        lastToolSignature = currentSignature;
 
         const turnResults: AiToolResult[] = [];
 
@@ -829,8 +874,17 @@ export class AiApplicationService {
         aiReply = await this.aiProvider.generateResponse(input.userMessage, {
           systemInstruction,
           ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(input.provider ? { provider: input.provider } : {}),
+          ...(input.ollamaBaseUrl ? { ollamaBaseUrl: input.ollamaBaseUrl } : {}),
+          ...(input.fallbackToOllamaOnQuota
+            ? { fallbackToOllamaOnQuota: input.fallbackToOllamaOnQuota }
+            : {}),
+          ...(input.ollamaFallbackModel
+            ? { ollamaFallbackModel: input.ollamaFallbackModel }
+            : {}),
+          ...(input.ollamaOptions ? { ollamaOptions: input.ollamaOptions } : {}),
           ...(history.length > 0 ? { history } : {}),
-          ...(input.ragContext ? { ragContext: input.ragContext } : {}),
+          ...(effectiveRagContext ? { ragContext: effectiveRagContext } : {}),
         });
         emitActivityStep(input.onStep, {
           id: 'thinking-0',
@@ -934,6 +988,7 @@ export class AiApplicationService {
     ollamaBaseUrl?: string;
     fallbackToOllamaOnQuota?: boolean;
     ollamaFallbackModel?: string;
+    ollamaOptions?: OllamaInferenceOptions;
     spoilerProtectionActive?: boolean;
   }): Promise<string | null> {
     if (input.spoilerProtectionActive) {
@@ -963,6 +1018,16 @@ export class AiApplicationService {
           ? { fallbackToOllamaOnQuota: input.fallbackToOllamaOnQuota }
           : {}),
         ...(input.ollamaFallbackModel ? { ollamaFallbackModel: input.ollamaFallbackModel } : {}),
+        ...(input.provider === 'ollama'
+          ? {
+              ollamaOptions: {
+                ...input.ollamaOptions,
+                numPredict: Math.min(input.ollamaOptions?.numPredict ?? 1024, LOCAL_TITLE_MAX_PREDICT_TOKENS),
+              },
+            }
+          : input.ollamaOptions
+            ? { ollamaOptions: input.ollamaOptions }
+            : {}),
       });
 
       const sanitized = sanitizeAiGeneratedTitle(rawTitle, {

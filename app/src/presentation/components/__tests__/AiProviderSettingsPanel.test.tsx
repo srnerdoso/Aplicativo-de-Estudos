@@ -238,3 +238,62 @@ describe('App sync_settings — AiProviderSettingsPanel integration (#65)', () =
     expect(html).not.toContain('Ocultar');
   });
 });
+
+import { parseOptionalOllamaInt } from '../AiProviderSettingsPanel';
+
+describe('AiProviderSettingsPanel — Ollama Advanced Settings (Issue #69)', () => {
+  const baseProps = {
+    aiProvider: 'ollama' as const,
+    ollamaBaseUrl: 'http://localhost:11434',
+    ollamaModel: 'qwen2.5:1.5b',
+    ollamaModels: [],
+    isLoadingOllamaModels: false,
+    ollamaError: null,
+    ollamaFallbackOnQuota: false,
+    ollamaOptions: { numCtx: 4096, numPredict: 1024, numGpu: 0 },
+    aiApiTier: 'free' as const,
+    globalAiModel: 'gemini-2.5-flash',
+    availableAiModels: [],
+    hasConfiguredAiKey: false,
+    apiKeyInput: '',
+    credentialError: null,
+    apiKeyFeedback: null,
+    onChangeAiProvider: () => {},
+    onChangeOllamaBaseUrl: () => {},
+    onChangeOllamaModel: () => {},
+    onRefreshOllamaModels: () => {},
+    onToggleOllamaFallback: () => {},
+    onChangeAiApiTier: () => {},
+    onChangeGlobalAiModel: () => {},
+    onChangeApiKeyInput: () => {},
+    onSaveApiKey: () => {},
+    onRemoveApiKey: () => {},
+  };
+
+  it('renders collapsed <details id="ollama-advanced-settings"> in Ollama mode with numGpu=0', () => {
+    const html = renderToStaticMarkup(<AiProviderSettingsPanel {...baseProps} />);
+    expect(html).toContain('id="ollama-advanced-settings"');
+    expect(html).not.toContain('<details id="ollama-advanced-settings" open');
+    expect(html).toContain('Configurações avançadas do modelo local');
+    expect(html).toContain('id="ollama-num-gpu-input"');
+    expect(html).toContain('value="0"');
+  });
+
+  it('hides ollama-advanced-settings in Gemini mode without fallback', () => {
+    const html = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...baseProps}
+        aiProvider="gemini"
+        ollamaFallbackOnQuota={false}
+      />
+    );
+    expect(html).not.toContain('id="ollama-advanced-settings"');
+  });
+
+  it('parseOptionalOllamaInt parses valid integers and returns undefined for empty/invalid', () => {
+    expect(parseOptionalOllamaInt('')).toBeUndefined();
+    expect(parseOptionalOllamaInt('   ')).toBeUndefined();
+    expect(parseOptionalOllamaInt('0')).toBe(0);
+    expect(parseOptionalOllamaInt('8192')).toBe(8192);
+  });
+});

@@ -1,3 +1,4 @@
+import { OllamaInferenceOptions } from '../../../domain/ai/IAiRepositories';
 import {
   AntiSpoilerPolicy,
   Skill,
@@ -42,6 +43,7 @@ export interface OrchestratorDispatchInput {
   readonly ollamaBaseUrl?: string;
   readonly fallbackToOllamaOnQuota?: boolean;
   readonly ollamaFallbackModel?: string;
+  readonly ollamaOptions?: OllamaInferenceOptions;
   readonly attemptContext?: {
     readonly hasActiveAttempt: boolean;
     readonly activeAttemptQuestionIds: ReadonlyArray<string>;
@@ -164,6 +166,7 @@ export class OrchestratorAgent {
       ollamaBaseUrl: input.ollamaBaseUrl,
       fallbackToOllamaOnQuota: input.fallbackToOllamaOnQuota,
       ollamaFallbackModel: input.ollamaFallbackModel,
+      ollamaOptions: input.ollamaOptions,
     });
 
     return {

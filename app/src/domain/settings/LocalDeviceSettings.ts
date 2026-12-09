@@ -8,6 +8,110 @@ export type ReadingFontFamily = 'inter' | 'lexend';
 export type LocalAiProvider = 'gemini' | 'ollama';
 
 export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434';
+export const DEFAULT_OLLAMA_NUM_CTX = 4096;
+export const DEFAULT_OLLAMA_NUM_PREDICT = 1024;
+export const OLLAMA_NUM_CTX_MIN = 512;
+export const OLLAMA_NUM_CTX_MAX = 131072;
+export const OLLAMA_NUM_PREDICT_MIN = 64;
+export const OLLAMA_NUM_PREDICT_MAX = 16384;
+export const OLLAMA_NUM_THREAD_MIN = 1;
+export const OLLAMA_NUM_THREAD_MAX = 128;
+export const OLLAMA_NUM_GPU_MIN = 0;
+export const OLLAMA_NUM_GPU_MAX = 999;
+
+export interface OllamaRuntimeOptions {
+  readonly numCtx?: number;
+  readonly numPredict?: number;
+  readonly numThread?: number;
+  readonly numGpu?: number;
+}
+
+export interface ResolvedOllamaRuntimeOptions {
+  readonly numCtx: number;
+  readonly numPredict: number;
+  readonly numThread?: number;
+  readonly numGpu?: number;
+}
+
+export function createDefaultOllamaRuntimeOptions(): ResolvedOllamaRuntimeOptions {
+  return {
+    numCtx: DEFAULT_OLLAMA_NUM_CTX,
+    numPredict: DEFAULT_OLLAMA_NUM_PREDICT,
+  };
+}
+
+function validateOllamaIntBound(
+  fieldName: string,
+  value: number,
+  min: number,
+  max: number
+): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  ) {
+    throw new InvariantViolationException(
+      'UI-01',
+      `${fieldName} must be an integer between ${min} and ${max}. Received: ${value}`
+    );
+  }
+  return value;
+}
+
+export function normalizeOllamaRuntimeOptions(
+  input?: OllamaRuntimeOptions | null
+): ResolvedOllamaRuntimeOptions {
+  if (!input) {
+    return createDefaultOllamaRuntimeOptions();
+  }
+
+  const numCtx =
+    input.numCtx !== undefined
+      ? validateOllamaIntBound('numCtx', input.numCtx, OLLAMA_NUM_CTX_MIN, OLLAMA_NUM_CTX_MAX)
+      : DEFAULT_OLLAMA_NUM_CTX;
+  const numPredict =
+    input.numPredict !== undefined
+      ? validateOllamaIntBound(
+          'numPredict',
+          input.numPredict,
+          OLLAMA_NUM_PREDICT_MIN,
+          OLLAMA_NUM_PREDICT_MAX
+        )
+      : DEFAULT_OLLAMA_NUM_PREDICT;
+
+  const resolved: {
+    numCtx: number;
+    numPredict: number;
+    numThread?: number;
+    numGpu?: number;
+  } = {
+    numCtx,
+    numPredict,
+  };
+
+  if (input.numThread !== undefined) {
+    resolved.numThread = validateOllamaIntBound(
+      'numThread',
+      input.numThread,
+      OLLAMA_NUM_THREAD_MIN,
+      OLLAMA_NUM_THREAD_MAX
+    );
+  }
+
+  if (input.numGpu !== undefined) {
+    resolved.numGpu = validateOllamaIntBound(
+      'numGpu',
+      input.numGpu,
+      OLLAMA_NUM_GPU_MIN,
+      OLLAMA_NUM_GPU_MAX
+    );
+  }
+
+  return resolved;
+}
 
 export interface AccessibilityPreferences {
   themeMode: ThemeMode;
@@ -27,6 +131,7 @@ export interface LocalDeviceSettingsProps {
   ollamaBaseUrl?: string;
   ollamaModel?: string;
   ollamaFallbackOnQuota?: boolean;
+  ollamaOptions?: OllamaRuntimeOptions;
 }
 
 export class LocalDeviceSettings extends AggregateRoot<string> {
@@ -40,6 +145,7 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
   private _ollamaBaseUrl: string;
   private _ollamaModel: string;
   private _ollamaFallbackOnQuota: boolean;
+  private _ollamaOptions: ResolvedOllamaRuntimeOptions;
 
   constructor(deviceId: string, props: LocalDeviceSettingsProps) {
     if (!deviceId || typeof deviceId !== 'string' || deviceId.trim().length === 0) {
@@ -61,6 +167,7 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
     this._ollamaBaseUrl = (props.ollamaBaseUrl?.trim() || DEFAULT_OLLAMA_BASE_URL);
     this._ollamaModel = props.ollamaModel?.trim() || '';
     this._ollamaFallbackOnQuota = Boolean(props.ollamaFallbackOnQuota);
+    this._ollamaOptions = normalizeOllamaRuntimeOptions(props.ollamaOptions);
   }
 
   public get deviceId(): string {
@@ -107,6 +214,10 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
     return this._ollamaFallbackOnQuota;
   }
 
+  public get ollamaOptions(): ResolvedOllamaRuntimeOptions {
+    return { ...this._ollamaOptions };
+  }
+
   public updatePreferences(params: Partial<LocalDeviceSettingsProps>): void {
     if (params.fontScalePercent !== undefined) {
       LocalDeviceSettings.validateFontScale(params.fontScalePercent);
@@ -141,6 +252,9 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
     if (params.ollamaFallbackOnQuota !== undefined) {
       this._ollamaFallbackOnQuota = Boolean(params.ollamaFallbackOnQuota);
     }
+    if (params.ollamaOptions !== undefined) {
+      this._ollamaOptions = normalizeOllamaRuntimeOptions(params.ollamaOptions);
+    }
 
     const event: DomainEvent = {
       eventId: `evt-settings-updated-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -155,6 +269,11 @@ export class LocalDeviceSettings extends AggregateRoot<string> {
       },
     };
     this.addDomainEvent(event);
+  }
+
+  public resetOllamaOptions(): void {
+    this._ollamaOptions = createDefaultOllamaRuntimeOptions();
+    this.updatePreferences({});
   }
 
   public static createDefault(deviceId: string): LocalDeviceSettings {

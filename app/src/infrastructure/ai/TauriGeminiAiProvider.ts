@@ -8,6 +8,7 @@ import type {
   AiToolDeclaration,
   AiToolTurn,
   IAiProviderPort,
+  OllamaInferenceOptions,
 } from '../../domain/ai/IAiRepositories';
 import { DEFAULT_CURATED_GEMINI_MODEL_ID } from '../../domain/ai/curatedGeminiModels';
 
@@ -34,6 +35,7 @@ interface RustGenerateContentRequest {
   readonly toolTurns?: ReadonlyArray<AiToolTurn>;
   readonly provider?: AiProviderKind;
   readonly ollamaBaseUrl?: string;
+  readonly ollamaOptions?: OllamaInferenceOptions;
 }
 
 interface RustGenerateContentResponse {
@@ -91,6 +93,7 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
       ragContext: options?.ragContext ? [...options.ragContext] : [],
       ...(options?.provider ? { provider: options.provider } : {}),
       ...(options?.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
+      ...(options?.ollamaOptions ? { ollamaOptions: options.ollamaOptions } : {}),
       ...(options?.toolDeclarations && options.toolDeclarations.length > 0
         ? { toolDeclarations: [...options.toolDeclarations] }
         : {}),
@@ -119,6 +122,7 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
           provider: 'ollama',
           modelId: options.ollamaFallbackModel.trim(),
           ...(options.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
+          ...(options.ollamaOptions ? { ollamaOptions: options.ollamaOptions } : {}),
         };
         const fallbackResponse = await this.invokeFn<RustGenerateContentResponse>(
           'ai_generate_content',

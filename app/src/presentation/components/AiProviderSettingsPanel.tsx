@@ -1,5 +1,21 @@
 import React, { FormEvent } from 'react';
-import type { LocalAiProvider } from '../../domain/settings/LocalDeviceSettings';
+import type {
+  LocalAiProvider,
+  OllamaRuntimeOptions,
+  ResolvedOllamaRuntimeOptions,
+} from '../../domain/settings/LocalDeviceSettings';
+import {
+  DEFAULT_OLLAMA_NUM_CTX,
+  DEFAULT_OLLAMA_NUM_PREDICT,
+  OLLAMA_NUM_CTX_MIN,
+  OLLAMA_NUM_CTX_MAX,
+  OLLAMA_NUM_PREDICT_MIN,
+  OLLAMA_NUM_PREDICT_MAX,
+  OLLAMA_NUM_THREAD_MIN,
+  OLLAMA_NUM_THREAD_MAX,
+  OLLAMA_NUM_GPU_MIN,
+  OLLAMA_NUM_GPU_MAX,
+} from '../../domain/settings/LocalDeviceSettings';
 import type { AiApiTier } from '../../domain/ai/curatedGeminiModels';
 import {
   SemanticStatusBadge,
@@ -49,6 +65,7 @@ export interface AiProviderSettingsPanelProps {
   readonly isLoadingOllamaModels: boolean;
   readonly ollamaError: string | null;
   readonly ollamaFallbackOnQuota: boolean;
+  readonly ollamaOptions?: ResolvedOllamaRuntimeOptions;
   readonly aiApiTier: AiApiTier;
   readonly globalAiModel: string;
   readonly availableAiModels: readonly AiModelOption[];
@@ -61,11 +78,22 @@ export interface AiProviderSettingsPanelProps {
   readonly onChangeOllamaModel: (model: string) => void;
   readonly onRefreshOllamaModels: () => void | Promise<void>;
   readonly onToggleOllamaFallback: (enabled: boolean) => void;
+  readonly onChangeOllamaOptions?: (options: OllamaRuntimeOptions) => void;
+  readonly onResetOllamaOptions?: () => void;
   readonly onChangeAiApiTier: (tier: AiApiTier) => void;
   readonly onChangeGlobalAiModel: (model: string) => void;
   readonly onChangeApiKeyInput: (value: string) => void;
   readonly onSaveApiKey: (e: FormEvent) => void | Promise<void>;
   readonly onRemoveApiKey: () => void | Promise<void>;
+}
+
+export function parseOptionalOllamaInt(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === '' || !/^-?\d+$/.test(trimmed)) {
+    return undefined;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 export function AiProviderSettingsPanel({
@@ -76,6 +104,7 @@ export function AiProviderSettingsPanel({
   isLoadingOllamaModels,
   ollamaError,
   ollamaFallbackOnQuota,
+  ollamaOptions,
   aiApiTier,
   globalAiModel,
   availableAiModels,
@@ -88,6 +117,8 @@ export function AiProviderSettingsPanel({
   onChangeOllamaModel,
   onRefreshOllamaModels,
   onToggleOllamaFallback,
+  onChangeOllamaOptions,
+  onResetOllamaOptions,
   onChangeAiApiTier,
   onChangeGlobalAiModel,
   onChangeApiKeyInput,
@@ -178,6 +209,134 @@ export function AiProviderSettingsPanel({
           </p>
         )}
       </div>
+
+      <details
+        id="ollama-advanced-settings"
+        className="md:col-span-2 rounded-md border p-3 text-xs space-y-2"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <summary className="cursor-pointer font-semibold select-none">
+          Configurações avançadas do modelo local
+        </summary>
+        <div
+          key={JSON.stringify(ollamaOptions ?? {})}
+          className="grid grid-cols-2 gap-3 pt-2"
+        >
+          <div>
+            <label htmlFor="ollama-num-ctx-input" className="block font-medium mb-1">
+              Contexto (num_ctx)
+            </label>
+            <input
+              id="ollama-num-ctx-input"
+              type="number"
+              min={OLLAMA_NUM_CTX_MIN}
+              max={OLLAMA_NUM_CTX_MAX}
+              defaultValue={ollamaOptions?.numCtx ?? DEFAULT_OLLAMA_NUM_CTX}
+              onBlur={(e) => {
+                const parsed = parseOptionalOllamaInt(e.target.value);
+                if (parsed !== undefined) {
+                  onChangeOllamaOptions?.({ ...ollamaOptions, numCtx: parsed });
+                }
+              }}
+              className="w-full px-2 py-1.5 rounded border text-xs"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="ollama-num-predict-input" className="block font-medium mb-1">
+              Máx. tokens (num_predict)
+            </label>
+            <input
+              id="ollama-num-predict-input"
+              type="number"
+              min={OLLAMA_NUM_PREDICT_MIN}
+              max={OLLAMA_NUM_PREDICT_MAX}
+              defaultValue={ollamaOptions?.numPredict ?? DEFAULT_OLLAMA_NUM_PREDICT}
+              onBlur={(e) => {
+                const parsed = parseOptionalOllamaInt(e.target.value);
+                if (parsed !== undefined) {
+                  onChangeOllamaOptions?.({ ...ollamaOptions, numPredict: parsed });
+                }
+              }}
+              className="w-full px-2 py-1.5 rounded border text-xs"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="ollama-num-thread-input" className="block font-medium mb-1">
+              Threads CPU (num_thread, vazio = auto)
+            </label>
+            <input
+              id="ollama-num-thread-input"
+              type="number"
+              min={OLLAMA_NUM_THREAD_MIN}
+              max={OLLAMA_NUM_THREAD_MAX}
+              placeholder="Automático"
+              defaultValue={ollamaOptions?.numThread ?? ''}
+              onBlur={(e) => {
+                onChangeOllamaOptions?.({
+                  ...ollamaOptions,
+                  numThread: parseOptionalOllamaInt(e.target.value),
+                });
+              }}
+              className="w-full px-2 py-1.5 rounded border text-xs"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            />
+          </div>
+          <div>
+            <label htmlFor="ollama-num-gpu-input" className="block font-medium mb-1">
+              Camadas GPU (num_gpu, 0 = só CPU)
+            </label>
+            <input
+              id="ollama-num-gpu-input"
+              type="number"
+              min={OLLAMA_NUM_GPU_MIN}
+              max={OLLAMA_NUM_GPU_MAX}
+              placeholder="Automático"
+              defaultValue={ollamaOptions?.numGpu !== undefined ? ollamaOptions.numGpu : ''}
+              onBlur={(e) => {
+                onChangeOllamaOptions?.({
+                  ...ollamaOptions,
+                  numGpu: parseOptionalOllamaInt(e.target.value),
+                });
+              }}
+              className="w-full px-2 py-1.5 rounded border text-xs"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            />
+          </div>
+        </div>
+        <div className="pt-1 flex justify-end">
+          <button
+            id="ollama-reset-options-btn"
+            type="button"
+            onClick={() => onResetOllamaOptions?.()}
+            className="px-2.5 py-1 rounded border text-xs font-medium"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-primary)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            Restaurar padrões
+          </button>
+        </div>
+      </details>
     </div>
   );
 
