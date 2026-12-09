@@ -476,7 +476,7 @@ describe('CHALLENGER M4-2: Empirical Adversarial Stress Suite for BC-06 & BC-07'
       expect(decision.conflict?.remoteRevision).toBe(remote.syncRevision);
     });
 
-    it('Y-08: Attempts are append-only and never overwritten by remote edits', () => {
+    it('Y-08 / DY-04: Incompatible attempt mutations emit conflict_detected without overwriting local', () => {
       const local = {
         syncRevision: '01700000001000-0000-devA',
         syncBaseRevision: null,
@@ -497,10 +497,11 @@ describe('CHALLENGER M4-2: Empirical Adversarial Stress Suite for BC-06 & BC-07'
         remote,
       });
 
-      expect(decision.outcome).toBe('keep_local');
+      expect(decision.outcome).toBe('conflict_detected');
+      expect(decision.conflict?.conflictKind).toBe('concurrent_edit');
     });
 
-    it('Y-03..Y-04: Non-question entities use Last-Write-Wins (LWW) via HLC timestamp comparison', () => {
+    it('Y-04 / RN-16: Diverged non-question entities emit SyncConflict instead of silent LWW', () => {
       const older = {
         syncRevision: '01700000001000-0000-devA',
         syncBaseRevision: null,
@@ -514,23 +515,21 @@ describe('CHALLENGER M4-2: Empirical Adversarial Stress Suite for BC-06 & BC-07'
         payloadJson: '{"name":"Versão Recente"}',
       };
 
-      // Remote is newer -> apply_remote
       const decision1 = SyncEngineService.reconcileItem({
         entityType: 'disciplines',
         entityId: 'd-lww-1',
         local: older,
         remote: newer,
       });
-      expect(decision1.outcome).toBe('apply_remote');
+      expect(decision1.outcome).toBe('conflict_detected');
 
-      // Local is newer -> keep_local
-      const decision2 = SyncEngineService.reconcileItem({
+      const fastForward = SyncEngineService.reconcileItem({
         entityType: 'disciplines',
         entityId: 'd-lww-1',
-        local: newer,
-        remote: older,
+        local: older,
+        remote: { ...newer, syncBaseRevision: older.syncRevision },
       });
-      expect(decision2.outcome).toBe('keep_local');
+      expect(fastForward.outcome).toBe('apply_remote');
     });
 
     it('Y-11..Y-12: Full lifecycle of conflict recording and manual resolution via application service', async () => {
