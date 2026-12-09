@@ -41,7 +41,8 @@ import { LifecycleState } from '../../domain/shared/LifecycleState';
 import { SyncMetadata } from '../../domain/shared/SyncMetadata';
 import { IAttemptRepository } from '../../domain/simulation/IAttemptRepository';
 import { ISimulationRepository } from '../../domain/simulation/ISimulationRepository';
-import { ISyncRepository } from '../../domain/sync/ISyncRepositories';
+import { IMaterialFileCleanupPort, ISyncRepository } from '../../domain/sync/ISyncRepositories';
+import { mapTrashedEntityTypeToSyncType } from '../../domain/sync/SyncDomainModels';
 
 export type TrashedEntityType =
   | 'discipline'
@@ -89,6 +90,7 @@ export interface LifecycleServiceExtras {
   readonly backupRetentionDays?: number;
   readonly backupStatePort?: IBackupStatePort;
   readonly backupArchiveStorage?: IBackupArchiveStoragePort;
+  readonly materialFileCleanup?: IMaterialFileCleanupPort;
   readonly onAfterBackupRestore?: () => Promise<void>;
 }
 
@@ -755,43 +757,84 @@ export class LifecycleApplicationService {
    * UC-48 / L-02: Permanent deletion with Tombstone creation for sync propagation.
    */
   public async permanentlyDeleteItem(entityType: TrashedEntityType, id: string): Promise<void> {
+    let previousRevision = '';
+    let deletedMaterialFilePath: string | undefined;
+    let deletedMaterialSha256: string | undefined;
+
     await this.uow.execute(async (txId) => {
       switch (entityType) {
-        case 'discipline':
+        case 'discipline': {
+          const existing = await this.knowledgeRepo.findDisciplineById?.(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.knowledgeRepo.deleteDiscipline?.(id, txId);
           break;
-        case 'subject':
+        }
+        case 'subject': {
+          const existing = await this.knowledgeRepo.findSubjectById?.(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.knowledgeRepo.deleteSubject?.(id, txId);
           break;
-        case 'subtopic':
+        }
+        case 'subtopic': {
+          const existing = await this.knowledgeRepo.findSubtopicById?.(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.knowledgeRepo.deleteSubtopic?.(id, txId);
           break;
-        case 'question':
+        }
+        case 'question': {
+          const existing = await this.questionRepo.findById(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.questionRepo.delete(id, txId);
           break;
-        case 'simulation':
+        }
+        case 'simulation': {
+          const existing = await this.extras.simulationRepo?.findById?.(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.extras.simulationRepo?.delete(id, txId);
           break;
-        case 'attempt':
+        }
+        case 'attempt': {
+          const existing = await this.extras.attemptRepo?.findById?.(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.extras.attemptRepo?.delete(id, txId);
           break;
-        case 'study_material':
+        }
+        case 'study_material': {
+          const existing = await this.extras.studyMaterialRepo?.findById(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
+          deletedMaterialFilePath = existing?.filePath;
+          deletedMaterialSha256 = existing?.contentSha256;
           await this.extras.studyMaterialRepo?.delete(id, txId);
           break;
-        case 'skill':
+        }
+        case 'skill': {
+          const existing = await this.extras.skillRepo?.findById?.(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.extras.skillRepo?.delete(id, txId);
           break;
-        case 'ai_conversation':
+        }
+        case 'ai_conversation': {
+          const existing = await this.extras.conversationRepo?.findById?.(id);
+          previousRevision = existing?.syncMetadata?.syncRevision ?? '';
           await this.extras.conversationRepo?.delete(id, txId);
           break;
+        }
       }
 
       if (this.extras.syncRepo) {
+        const candidate = this.clock.now().toString();
+        const lastRevision =
+          !previousRevision || candidate > previousRevision
+            ? candidate
+            : `${previousRevision}~${candidate}`;
+        const syncEntityType = mapTrashedEntityTypeToSyncType(entityType);
+
         await this.extras.syncRepo.recordTombstone(
           {
-            entityType,
+            entityType: syncEntityType,
             entityId: id,
-            deletedAt: this.clock.now().toString(),
+            lastRevision,
+            deletedAt: new Date().toISOString(),
             deletedByDeviceId: this.deviceId,
           },
           txId,
@@ -799,8 +842,24 @@ export class LifecycleApplicationService {
       }
     });
 
-    if (entityType === 'study_material' && this.extras.derivedRagIndexRepo) {
-      await this.extras.derivedRagIndexRepo.deleteChunksForMaterial(id);
+    if (entityType === 'study_material') {
+      if (this.extras.derivedRagIndexRepo) {
+        await this.extras.derivedRagIndexRepo.deleteChunksForMaterial(id);
+      }
+      if (deletedMaterialFilePath && this.extras.materialFileCleanup) {
+        let stillReferenced = false;
+        if (deletedMaterialSha256 && this.extras.studyMaterialRepo?.findAll) {
+          const remaining = await this.extras.studyMaterialRepo.findAll();
+          stillReferenced = remaining.some(
+            (m) => m.id !== id && m.contentSha256 === deletedMaterialSha256,
+          );
+        }
+        if (!stillReferenced) {
+          await this.extras.materialFileCleanup.deleteMaterialFileIfUnreferenced(
+            deletedMaterialFilePath,
+          );
+        }
+      }
     }
   }
 
