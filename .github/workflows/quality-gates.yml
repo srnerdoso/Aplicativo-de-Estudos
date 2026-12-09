@@ -15,6 +15,23 @@ permissions:
   contents: read
 
 jobs:
+  # 0. Verifica se o código do app (frontend/rust) existe nesta branch
+  check-app:
+    name: "Check App Presence"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      has_frontend: ${{ steps.check.outputs.has_frontend }}
+      has_rust: ${{ steps.check.outputs.has_rust }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Check lockfiles
+        id: check
+        run: |
+          if [ -f "app/pnpm-lock.yaml" ]; then echo "has_frontend=true" >> "$GITHUB_OUTPUT"; else echo "has_frontend=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f "app/src-tauri/Cargo.lock" ]; then echo "has_rust=true" >> "$GITHUB_OUTPUT"; else echo "has_rust=false" >> "$GITHUB_OUTPUT"; fi
+
   # 1. Auditoria Formal das 27 Especificações (Wikilinks, Decisões, Casos de Uso, Invariantes e Tabelas DDL)
   docs-audit:
     name: "Docs & Specs Integrity Audit"
@@ -32,7 +49,8 @@ jobs:
   # 2. Frontend, Domínio Puro (Guardrail 1..5), Typecheck e Testes Vitest
   frontend-and-domain:
     name: "Domain Purity, Typecheck & Vitest"
-    if: hashFiles('app/pnpm-lock.yaml') != ''
+    needs: check-app
+    if: needs.check-app.outputs.has_frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -66,7 +84,8 @@ jobs:
   # 3. Core Nativo Rust / Tauri (SQLite WAL Pragmas, Keyring, Redactor & Cargo Audit)
   rust-core:
     name: "Rust Core Tests & Security Audit"
-    if: hashFiles('app/src-tauri/Cargo.lock') != ''
+    needs: check-app
+    if: needs.check-app.outputs.has_rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:

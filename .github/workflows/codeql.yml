@@ -10,13 +10,31 @@ on:
   workflow_dispatch:
 
 jobs:
+  check-app:
+    name: "Check App Presence"
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      has_frontend: ${{ steps.check.outputs.has_frontend }}
+      has_rust: ${{ steps.check.outputs.has_rust }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Check lockfiles
+        id: check
+        run: |
+          if [ -f "app/pnpm-lock.yaml" ]; then echo "has_frontend=true" >> "$GITHUB_OUTPUT"; else echo "has_frontend=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f "app/src-tauri/Cargo.lock" ]; then echo "has_rust=true" >> "$GITHUB_OUTPUT"; else echo "has_rust=false" >> "$GITHUB_OUTPUT"; fi
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: check-app
     # NOTA: O GitHub CodeQL é gratuito para repositórios públicos.
     # Esta condição garante que, enquanto o repositório estiver privado (sem licença GHAS),
     # o job seja ignorado de forma limpa (skipped) sem quebrar o CI, e passe a rodar
     # automaticamente assim que a visibilidade do repositório mudar para público.
-    if: ${{ !github.event.repository.private && ((matrix.language == 'javascript-typescript' && hashFiles('app/pnpm-lock.yaml') != '') || (matrix.language == 'rust' && hashFiles('app/src-tauri/Cargo.lock') != '')) }}
+    if: ${{ !github.event.repository.private && ((matrix.language == 'javascript-typescript' && needs.check-app.outputs.has_frontend == 'true') || (matrix.language == 'rust' && needs.check-app.outputs.has_rust == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
