@@ -117,16 +117,41 @@ describe('BC-08 Domain Models: Settings & Security', () => {
   });
 
   describe('SyncedSettings (Invariants P-01 & L-04)', () => {
-    it('creates default synced settings with valid metadata and defaults', () => {
+    it('creates default synced settings with valid metadata and defaults (excluding autoBackupFrequency per RN-22)', () => {
       const settings = SyncedSettings.createDefault('synced_settings', 'rev-001', 'hash-initial');
 
       expect(settings.id).toBe('synced_settings');
+      expect(settings.activeAiProviderId).toBe('gemini');
+      expect(settings.globalAiModelId).toBe('gemini-2.5-flash');
+      expect(settings.defaultCorrectionTiming).toBe('on_finish');
+      expect(settings.weakPointConfig.minSampleSize).toBe(3);
       expect(settings.dailyTargetMinutes).toBe(60);
       expect(settings.dailyQuestionGoal).toBe(20);
-      expect(settings.autoBackupFrequency).toBe('daily');
       expect(settings.trashRetentionDays).toBe(30);
+      expect(settings.autoSyncEnabled).toBe(true);
+      expect(settings.ragAutoIndexEnabled).toBe(true);
+      expect(settings.notificationsEnabled).toBe(true);
+      expect('autoBackupFrequency' in settings).toBe(false);
       expect(settings.syncMetadata.syncRevision).toBe('rev-001');
       expect(settings.syncMetadata.syncBaseRevision).toBeNull();
+    });
+
+    it('rejects invalid defaultCorrectionTiming or invalid weakPointConfig weights', () => {
+      const settings = SyncedSettings.createDefault('synced_settings', '01700000001000-0000-devA', 'hash-1');
+      expect(() =>
+        settings.updateSettings(
+          { defaultCorrectionTiming: 'invalid' as unknown as 'on_finish' },
+          '01700000002000-0000-devA',
+          'hash-2',
+        ),
+      ).toThrow(InvariantViolationException);
+      expect(() =>
+        settings.updateSettings(
+          { weakPointConfig: { errorRateWeight: -1, recencyWeight: 0.3, difficultyWeight: 0.2, minSampleSize: 0 } },
+          '01700000002000-0000-devA',
+          'hash-2',
+        ),
+      ).toThrow(InvariantViolationException);
     });
 
     it('updates settings, advances syncMetadata, and records domain event', () => {

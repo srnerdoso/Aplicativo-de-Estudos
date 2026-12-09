@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 const INITIAL_SCHEMA_SQL: &str = include_str!("../../migrations/V001__initial_schema.sql");
 const SYNCED_SETTINGS_SCHEMA_SQL: &str = include_str!("../../migrations/V003__synced_settings.sql");
+const V004_SYNC_ALIGNMENT_SQL: &str = include_str!("../../migrations/V004__sync_contract_alignment.sql");
 const DEFAULT_TIMEOUT_SECS: u64 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -152,7 +153,13 @@ impl SqliteDbManager {
         conn.execute_batch(INITIAL_SCHEMA_SQL)
             .map_err(|e| format!("Failed to execute V001__initial_schema.sql: {}", e))?;
 
-        // Run idempotent V002 schema alignment for pre-existing databases (Issue #55)
+        // Ensure synced_settings (V003) and derived_recovery_trackers (V004) exist
+        conn.execute_batch(SYNCED_SETTINGS_SCHEMA_SQL)
+            .map_err(|e| format!("Failed to execute V003__synced_settings.sql: {}", e))?;
+        conn.execute_batch(V004_SYNC_ALIGNMENT_SQL)
+            .map_err(|e| format!("Failed to execute V004__sync_contract_alignment.sql: {}", e))?;
+
+        // Run idempotent V002/V004 schema alignment for pre-existing databases (Issue #55, Issue #68)
         Self::apply_schema_alignment_migrations(&conn)?;
 
         Ok(Self {
@@ -199,6 +206,35 @@ impl SqliteDbManager {
             if !cols.iter().any(|c| c == column) {
                 conn.execute_batch(alter_sql)
                     .map_err(|e| format!("Failed to apply V002 migration ({}.{}): {}", table, column, e))?;
+            }
+        }
+
+        // V004: Sync contract alignment (Issue #68)
+        let v004_alterations: &[(&str, &str, &str)] = &[
+            ("synced_settings", "active_ai_provider_id", "ALTER TABLE synced_settings ADD COLUMN active_ai_provider_id TEXT NOT NULL DEFAULT 'gemini';"),
+            ("synced_settings", "global_ai_model_id", "ALTER TABLE synced_settings ADD COLUMN global_ai_model_id TEXT NOT NULL DEFAULT 'gemini-2.5-flash';"),
+            ("synced_settings", "default_correction_timing", "ALTER TABLE synced_settings ADD COLUMN default_correction_timing TEXT NOT NULL DEFAULT 'on_finish';"),
+            ("synced_settings", "weak_point_config_json", "ALTER TABLE synced_settings ADD COLUMN weak_point_config_json TEXT NOT NULL DEFAULT '{\"errorRateWeight\":0.5,\"recencyWeight\":0.3,\"difficultyWeight\":0.2,\"minSampleSize\":3}';"),
+            ("synced_settings", "auto_sync_enabled", "ALTER TABLE synced_settings ADD COLUMN auto_sync_enabled INTEGER NOT NULL DEFAULT 1;"),
+            ("synced_settings", "rag_auto_index_enabled", "ALTER TABLE synced_settings ADD COLUMN rag_auto_index_enabled INTEGER NOT NULL DEFAULT 1;"),
+            ("synced_settings", "notifications_enabled", "ALTER TABLE synced_settings ADD COLUMN notifications_enabled INTEGER NOT NULL DEFAULT 1;"),
+            ("sync_tombstones", "last_revision", "ALTER TABLE sync_tombstones ADD COLUMN last_revision TEXT NOT NULL DEFAULT ''; UPDATE sync_tombstones SET last_revision = sync_revision WHERE last_revision = '';"),
+            ("sync_conflicts", "conflict_kind", "ALTER TABLE sync_conflicts ADD COLUMN conflict_kind TEXT NOT NULL DEFAULT 'concurrent_edit';"),
+        ];
+
+        for (table, column, alter_sql) in v004_alterations {
+            let mut stmt = conn
+                .prepare(&format!("PRAGMA table_info({})", table))
+                .map_err(|e| format!("Failed to inspect table {}: {}", table, e))?;
+            let cols: Vec<String> = stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| format!("Failed to read columns of {}: {}", table, e))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("Failed to collect columns of {}: {}", table, e))?;
+
+            if !cols.iter().any(|c| c == column) {
+                conn.execute_batch(alter_sql)
+                    .map_err(|e| format!("Failed to apply V004 migration ({}.{}): {}", table, column, e))?;
             }
         }
 
@@ -827,6 +863,48 @@ pub mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_v004_sync_contract_alignment_schema() {
+        let manager = SqliteDbManager::new_in_memory().expect("failed to init db");
+        let tables = manager.list_tables().expect("failed to list tables");
+
+        assert!(tables.contains(&"synced_settings".to_string()));
+        assert!(tables.contains(&"derived_recovery_trackers".to_string()));
+
+        let conn = manager.conn.lock().unwrap();
+        let get_cols = |table: &str| -> Vec<String> {
+            let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", table)).unwrap();
+            stmt.query_map([], |r| r.get::<_, String>(1))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+
+        let synced_cols = get_cols("synced_settings");
+        for col in &[
+            "active_ai_provider_id",
+            "global_ai_model_id",
+            "default_correction_timing",
+            "weak_point_config_json",
+            "trash_retention_days",
+            "auto_sync_enabled",
+            "rag_auto_index_enabled",
+            "notifications_enabled",
+        ] {
+            assert!(synced_cols.contains(&col.to_string()), "synced_settings missing {}", col);
+        }
+
+        let tombstone_cols = get_cols("sync_tombstones");
+        assert!(tombstone_cols.contains(&"last_revision".to_string()));
+
+        let conflict_cols = get_cols("sync_conflicts");
+        assert!(conflict_cols.contains(&"conflict_kind".to_string()));
+
+        let tracker_cols = get_cols("derived_recovery_trackers");
+        assert!(!tracker_cols.contains(&"sync_revision".to_string()));
+        assert!(!tracker_cols.contains(&"sync_content_hash".to_string()));
     }
 
     #[test]
