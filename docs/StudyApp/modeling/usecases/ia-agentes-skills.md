@@ -48,9 +48,10 @@ Este documento modela os casos de uso do Bounded Context **Orquestração de IA 
 
 ### UC-41 — Orquestrar execução de agente especializado com contexto mínimo
 1. Toda requisição de IA entra exclusivamente pelo `OrchestratorAgent` ([[SRS#RF-69 — Orquestração|RF-69]], [[SRS#RN-12 — Agente principal|RN-12]]).
-2. O `OrchestratorAgent` identifica o `SpecialistAgent` adequado (`question_generator`, `open_answer_grader`, `tutor`, `performance_analyst`, `rag_researcher`) e as Skills ativas aplicáveis.
+2. O `OrchestratorAgent` identifica o `SpecialistAgent` adequado (`question_generator`, `open_answer_grader`, `tutor`, `performance_analyst`, `rag_researcher`) e compõe dinamicamente todas as Skills habilitadas via `SkillCompositionPolicy` (unindo seus templates de prompt e o conjunto efetivo de `allowedTools` sob precedência da `AntiSpoilerPolicy`).
 3. O `ContextComposerService` monta apenas os dados estritamente necessários para a operação ([[SRS#RF-71 — Contexto automático|RF-71]], [[SRS#RN-11 — Contexto mínimo|RN-11]]), acionando `RAGRetrievalPort` quando houver materiais relevantes ([[SRS#RF-72 — RAG contextual|RF-72]]).
-4. O `OrchestratorAgent` despacha a tarefa ao especialista e retorna o resultado estruturado ao contexto chamador.
+4. Quando o modelo propõe um simulado acompanhado de questões inéditas (`create_draft_simulation` com `newQuestions`), o resultado entra em `StagedOperation` única (`AI-05`), permitindo revisão/remoção das questões propostas antes da aprovação atômica em um único `UnitOfWork` (`BC-01` + `BC-02`).
+5. O `OrchestratorAgent` despacha a tarefa ao especialista e retorna o resultado estruturado ao contexto chamador.
 
 ### UC-42 — Interagir com Agente de Tutoria e Explicação
 1. A partir de uma questão, tentativa ou estudo livre, o usuário envia uma dúvida ao tutor de IA.
@@ -70,4 +71,4 @@ Este documento modela os casos de uso do Bounded Context **Orquestração de IA 
 2. O sistema informa o motivo ao usuário e, caso exista outro provedor/modelo configurado, permite selecioná-lo e repetir a operação imediatamente.
 
 ### UC-46 — Bloquear execução de Skill ou ferramenta não autorizada
-1. Se uma Skill apresentar corrupção de manifesto ou tentar invocar uma ferramenta não declarada em seu manifesto / não aprovada pelo usuário, o `ToolExecutionGuard` aborta a chamada, registra log diagnóstico local e, em caso de violação estrutural, altera o estado da Skill para `blocked` ([[SRS#RF-66 — Bloqueio|RF-66]]).
+1. Se uma Skill apresentar corrupção de manifesto ou tentar invocar uma ferramenta não declarada em seu manifesto / não aprovada pelo usuário, ou se o modelo enviar `newQuestions` em `create_draft_simulation` quando `create_draft_question` não estiver habilitada no conjunto efetivo de Skills ativas (`AI-06`), o `ToolExecutionGuard` / `SkillCompositionPolicy` aborta a chamada, registra log diagnóstico local e, em caso de violação estrutural, altera o estado da Skill para `blocked` ([[SRS#RF-66 — Bloqueio|RF-66]]).

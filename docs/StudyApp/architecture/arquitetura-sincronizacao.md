@@ -12,8 +12,8 @@ classDiagram
         <<Value Object>>
         +SyncEntityType entityType
         +String entityId
-        +Int revision
-        +Int baseRevision
+        +HlcTimestamp revision
+        +HlcTimestamp baseRevision
         +String contentHash
         +String lastModifiedByDeviceId
         +DateTime updatedAt
@@ -23,17 +23,17 @@ classDiagram
         <<Value Object>>
         +SyncEntityType entityType
         +String entityId
-        +Int lastRevision
+        +HlcTimestamp lastRevision
         +DateTime deletedAt
         +String deletedByDeviceId
     }
 
     class SyncConflict {
-        <<Aggregate Root>>
+        <<Local-Only Operational Entity>>
         +ConflictId id
         +SyncEntityType entityType
         +String entityId
-        +ConflictKind kind
+        +ConflictKind conflictKind
         +String localContentHash
         +String remoteContentHash
         +Object localPayload
@@ -53,8 +53,20 @@ classDiagram
         <<Infrastructure Adapter>>
     }
 
+    class LocalFolderSyncProvider {
+        <<Infrastructure Adapter>>
+    }
+
     GoogleDriveSyncProvider ..|> SyncProvider
+    LocalFolderSyncProvider ..|> SyncProvider
 ```
+
+`ConflictKind` assume `'concurrent_edit' | 'edit_vs_delete'`. `SyncConflict` é uma entidade operacional estritamente **Local-Only** (jamais incluída em `sync-manifest.json`). `HlcTimestamp` é uma string `TEXT` lexicograficamente comparável no formato `<14-digit-wallMs>-<4-hex-counter>-<deviceId>`.
+
+### 2.1 Envelope de Empacotamento E2EE (`sync-manifest.json` e `blobs/<contentHash>`)
+
+- **`sync-manifest.json`:** `schemaVersion: 1`, `etag` (controle otimista `Y-10`), `encryption: { algorithm: 'AES-256-GCM' | 'none', keyId, nonceBase64 }`, `items` (14 tabelas primárias sincronizáveis), `tombstones` e `blobs/<contentHash>`.
+- **Cifragem ponta a ponta (`AES-256-GCM`):** cada blob cifrado usa nonce CSPRNG de 96 bits (`nonceBase64`) e chave mestre mantida exclusivamente no OS Keyring (`SEC-01`).
 
 ## 3. Máquina de Estados de um Item Sincronizável
 

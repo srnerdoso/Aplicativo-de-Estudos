@@ -19,7 +19,7 @@
     3. `TutorExplanationAgent` — explica questões, alternativas e conceitos;
     4. `PerformanceAnalystAgent` — analisa pontos fracos, padrões de erro e sugere assuntos/questões ([[SRS#RF-48 — Análise por IA|RF-48]]);
     5. `RAGResearchAgent` — realiza pesquisa contextual aprofundada nos materiais indexados ([[SRS#RF-72 — RAG contextual|RF-72]], [[SRS#RF-90 — Recuperação contextual|RF-90]]).
-- Se uma operação exigir múltiplos especialistas (ex.: pesquisar em RAG e depois gerar questão), o `OrchestratorAgent` executa a cadeia em etapas sequenciais mediadas por ele próprio.
+- Se uma operação exigir múltiplos especialistas (ex.: pesquisar em RAG e depois gerar questão) ou a combinação de múltiplas Skills habilitadas (ex.: `gerador-simulados` + `gerador-questoes`), o `OrchestratorAgent` utiliza a política de domínio `SkillCompositionPolicy` para compor dinamicamente os templates de instrução e a união deduplicada das ferramentas autorizadas a cada turno, mantendo responsabilidade única em cada manifesto de Skill e preservando precedência absoluta da `AntiSpoilerPolicy` (`AI-03`).
 
 ---
 
@@ -40,13 +40,15 @@
 **Contexto:** a seção 20 do [[SRS]] exige o princípio do menor privilégio com operações específicas em vez de acesso irrestrito ao sistema de arquivos, e [[SRS#RN-13 — Ferramentas|RN-13]] proíbe Skills de criarem ferramentas.
 
 **Decisão:**
-- O aplicativo expõe um **catálogo fechado e imutável de ferramentas de leitura (`AllowedToolId`)**:
-  - `read_pdf(documentId, pages)` — lê páginas específicas de um material cadastrado;
+- O aplicativo expõe um **catálogo fechado e imutável de ferramentas seguras (`AllowedToolId`)**:
+  - `list_materials(query?, format?, limit?)` — descobre materiais de estudo ativos (`lifecycle_status = 'active'`), retornando metadados, status de indexação e quantidade de chunks sem expor itens na lixeira;
+  - `read_pdf(materialId?, titleQuery?, sectionPath?, chunkOffset?, limit?)` — lê de forma ordenada e paginada os chunks indexados de um material ativo (PDF, Markdown, TXT, EPUB e demais formatos suportados), respeitando o teto de caracteres da janela de contexto e retornando status explícitos (`ok`, `not_found`, `trashed`, `not_indexed`);
   - `search_documents(query, scope)` — pesquisa chunks via `RAGRetrievalPort`;
   - `get_question(questionId)` — lê uma questão ativa;
   - `search_questions(criteria)` — busca questões ativas por filtro temático/dificuldade;
-  - `get_performance(criteria)` — lê o resumo de desempenho e pontos fracos (`PerformanceSummary`).
-- Em tempo de execução, o `ToolExecutionGuard` intercepta toda chamada de ferramenta feita pelo modelo e verifica se o `AllowedToolId` consta tanto na declaração do agente especialista quanto no `manifest.requiredTools` da Skill ativa e nas permissões aprovadas pelo usuário ([[SRS#RF-67 — Visualização de permissões|RF-67]], [[SRS#RN-14 — Permissões|RN-14]]).
+  - `get_performance(criteria)` — lê o resumo de desempenho e pontos fracos (`PerformanceSummary`);
+  - `create_draft_question(...)` / `create_draft_simulation(...)` — propõem mutações em rascunho (*staging*, `AI-05`), exigindo aprovação explícita do usuário. Quando ambas as Skills `gerador-simulados` e `gerador-questoes` estiverem habilitadas (expondo simultaneamente `create_draft_simulation` e `create_draft_question`), `create_draft_simulation` aceita `newQuestions` em uma única `StagedOperation`, materializada atomicamente em um único `UnitOfWork` (`BC-01` + `BC-02`) na aprovação; se `create_draft_question` não estiver no conjunto efetivo de ferramentas autorizadas, `SkillCompositionPolicy.assertSimulationPayloadAllowed` rejeita `newQuestions` com violação `AI-06`.
+- Em tempo de execução, o `ToolExecutionGuard` e a `SkillCompositionPolicy` interceptam toda chamada de ferramenta feita pelo modelo e verificam se o `AllowedToolId` consta no catálogo fechado, na união efetiva de ferramentas das Skills ativas (subtraídas as ferramentas restritas por `AntiSpoilerPolicy`) e nas permissões aprovadas pelo usuário ([[SRS#RF-67 — Visualização de permissões|RF-67]], [[SRS#RN-14 — Permissões|RN-14]]).
 
 ---
 

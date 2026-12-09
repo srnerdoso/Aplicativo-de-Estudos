@@ -1,12 +1,13 @@
 # StudyApp — Plataforma Local-First & Offline-First de Estudos e Simulados
 
-[![Fase do Projeto](https://img.shields.io/badge/Fase%201-Especifica%C3%A7%C3%A3o%20100%25-brightgreen.svg)](#6-roadmap-e-status-do-projeto)
+[![Fase do Projeto](https://img.shields.io/badge/Fase%201-Especifica%C3%A7%C3%A3o%20100%25-brightgreen.svg)](#1-vis%C3%A3o-geral)
 [![Arquitetura](https://img.shields.io/badge/Arquitetura-Hexagonal%20%7C%20DDD%20T%C3%A1tico-blue.svg)](#3-arquitetura-e-stack-tecnol%C3%B3gica)
 [![Plataformas](https://img.shields.io/badge/Plataformas-Desktop%20%7C%20Android-informational.svg)](#1-vis%C3%A3o-geral)
 [![Paradigma](https://img.shields.io/badge/Paradigma-Local--First%20%7C%20Offline--First-orange.svg)](#2-diferenciais-e-m%C3%B3dulos-do-sistema)
 [![Core Nativo](https://img.shields.io/badge/Core-Tauri%202%20%2B%20Rust-red.svg)](#3-arquitetura-e-stack-tecnol%C3%B3gica)
 [![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript%20%2B%20Zustand-cyan.svg)](#3-arquitetura-e-stack-tecnol%C3%B3gica)
 [![Persistência](https://img.shields.io/badge/Database-SQLite%20(WAL%20%2B%20FTS5)-blueviolet.svg)](#3-arquitetura-e-stack-tecnol%C3%B3gica)
+[![Licença](https://img.shields.io/badge/License-AGPL%20v3-green.svg)](LICENSE)
 
 O **StudyApp** é uma plataforma de alta performance para preparação de estudos, resolução de questões e execução de simulados, projetada sob os paradigmas **Local-First** e **Offline-First**. 
 
@@ -186,6 +187,8 @@ Aplicativo de Estudos/
 │       ├── studyapp-domain-builder/        # Workflow TDD para Agregados, Use Cases e Repositórios
 │       └── studyapp-docs-auditor/          # Auditoria automatizada de integridade documental
 │           └── scripts/verify-docs.ps1     # Script executável de verificação de links e tabelas
+├── .github/                                # Configurações e templates do GitHub
+│   └── ISSUE_TEMPLATE/                     # Templates estruturados de issues (bug, feature, tech debt)
 ├── .superpowers/                           # Planos executivos e relatórios de progresso SDD
 ├── app/                                    # Código-fonte da aplicação (Tauri 2 + React + Rust)
 │   ├── src/                                # Frontend e Camadas de Aplicação/Domínio (TypeScript)
@@ -210,39 +213,7 @@ Aplicativo de Estudos/
 
 ---
 
-## 6. Roadmap e Status do Projeto
-
-O desenvolvimento do StudyApp segue um planejamento rigoroso dividido em fases estruturadas:
-
-### 🟢 Fase 1: Especificação e Modelagem Formal DDD (100% Concluída)
-- [x] Elaboração e consolidação do Documento de Requisitos de Software ([SRS.md](docs/StudyApp/requirements/SRS.md)) com 150 RFs e 28 RNs.
-- [x] Modelagem do [Context Map](docs/StudyApp/modeling/domain/context-map.md) delimitando os 8 Bounded Contexts e o Shared Kernel.
-- [x] Formalização de 40 Decisões Arquiteturais em 7 registros temáticos (`D`, `DS`, `DD`, `DM`, `DA`, `DL`, `DY`).
-- [x] Especificação exaustiva de 62 Casos de Uso (`UC-01` a `UC-62`).
-- [x] Definição formal de 91 Invariantes de Negócio (`K`, `Q`, `S`, `A`, `P`, `M`, `AI`, `L`, `Y`).
-- [x] Especificação da Arquitetura Transversal: Persistência SQLite (17 tabelas), Sincronização HLC/E2EE, IA/Skills e Segurança/UI.
-- [x] Criação da infraestrutura de governança para agentes e desenvolvedores (`README.md`, `CONTEXT.md`, `AGENTS.md`, `.agents/`).
-
-### 🟡 Fase 2: Bootstrap da Stack Tecnológica e Persistência Inicial (Próximo Marco)
-- [ ] Inicialização da estrutura de monorepo/workspace em `app/` com `pnpm` e `Tauri 2`.
-- [ ] Configuração do pipeline de TypeScript 5.x, React 19, Zustand e Tailwind CSS.
-- [ ] Setup do runtime nativo em Rust (`src-tauri/`) com crates base (`rusqlite`, `ort`, `ring`, `keyring`).
-- [ ] Implementação da migração inicial SQLite `V001__initial_schema.sql` (14 tabelas base + 3 derivadas).
-- [ ] Implementação da porta e adaptador base de `UnitOfWork` com controle transacional e barramento de eventos.
-
-### ⚪ Fase 3: Implementação Incremental por Bounded Context (Abordagem TDD)
-- [ ] **Módulo 1 (`BC-01`):** Árvore DAG de conhecimento e gestão do banco de questões.
-- [ ] **Módulo 2 (`BC-02`):** Criação e execução de simulados, snapshots e recálculo histórico de gabarito.
-- [ ] **Módulo 3 (`BC-03`):** Motor determinístico de cálculo de pontos fracos e simulados de recuperação.
-- [ ] **Módulo 4 (`BC-04`):** Parser de PDFs/Markdown, indexação vetorial ONNX local e busca FTS5.
-- [ ] **Módulo 5 (`BC-05`):** Integração com Google Gemini, política anti-spoiler e fila de staging.
-- [ ] **Módulo 6 (`BC-06`):** Máquina de estados de lixeira e empacotamento `.studybackup` (ZIP + Zstd).
-- [ ] **Módulo 7 (`BC-07`):** Sincronização delta via Google Drive com relógio lógico híbrido (HLC).
-- [ ] **Módulo 8 (`BC-08`):** Cofre nativo de credenciais, biometria/PIN e refinamento de interface.
-
----
-
-## 7. Como Começar (Para Desenvolvedores e Agentes)
+## 6. Como Começar (Para Desenvolvedores e Agentes)
 
 ### Para Desenvolvedores Humanos
 1. Comece explorando a especificação funcional em [SRS.md](docs/StudyApp/requirements/SRS.md).

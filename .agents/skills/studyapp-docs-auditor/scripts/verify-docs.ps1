@@ -175,7 +175,7 @@ foreach ($f in $decisionFiles) {
 $uniqueDecisions = $decisionsFound | Select-Object -Unique | Sort-Object
 $expectedDecisionRanges = [ordered]@{
     'D'  = 6  # D-01..D-06
-    'DS' = 6  # DS-01..DS-06
+    'DS' = 7  # DS-01..DS-07
     'DD' = 6  # DD-01..DD-06
     'DM' = 5  # DM-01..DM-05
     'DA' = 6  # DA-01..DA-06
@@ -193,10 +193,10 @@ foreach ($p in $expectedDecisionRanges.Keys) {
     }
 }
 
-if ($uniqueDecisions.Count -eq 40 -and $decErrors -eq 0) {
-    Write-Host "    [OK] Sucesso: Exatamente 40 decisoes formais identificadas e validadas." -ForegroundColor Green
+if ($uniqueDecisions.Count -eq 41 -and $decErrors -eq 0) {
+    Write-Host "    [OK] Sucesso: Exatamente 41 decisoes formais identificadas e validadas." -ForegroundColor Green
 } else {
-    Write-Host "    [FALHA] Esperadas 40 decisoes unicas, encontradas $($uniqueDecisions.Count)." -ForegroundColor Red
+    Write-Host "    [FALHA] Esperadas 41 decisoes unicas, encontradas $($uniqueDecisions.Count)." -ForegroundColor Red
     $errorsFound++
 }
 
