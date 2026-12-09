@@ -56,7 +56,7 @@ classDiagram
 
     Skill *-- SkillManifest
     OrchestratorAgent --> ContextComposerService : compõe contexto mínimo (RN-11)
-    OrchestratorAgent --> Skill : aplica se active e autorizada
+    OrchestratorAgent --> Skill : compõe múltiplas Skills ativas via SkillCompositionPolicy
 ```
 
 ## 3. Fluxo de Orquestração Hub-and-Spoke e Guarda de Ferramentas
@@ -115,7 +115,7 @@ Atendendo à seção 27 do [[SRS]] ("formato concreto do manifesto de Skill comp
 - **`RequestedContextKind`** ([[SRS#RF-62 — Contexto solicitado|RF-62]]):
   - `'question'` | `'user_answer'` | `'attempt_history'` | `'performance_summary'` | `'rag_chunks'` | `'conversation_window'`
 - **`AllowedToolId`** ([[SRS#RF-63 — Ferramentas existentes|RF-63]], [[SRS#RN-13 — Ferramentas|RN-13]], [[SRS]] §20):
-  - `'read_pdf'` | `'search_documents'` | `'get_question'` | `'search_questions'` | `'get_performance'`
+  - `'list_materials'` | `'read_pdf'` | `'search_documents'` | `'get_question'` | `'search_questions'` | `'get_performance'` | `'create_draft_question'` | `'create_draft_simulation'`
 
 ## 5. Invariantes de IA, Agentes e Skills (`AI-01` a `AI-12`)
 

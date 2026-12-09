@@ -1,0 +1,78 @@
+name: "[BUG] Relato de Falha"
+description: Notificar um comportamento inesperado, erro ou falha no sistema.
+title: "[BUG]: "
+labels: ["type: bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por relatar o problema! Forneça o máximo de detalhes possível para permitir a reprodução.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Descrição do Problema
+      description: Explique de forma clara e objetiva o que está acontecendo de errado.
+      placeholder: Ao clicar em finalizar simulado, a aplicação congela sem exibir os resultados.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Passos para Reproduzir
+      description: Descreva o passo a passo exato para reproduzir o comportamento anômalo.
+      placeholder: |
+        1. Iniciar um simulado com 10 questões
+        2. Responder todas as questões
+        3. Clicar no botão 'Concluir Tentativa'
+        4. Observar a tela congelada
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamento Esperado
+      description: O que deveria ter acontecido segundo as regras de negócio?
+      placeholder: A tentativa deve ser persistida com sucesso e a tela de resumo de pontuação deve ser exibida.
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidências e Logs
+      description: Cole stack traces do console, logs do terminal ou anexe capturas de tela.
+      render: shell
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Módulo Afetado
+      description: Em qual parte do sistema o problema ocorre?
+      options:
+        - "BC-01 (Conhecimento e Questões)"
+        - "BC-02 (Simulados e Tentativas)"
+        - "BC-03 (Desempenho e Pontos Fracos)"
+        - "BC-04 (Materiais de Estudo e RAG)"
+        - "BC-05 (IA e Assistência Pedagógica)"
+        - "BC-06 (Ciclo de Vida e Backup)"
+        - "BC-07 (Sincronização Nuvem)"
+        - "UI / Interface do Usuário"
+        - "Core Nativo / Backend Rust"
+        - "Outro / Não sei informar"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severidade
+      options:
+        - "Crítica (Bloqueia o uso do sistema ou causa perda de dados)"
+        - "Alta (Funcionalidade principal indisponível com contorno difícil)"
+        - "Média (Falha funcional em fluxo secundário ou contornável)"
+        - "Baixa (Inconsistência visual ou cosmética)"
+    validations:
+      required: true

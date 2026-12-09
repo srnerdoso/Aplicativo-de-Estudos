@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Documentação de Especificações e Arquitetura"
+    url: "https://github.com"
+    about: "Consulte os 27 documentos de especificação e decisões formais em docs/StudyApp/ antes de abrir novas propostas."

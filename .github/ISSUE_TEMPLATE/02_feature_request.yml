@@ -1,0 +1,57 @@
+name: "[FEATURE] Nova Funcionalidade"
+description: Propor uma nova capacidade, tela ou fluxo para o sistema.
+title: "[FEATURE]: "
+labels: ["type: feature", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use este formulário para propor novas funcionalidades orientadas a valor e regras de negócio.
+
+  - type: textarea
+    id: problem-context
+    attributes:
+      label: Contexto e Necessidade
+      description: Qual necessidade ou problema do usuário estamos resolvendo com essa funcionalidade?
+      placeholder: Como estudante, preciso filtrar questões por tag para focar apenas nos tópicos mais cobrados.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Proposta de Solução
+      description: Descreva detalhadamente como a funcionalidade deve operar na perspectiva do usuário e do sistema.
+      placeholder: Adicionar uma barra de pesquisa com tags na listagem de questões, permitindo múltipla seleção.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Critérios de Aceitação (Definition of Done)
+      description: Liste as condições obrigatórias para que a história seja considerada pronta.
+      value: |
+        - [ ] Regras de domínio validadas com testes unitários puros
+        - [ ] Interface visual com suporte a tema claro e escuro
+        - [ ] Persistência transacional com controle via UnitOfWork
+        - [ ] Tratamento explícito de erros e estados vazios
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Módulo Relacionado
+      options:
+        - "BC-01 (Conhecimento e Questões)"
+        - "BC-02 (Simulados e Tentativas)"
+        - "BC-03 (Desempenho e Pontos Fracos)"
+        - "BC-04 (Materiais de Estudo e RAG)"
+        - "BC-05 (IA e Assistência Pedagógica)"
+        - "BC-06 (Ciclo de Vida e Backup)"
+        - "BC-07 (Sincronização Nuvem)"
+        - "UI / Design System"
+        - "Infraestrutura / Plataforma"
+    validations:
+      required: true
