@@ -46,6 +46,13 @@ export interface AiProviderResponse {
 
 export type AiProviderKind = 'gemini' | 'ollama';
 
+export interface OllamaInferenceOptions {
+  readonly numCtx?: number;
+  readonly numPredict?: number;
+  readonly numThread?: number;
+  readonly numGpu?: number;
+}
+
 export interface AiProviderGenerateOptions {
   systemInstruction?: string;
   tools?: ReadonlyArray<string>;
@@ -54,6 +61,7 @@ export interface AiProviderGenerateOptions {
   ollamaBaseUrl?: string;
   fallbackToOllamaOnQuota?: boolean;
   ollamaFallbackModel?: string;
+  ollamaOptions?: OllamaInferenceOptions;
   history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
   ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
   toolDeclarations?: ReadonlyArray<AiToolDeclaration>;

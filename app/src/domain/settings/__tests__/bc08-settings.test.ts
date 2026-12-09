@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   LocalDeviceSettings,
   SyncedSettings,
+  DEFAULT_OLLAMA_NUM_CTX,
+  DEFAULT_OLLAMA_NUM_PREDICT,
 } from '../index';
 import {
   CredentialVaultRef,
@@ -67,6 +69,50 @@ describe('BC-08 Domain Models: Settings & Security', () => {
       expect(() =>
         settings.updatePreferences({ layoutDensity: 'huge' as unknown as 'compact' })
       ).toThrow(InvariantViolationException);
+    });
+  });
+
+  describe('OllamaRuntimeOptions in LocalDeviceSettings (Issue #69)', () => {
+    it('initializes with safe defaults (numCtx=4096, numPredict=1024, auto numThread/numGpu)', () => {
+      const settings = LocalDeviceSettings.createDefault('device-ollama');
+      expect(settings.ollamaOptions).toEqual({
+        numCtx: DEFAULT_OLLAMA_NUM_CTX,
+        numPredict: DEFAULT_OLLAMA_NUM_PREDICT,
+      });
+      expect(settings.ollamaOptions.numThread).toBeUndefined();
+      expect(settings.ollamaOptions.numGpu).toBeUndefined();
+    });
+
+    it('accepts valid overrides including numGpu=0 (CPU-only) and resets cleanly to defaults', () => {
+      const settings = LocalDeviceSettings.createDefault('device-ollama');
+      settings.updatePreferences({
+        ollamaOptions: { numCtx: 8192, numPredict: 2048, numThread: 4, numGpu: 0 },
+      });
+
+      expect(settings.ollamaOptions).toEqual({
+        numCtx: 8192,
+        numPredict: 2048,
+        numThread: 4,
+        numGpu: 0,
+      });
+
+      settings.resetOllamaOptions();
+      expect(settings.ollamaOptions).toEqual({
+        numCtx: 4096,
+        numPredict: 1024,
+      });
+      expect(settings.pullDomainEvents().length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('throws InvariantViolationException UI-01 for out-of-range or non-integer Ollama options', () => {
+      const settings = LocalDeviceSettings.createDefault('device-ollama');
+      expect(() => settings.updatePreferences({ ollamaOptions: { numCtx: 256 } })).toThrow(InvariantViolationException);
+      expect(() => settings.updatePreferences({ ollamaOptions: { numCtx: 200000 } })).toThrow(InvariantViolationException);
+      expect(() => settings.updatePreferences({ ollamaOptions: { numPredict: 32 } })).toThrow(InvariantViolationException);
+      expect(() => settings.updatePreferences({ ollamaOptions: { numPredict: 20000 } })).toThrow(InvariantViolationException);
+      expect(() => settings.updatePreferences({ ollamaOptions: { numThread: 0 } })).toThrow(InvariantViolationException);
+      expect(() => settings.updatePreferences({ ollamaOptions: { numThread: 2.5 } })).toThrow(InvariantViolationException);
+      expect(() => settings.updatePreferences({ ollamaOptions: { numGpu: -1 } })).toThrow(InvariantViolationException);
     });
   });
 
