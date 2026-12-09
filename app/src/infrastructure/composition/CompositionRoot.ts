@@ -562,6 +562,8 @@ export function createStudyAppCompositionRoot(
     syncRepo,
   ]);
 
+  const tauriActive = isTauriRuntime;
+  const tauriMaterialCleanup = tauriActive ? new TauriMaterialFileCleanupAdapter() : undefined;
   const lifecycleApp = new LifecycleApplicationService(uow, knowledgeRepo, questionRepo, clock, {
     simulationRepo,
     studyMaterialRepo,
@@ -719,6 +721,8 @@ export function createProductionCompositionRoot(
       })
     : undefined;
 
+  const tauriActive = isTauriRuntime;
+  const tauriMaterialCleanup = tauriActive ? new TauriMaterialFileCleanupAdapter() : undefined;
   const lifecycleApp = new LifecycleApplicationService(
     uow,
     knowledgeRepo,
@@ -735,14 +739,12 @@ export function createProductionCompositionRoot(
       deviceId: options?.deviceId ?? 'dev-default',
       backupStatePort: sqliteBackupStatePort,
       backupArchiveStorage,
-      materialFileCleanup: new TauriMaterialFileCleanupAdapter(),
+      materialFileCleanup: tauriMaterialCleanup,
       onAfterBackupRestore: async () => {
         await analyticsApp.rebuildDerivedWeakPoints();
       },
     },
   );
-  const tauriActive = isTauriRuntime;
-  const tauriMaterialCleanup = tauriActive ? new TauriMaterialFileCleanupAdapter() : undefined;
   const defaultSyncProvider: ICloudSyncProviderPort = tauriActive
     ? new TauriLocalFolderSyncProvider({
         getTargetFolder: () => {
