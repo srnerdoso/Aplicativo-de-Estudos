@@ -16,7 +16,7 @@ jobs:
     # Esta condição garante que, enquanto o repositório estiver privado (sem licença GHAS),
     # o job seja ignorado de forma limpa (skipped) sem quebrar o CI, e passe a rodar
     # automaticamente assim que a visibilidade do repositório mudar para público.
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !github.event.repository.private && ((matrix.language == 'javascript-typescript' && hashFiles('app/pnpm-lock.yaml') != '') || (matrix.language == 'rust' && hashFiles('app/src-tauri/Cargo.lock') != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -39,13 +39,13 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-and-quality
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
