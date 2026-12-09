@@ -26,6 +26,8 @@ import {
   LocalDeviceSettings,
   AccessibilityPreferences,
   LocalAiProvider,
+  OllamaRuntimeOptions,
+  createDefaultOllamaRuntimeOptions,
 } from '../../domain/settings/LocalDeviceSettings';
 import {
   listOllamaModels,
@@ -249,6 +251,8 @@ export interface SupportingFlowsState {
   setOllamaBaseUrl: (baseUrl: string) => void;
   setOllamaModel: (modelId: string) => void;
   setOllamaFallbackOnQuota: (enabled: boolean) => void;
+  setOllamaOptions: (options: OllamaRuntimeOptions) => void;
+  resetOllamaOptions: () => void;
   refreshOllamaModels: () => Promise<void>;
 }
 
@@ -382,6 +386,7 @@ export interface TitleRefinementDispatchPlan {
   readonly ollamaBaseUrl: string;
   readonly fallbackToOllamaOnQuota: boolean;
   readonly ollamaFallbackModel?: string;
+  readonly ollamaOptions?: OllamaRuntimeOptions;
 }
 
 export function resolveTitleRefinementDispatch(params: {
@@ -392,6 +397,7 @@ export function resolveTitleRefinementDispatch(params: {
   readonly fallbackOllamaModelId?: string;
   readonly ollamaBaseUrl: string;
   readonly ollamaFallbackOnQuota: boolean;
+  readonly ollamaOptions?: OllamaRuntimeOptions;
 }): TitleRefinementDispatchPlan | null {
   if (params.aiProvider === 'ollama') {
     const resolvedModel = (params.ollamaModel || params.fallbackOllamaModelId || '').trim();
@@ -404,6 +410,7 @@ export function resolveTitleRefinementDispatch(params: {
       ollamaBaseUrl: params.ollamaBaseUrl,
       fallbackToOllamaOnQuota: false,
       ollamaFallbackModel: undefined,
+      ollamaOptions: params.ollamaOptions,
     };
   }
 
@@ -418,6 +425,7 @@ export function resolveTitleRefinementDispatch(params: {
     ollamaBaseUrl: params.ollamaBaseUrl,
     fallbackToOllamaOnQuota: params.ollamaFallbackOnQuota,
     ollamaFallbackModel: fallbackModel,
+    ollamaOptions: params.ollamaOptions,
   };
 }
 
@@ -940,6 +948,7 @@ export function createSupportingFlowsStore(
           provider: selectedProvider,
           ollamaBaseUrl: currentSettings.ollamaBaseUrl,
           fallbackToOllamaOnQuota: currentSettings.ollamaFallbackOnQuota,
+          ollamaOptions: currentSettings.ollamaOptions,
           ollamaFallbackModel: currentSettings.ollamaModel || get().ollamaModels[0]?.id || undefined,
           skillIds: combinedSkillIds.length > 0 ? combinedSkillIds : undefined,
           ragContext,
@@ -974,6 +983,7 @@ export function createSupportingFlowsStore(
           fallbackOllamaModelId: get().ollamaModels[0]?.id,
           ollamaBaseUrl: get().deviceSettings.ollamaBaseUrl,
           ollamaFallbackOnQuota: get().deviceSettings.ollamaFallbackOnQuota,
+          ollamaOptions: get().deviceSettings.ollamaOptions,
         });
 
         if (
@@ -1612,6 +1622,7 @@ export function createSupportingFlowsStore(
         ollamaBaseUrl: current.ollamaBaseUrl,
         ollamaModel: current.ollamaModel,
         ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+        ollamaOptions: current.ollamaOptions,
       });
       settingsStorage.save(nextSettings);
       set({
@@ -1633,6 +1644,7 @@ export function createSupportingFlowsStore(
         ollamaBaseUrl: baseUrl,
         ollamaModel: current.ollamaModel,
         ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+        ollamaOptions: current.ollamaOptions,
       });
       settingsStorage.save(nextSettings);
       set({ deviceSettings: nextSettings, ollamaError: null });
@@ -1651,6 +1663,7 @@ export function createSupportingFlowsStore(
         ollamaBaseUrl: current.ollamaBaseUrl,
         ollamaModel: modelId,
         ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+        ollamaOptions: current.ollamaOptions,
       });
       settingsStorage.save(nextSettings);
       set({ deviceSettings: nextSettings });
@@ -1669,6 +1682,45 @@ export function createSupportingFlowsStore(
         ollamaBaseUrl: current.ollamaBaseUrl,
         ollamaModel: current.ollamaModel,
         ollamaFallbackOnQuota: enabled,
+        ollamaOptions: current.ollamaOptions,
+      });
+      settingsStorage.save(nextSettings);
+      set({ deviceSettings: nextSettings });
+    },
+
+    setOllamaOptions: (options) => {
+      const current = get().deviceSettings;
+      const nextSettings = new LocalDeviceSettings(current.deviceId, {
+        fontScalePercent: current.fontScalePercent,
+        themeMode: current.themeMode,
+        layoutDensity: current.layoutDensity,
+        readingFontFamily: current.readingFontFamily,
+        backupIntervalMinutes: current.backupIntervalMinutes,
+        pinLockEnabled: current.pinLockEnabled,
+        aiProvider: current.aiProvider,
+        ollamaBaseUrl: current.ollamaBaseUrl,
+        ollamaModel: current.ollamaModel,
+        ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+        ollamaOptions: options,
+      });
+      settingsStorage.save(nextSettings);
+      set({ deviceSettings: nextSettings });
+    },
+
+    resetOllamaOptions: () => {
+      const current = get().deviceSettings;
+      const nextSettings = new LocalDeviceSettings(current.deviceId, {
+        fontScalePercent: current.fontScalePercent,
+        themeMode: current.themeMode,
+        layoutDensity: current.layoutDensity,
+        readingFontFamily: current.readingFontFamily,
+        backupIntervalMinutes: current.backupIntervalMinutes,
+        pinLockEnabled: current.pinLockEnabled,
+        aiProvider: current.aiProvider,
+        ollamaBaseUrl: current.ollamaBaseUrl,
+        ollamaModel: current.ollamaModel,
+        ollamaFallbackOnQuota: current.ollamaFallbackOnQuota,
+        ollamaOptions: createDefaultOllamaRuntimeOptions(),
       });
       settingsStorage.save(nextSettings);
       set({ deviceSettings: nextSettings });

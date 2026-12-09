@@ -1523,6 +1523,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 isLoadingOllamaModels={isLoadingOllamaModels}
                 ollamaError={ollamaError}
                 ollamaFallbackOnQuota={deviceSettings.ollamaFallbackOnQuota}
+                ollamaOptions={deviceSettings.ollamaOptions}
                 aiApiTier={aiApiTier}
                 globalAiModel={globalAiModel}
                 availableAiModels={availableAiModels}
@@ -1537,6 +1538,10 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                 onToggleOllamaFallback={(enabled) =>
                   supportingStore.getState().setOllamaFallbackOnQuota(enabled)
                 }
+                onChangeOllamaOptions={(options) =>
+                  supportingStore.getState().setOllamaOptions(options)
+                }
+                onResetOllamaOptions={() => supportingStore.getState().resetOllamaOptions()}
                 onChangeAiApiTier={(tier) => supportingStore.getState().setAiApiTier(tier)}
                 onChangeGlobalAiModel={(model) => supportingStore.getState().setGlobalAiModel(model)}
                 onChangeApiKeyInput={setApiKeyInput}
