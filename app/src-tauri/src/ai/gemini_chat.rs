@@ -184,6 +184,19 @@ pub struct ToolTurnInput {
     pub results: Vec<ToolResultPayload>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaOptionsInput {
+    #[serde(default)]
+    pub num_ctx: Option<u32>,
+    #[serde(default)]
+    pub num_predict: Option<u32>,
+    #[serde(default)]
+    pub num_thread: Option<u32>,
+    #[serde(default)]
+    pub num_gpu: Option<u32>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerateContentRequest {
@@ -202,6 +215,8 @@ pub struct GenerateContentRequest {
     pub provider: Option<String>,
     #[serde(default)]
     pub ollama_base_url: Option<String>,
+    #[serde(default)]
+    pub ollama_options: Option<OllamaOptionsInput>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -834,6 +849,7 @@ mod tests {
                 tool_turns: vec![],
                 provider: None,
                 ollama_base_url: None,
+            ollama_options: None,
             };
             let mut seen = Vec::new();
             let resp = stream_with_vault(&vault, &req, &transport, |c| seen.push(c))
@@ -870,6 +886,7 @@ mod tests {
             tool_turns: vec![],
             provider: None,
             ollama_base_url: None,
+            ollama_options: None,
         };
 
         let payload = build_generate_payload(&req);
@@ -946,6 +963,7 @@ mod tests {
                 tool_turns: vec![],
                 provider: None,
                 ollama_base_url: None,
+            ollama_options: None,
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
@@ -984,6 +1002,7 @@ mod tests {
                 tool_turns: vec![],
                 provider: None,
                 ollama_base_url: None,
+            ollama_options: None,
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
@@ -1029,6 +1048,7 @@ mod tests {
             }],
             provider: None,
             ollama_base_url: None,
+            ollama_options: None,
         };
 
         let payload = build_generate_payload(&req);
@@ -1165,6 +1185,7 @@ mod tests {
                 tool_turns: vec![],
                 provider: None,
                 ollama_base_url: None,
+            ollama_options: None,
             };
 
             let resp = generate_with_vault(&vault, &req, &transport)
@@ -1225,6 +1246,7 @@ mod tests {
             }],
             provider: None,
             ollama_base_url: None,
+            ollama_options: None,
         };
 
         let payload = build_generate_payload(&req);
