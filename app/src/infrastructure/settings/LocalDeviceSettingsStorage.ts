@@ -4,6 +4,8 @@ import {
   LayoutDensity,
   ReadingFontFamily,
   LocalAiProvider,
+  OllamaRuntimeOptions,
+  normalizeOllamaRuntimeOptions,
 } from '../../domain/settings/LocalDeviceSettings';
 
 export const LOCAL_DEVICE_SETTINGS_STORAGE_KEY = 'studyapp:local-device-settings:v1';
@@ -30,6 +32,7 @@ interface PersistedDeviceSettingsPayload {
   ollamaBaseUrl?: string;
   ollamaModel?: string;
   ollamaFallbackOnQuota?: boolean;
+  ollamaOptions?: OllamaRuntimeOptions;
 }
 
 function resolveDefaultStorage(): StorageLike | null {
@@ -63,6 +66,14 @@ export class BrowserLocalDeviceSettingsStorage implements LocalDeviceSettingsSto
       }
 
       const parsed = JSON.parse(raw) as Partial<PersistedDeviceSettingsPayload>;
+      let ollamaOptions = defaults.ollamaOptions;
+      if (parsed.ollamaOptions && typeof parsed.ollamaOptions === 'object') {
+        try {
+          ollamaOptions = normalizeOllamaRuntimeOptions(parsed.ollamaOptions);
+        } catch {
+          ollamaOptions = defaults.ollamaOptions;
+        }
+      }
       return new LocalDeviceSettings(deviceId, {
         themeMode: parsed.themeMode ?? defaults.themeMode,
         layoutDensity: parsed.layoutDensity ?? defaults.layoutDensity,
@@ -74,6 +85,7 @@ export class BrowserLocalDeviceSettingsStorage implements LocalDeviceSettingsSto
         ollamaBaseUrl: parsed.ollamaBaseUrl ?? defaults.ollamaBaseUrl,
         ollamaModel: parsed.ollamaModel ?? defaults.ollamaModel,
         ollamaFallbackOnQuota: parsed.ollamaFallbackOnQuota ?? defaults.ollamaFallbackOnQuota,
+        ollamaOptions,
       });
     } catch {
       return defaults;
@@ -97,6 +109,7 @@ export class BrowserLocalDeviceSettingsStorage implements LocalDeviceSettingsSto
         ollamaBaseUrl: settings.ollamaBaseUrl,
         ollamaModel: settings.ollamaModel,
         ollamaFallbackOnQuota: settings.ollamaFallbackOnQuota,
+        ollamaOptions: settings.ollamaOptions,
       };
       this.storage.setItem(LOCAL_DEVICE_SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {

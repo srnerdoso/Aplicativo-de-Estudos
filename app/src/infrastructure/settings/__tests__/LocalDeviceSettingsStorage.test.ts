@@ -98,4 +98,39 @@ describe('BrowserLocalDeviceSettingsStorage (Issue #6)', () => {
     expect(store2.getState().deviceSettings.layoutDensity).toBe('spacious');
     expect(store2.getState().deviceSettings.fontScalePercent).toBe(125);
   });
+
+  it('persists and restores ollamaOptions including numGpu=0 (CPU-only)', () => {
+    const settings = LocalDeviceSettings.createDefault('device-local');
+    settings.updatePreferences({
+      ollamaOptions: { numCtx: 8192, numPredict: 2048, numThread: 6, numGpu: 0 },
+    });
+
+    settingsStorage.save(settings);
+    const restored = settingsStorage.load('device-local');
+    expect(restored.ollamaOptions).toEqual({
+      numCtx: 8192,
+      numPredict: 2048,
+      numThread: 6,
+      numGpu: 0,
+    });
+  });
+
+  it('hydrates safe ollamaOptions defaults when legacy storage lacks ollamaOptions or has invalid ollamaOptions', () => {
+    backingStorage.setItem(
+      LOCAL_DEVICE_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        themeMode: 'dark',
+        layoutDensity: 'compact',
+        fontScalePercent: 110,
+        readingFontFamily: 'lexend',
+        ollamaModel: 'qwen2.5:1.5b',
+        ollamaOptions: { numCtx: 10, numThread: 0 },
+      })
+    );
+
+    const restored = settingsStorage.load('device-local');
+    expect(restored.themeMode).toBe('dark');
+    expect(restored.ollamaModel).toBe('qwen2.5:1.5b');
+    expect(restored.ollamaOptions).toEqual({ numCtx: 4096, numPredict: 1024 });
+  });
 });
