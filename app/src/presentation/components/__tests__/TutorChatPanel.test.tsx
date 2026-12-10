@@ -310,4 +310,94 @@ describe('TutorChatPanel', () => {
     expect(emptyMaterialPopoverHtml).toContain('🎲 Gabarito e Ordem Aleatórios');
     expect(emptyMaterialPopoverHtml).toContain('📌 Gabarito e Ordem Fixos');
   });
+
+  it('shows compact tools warning in header when aiProvider is ollama and ollamaModelSupportsTools is false', () => {
+    const html = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        input=""
+        isProcessing={false}
+        aiProvider="ollama"
+        ollamaModel="gemma3:4b"
+        ollamaModelSupportsTools={false}
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('Sem suporte a ferramentas');
+    expect(html).toContain('var(--status-warning)');
+  });
+
+  it('hides tools warning when ollamaModelSupportsTools is true/null or aiProvider is gemini', () => {
+    const htmlTrue = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        input=""
+        isProcessing={false}
+        aiProvider="ollama"
+        ollamaModel="qwen2.5:7b"
+        ollamaModelSupportsTools={true}
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+    expect(htmlTrue).not.toContain('Sem suporte a ferramentas');
+
+    const htmlNull = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        input=""
+        isProcessing={false}
+        aiProvider="ollama"
+        ollamaModel="legacy:1b"
+        ollamaModelSupportsTools={null}
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+    expect(htmlNull).not.toContain('Sem suporte a ferramentas');
+
+    const htmlUndefined = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        input=""
+        isProcessing={false}
+        aiProvider="ollama"
+        ollamaModel="unknown:1b"
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+    expect(htmlUndefined).not.toContain('Sem suporte a ferramentas');
+
+    const htmlGemini = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        input=""
+        isProcessing={false}
+        aiProvider="gemini"
+        ollamaModel="gemma3:4b"
+        ollamaModelSupportsTools={false}
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+    expect(htmlGemini).not.toContain('Sem suporte a ferramentas');
+  });
 });

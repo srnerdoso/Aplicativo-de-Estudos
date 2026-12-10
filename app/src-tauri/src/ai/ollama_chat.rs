@@ -11,6 +11,7 @@ use std::time::Duration;
 pub const DEFAULT_OLLAMA_BASE_URL: &str = "http://localhost:11434";
 pub const OLLAMA_GENERATE_TIMEOUT_SECS: u64 = 120;
 pub const OLLAMA_TAGS_TIMEOUT_SECS: u64 = 10;
+pub const OLLAMA_SHOW_TIMEOUT_SECS: u64 = 5;
 pub const DEFAULT_OLLAMA_NUM_CTX: u32 = 4096;
 pub const DEFAULT_OLLAMA_NUM_PREDICT: u32 = 1024;
 pub const OLLAMA_NUM_CTX_MIN: u32 = 512;
@@ -61,12 +62,20 @@ pub struct OllamaModelInfo {
     pub parameter_size: String,
     #[serde(default)]
     pub family: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Vec<String>>,
+    #[serde(default)]
+    pub supports_tools: Option<bool>,
 }
 
 pub type TagsFuture<'a> = Pin<Box<dyn Future<Output = Result<String, AiCommandError>> + Send + 'a>>;
 
 pub trait OllamaTagsTransport: Send + Sync {
     fn fetch_tags<'a>(&'a self, url: &'a str) -> TagsFuture<'a>;
+
+    fn fetch_show<'a>(&'a self, _url: &'a str, _model_name: &'a str) -> TagsFuture<'a> {
+        Box::pin(async { Ok("{}".to_string()) })
+    }
 }
 
 /// Validates that `base_url` is a valid HTTP/HTTPS loopback URL (`localhost`, `127.0.0.1`, `[::1]`)
@@ -111,6 +120,11 @@ pub fn build_ollama_chat_url(base_url: Option<&str>) -> Result<String, AiCommand
 pub fn build_ollama_tags_url(base_url: Option<&str>) -> Result<String, AiCommandError> {
     let base = validate_ollama_base_url(base_url)?;
     Ok(format!("{}/api/tags", base))
+}
+
+pub fn build_ollama_show_url(base_url: Option<&str>) -> Result<String, AiCommandError> {
+    let base = validate_ollama_base_url(base_url)?;
+    Ok(format!("{}/api/show", base))
 }
 
 /// Builds the Ollama `/api/chat` JSON payload.
@@ -496,9 +510,33 @@ pub fn parse_ollama_tags_response(json_str: &str) -> Result<Vec<OllamaModelInfo>
                 size_bytes: m.size,
                 parameter_size: details.parameter_size,
                 family: details.family,
+                capabilities: None,
+                supports_tools: None,
             }
         })
         .collect())
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOllamaShowResponse {
+    #[serde(default)]
+    capabilities: Option<Vec<String>>,
+}
+
+pub fn parse_ollama_show_capabilities(json_str: &str) -> (Option<Vec<String>>, Option<bool>) {
+    let Ok(parsed) = serde_json::from_str::<RawOllamaShowResponse>(json_str) else {
+        return (None, None);
+    };
+    let Some(raw_caps) = parsed.capabilities else {
+        return (None, None);
+    };
+    let caps: Vec<String> = raw_caps
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let supports_tools = caps.iter().any(|c| c.eq_ignore_ascii_case("tools"));
+    (Some(caps), Some(supports_tools))
 }
 
 pub fn map_ollama_http_error(status: reqwest::StatusCode, raw_body: &str) -> AiCommandError {
@@ -592,7 +630,33 @@ pub async fn list_ollama_models_with_transport(
 ) -> Result<Vec<OllamaModelInfo>, AiCommandError> {
     let url = build_ollama_tags_url(base_url)?;
     let raw_body = transport.fetch_tags(&url).await?;
-    parse_ollama_tags_response(&raw_body)
+    let mut models = parse_ollama_tags_response(&raw_body)?;
+    let show_url = build_ollama_show_url(base_url)?;
+
+    for model in &mut models {
+        match transport.fetch_show(&show_url, &model.name).await {
+            Ok(show_body) => {
+                let (caps, supports_tools) = parse_ollama_show_capabilities(&show_body);
+                model.capabilities = caps;
+                model.supports_tools = supports_tools;
+            }
+            Err(err) if err.code == AiErrorCode::Network => {
+                eprintln!(
+                    "[ai][ollama] /api/show network error for {}: {}",
+                    model.name, err.message
+                );
+                break;
+            }
+            Err(err) => {
+                eprintln!(
+                    "[ai][ollama] /api/show error for {}: {}",
+                    model.name, err.message
+                );
+            }
+        }
+    }
+
+    Ok(models)
 }
 
 #[derive(Clone)]
@@ -709,6 +773,46 @@ impl OllamaTagsTransport for OllamaChatClient {
                 AiCommandError::new(
                     AiErrorCode::Network,
                     "Falha ao ler lista de modelos do Ollama local.",
+                )
+            })
+        })
+    }
+
+    fn fetch_show<'a>(&'a self, url: &'a str, model_name: &'a str) -> TagsFuture<'a> {
+        Box::pin(async move {
+            let resp = self
+                .tags_client
+                .post(url)
+                .timeout(Duration::from_secs(OLLAMA_SHOW_TIMEOUT_SECS))
+                .json(&json!({ "model": model_name }))
+                .send()
+                .await
+                .map_err(|e| {
+                    eprintln!("[ai][ollama] /api/show error: {}", e);
+                    if e.is_timeout() {
+                        AiCommandError::new(
+                            AiErrorCode::Timeout,
+                            "O Ollama local demorou para responder ao consultar capacidades do modelo.",
+                        )
+                    } else {
+                        AiCommandError::new(
+                            AiErrorCode::Network,
+                            "Ollama local offline ou inacessível ao consultar capacidades do modelo.",
+                        )
+                    }
+                })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(map_ollama_http_error(status, &body));
+            }
+
+            resp.text().await.map_err(|e| {
+                eprintln!("[ai][ollama] /api/show read error: {}", e);
+                AiCommandError::new(
+                    AiErrorCode::Network,
+                    "Falha ao ler capacidades do modelo no Ollama local.",
                 )
             })
         })
@@ -1007,6 +1111,161 @@ mod tests {
 
             let payloads = transport.captured_payloads.lock().unwrap();
             assert_eq!(payloads[0]["stream"], true);
+        });
+    }
+
+    struct MockTagsAndShowTransport {
+        tags_result: Result<String, AiCommandError>,
+        show_results: std::collections::HashMap<String, Result<String, AiCommandError>>,
+        show_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl MockTagsAndShowTransport {
+        fn new(
+            tags_result: Result<String, AiCommandError>,
+            show_results: Vec<(&str, Result<String, AiCommandError>)>,
+        ) -> Self {
+            Self {
+                tags_result,
+                show_results: show_results
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v))
+                    .collect(),
+                show_calls: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn show_calls(&self) -> usize {
+            self.show_calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl OllamaTagsTransport for MockTagsAndShowTransport {
+        fn fetch_tags<'a>(&'a self, _url: &'a str) -> TagsFuture<'a> {
+            let res = self.tags_result.clone();
+            Box::pin(async move { res })
+        }
+
+        fn fetch_show<'a>(&'a self, _url: &'a str, model_name: &'a str) -> TagsFuture<'a> {
+            self.show_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let res = self
+                .show_results
+                .get(model_name)
+                .cloned()
+                .unwrap_or_else(|| Ok("{}".to_string()));
+            Box::pin(async move { res })
+        }
+    }
+
+    #[test]
+    fn parse_ollama_show_capabilities_distinguishes_tools_no_tools_and_missing() {
+        let (caps_yes, sup_yes) =
+            parse_ollama_show_capabilities(r#"{"capabilities":["completion","Tools","vision"]}"#);
+        assert_eq!(
+            caps_yes,
+            Some(vec!["completion".into(), "Tools".into(), "vision".into()])
+        );
+        assert_eq!(sup_yes, Some(true));
+
+        let (caps_no, sup_no) =
+            parse_ollama_show_capabilities(r#"{"capabilities":["completion","vision"]}"#);
+        assert_eq!(caps_no, Some(vec!["completion".into(), "vision".into()]));
+        assert_eq!(sup_no, Some(false));
+
+        let (caps_empty, sup_empty) = parse_ollama_show_capabilities(r#"{"capabilities":[]}"#);
+        assert_eq!(caps_empty, Some(vec![]));
+        assert_eq!(sup_empty, Some(false));
+
+        assert_eq!(
+            parse_ollama_show_capabilities(r#"{"license":"MIT"}"#),
+            (None, None)
+        );
+        assert_eq!(
+            parse_ollama_show_capabilities(r#"{"capabilities":null}"#),
+            (None, None)
+        );
+        assert_eq!(parse_ollama_show_capabilities("not-json"), (None, None));
+    }
+
+    #[test]
+    fn list_ollama_models_enriches_capabilities_and_degrades_gracefully_on_show_errors() {
+        run_async(async {
+            let mock_transport = MockTagsAndShowTransport::new(
+                Ok(r#"{
+                    "models": [
+                        { "name": "qwen2.5:7b", "size": 1, "details": { "parameter_size": "7B", "family": "qwen2" } },
+                        { "name": "gemma3:4b", "size": 2, "details": { "parameter_size": "4B", "family": "gemma3" } },
+                        { "name": "legacy:1b", "size": 3, "details": { "parameter_size": "1B", "family": "llama" } },
+                        { "name": "broken:1b", "size": 4, "details": { "parameter_size": "1B", "family": "llama" } }
+                    ]
+                }"#
+                .to_string()),
+                vec![
+                    ("qwen2.5:7b", Ok(r#"{"capabilities":["completion","tools"]}"#.to_string())),
+                    ("gemma3:4b", Ok(r#"{"capabilities":["completion","vision"]}"#.to_string())),
+                    ("legacy:1b", Ok(r#"{"details":{"family":"llama"}}"#.to_string())),
+                    (
+                        "broken:1b",
+                        Err(AiCommandError::new(
+                            AiErrorCode::BadRequest,
+                            "bad request",
+                        )),
+                    ),
+                ],
+            );
+
+            let models = list_ollama_models_with_transport(None, &mock_transport)
+                .await
+                .expect("should still succeed on partial /api/show failure");
+            assert_eq!(models.len(), 4);
+            assert_eq!(models[0].supports_tools, Some(true));
+            assert_eq!(models[1].supports_tools, Some(false));
+            assert_eq!(models[2].supports_tools, None);
+            assert_eq!(models[3].supports_tools, None);
+
+            let json_val = serde_json::to_value(&models[1]).expect("serialize");
+            assert_eq!(json_val["supportsTools"], false);
+            assert_eq!(json_val["capabilities"], json!(["completion", "vision"]));
+            let json_null = serde_json::to_value(&models[2]).expect("serialize");
+            assert!(json_null["supportsTools"].is_null());
+            assert!(json_null.get("capabilities").is_none());
+        });
+    }
+
+    #[test]
+    fn list_ollama_models_short_circuits_show_loop_on_network_error_and_validates_show_url() {
+        assert_eq!(
+            build_ollama_show_url(Some("http://127.0.0.1:11434/")).unwrap(),
+            "http://127.0.0.1:11434/api/show"
+        );
+        assert!(build_ollama_show_url(Some("http://169.254.169.254:11434")).is_err());
+
+        run_async(async {
+            let network_fail_transport = MockTagsAndShowTransport::new(
+                Ok(r#"{
+                    "models": [
+                        { "name": "m1:latest", "size": 1 },
+                        { "name": "m2:latest", "size": 2 },
+                        { "name": "m3:latest", "size": 3 }
+                    ]
+                }"#
+                .to_string()),
+                vec![(
+                    "m1:latest",
+                    Err(AiCommandError::new(
+                        AiErrorCode::Network,
+                        "offline",
+                    )),
+                )],
+            );
+
+            let models = list_ollama_models_with_transport(None, &network_fail_transport)
+                .await
+                .expect("tags list must still be returned");
+            assert_eq!(models.len(), 3);
+            assert!(models.iter().all(|m| m.supports_tools.is_none()));
+            assert_eq!(network_fail_transport.show_calls(), 1);
         });
     }
 }
