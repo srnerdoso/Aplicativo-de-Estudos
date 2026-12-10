@@ -932,6 +932,11 @@ export class Conversation extends AggregateRoot<string> {
         return !removedMessageIds.has(op.messageId);
       }
       // Legacy staged ops without messageId: drop if created at or after the edited turn's original timestamp
+      const opTs = Date.parse(op.createdAt);
+      const targetTs = Date.parse(originalTargetTs);
+      if (!Number.isNaN(opTs) && !Number.isNaN(targetTs)) {
+        return opTs < targetTs;
+      }
       return op.createdAt < originalTargetTs;
     });
     const removedPendingStagedCount = beforeStagedCount - this._stagedOperations.length;

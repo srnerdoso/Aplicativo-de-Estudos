@@ -467,11 +467,12 @@ where
     let url = build_stream_generate_url(&request.model_id)?;
     let payload = build_generate_payload(request);
 
-    let mut stream = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return Err(AiCommandError::cancelled()),
-        res = transport.open_stream(&url, &api_key, payload) => {
-            res.map_err(|err| err.sanitized(&api_key))?
+    let mut stream = {
+        let cancel_fut = std::pin::pin!(cancel.cancelled());
+        let open_fut = std::pin::pin!(transport.open_stream(&url, &api_key, payload));
+        match futures_util::future::select(cancel_fut, open_fut).await {
+            futures_util::future::Either::Left((_, _)) => return Err(AiCommandError::cancelled()),
+            futures_util::future::Either::Right((res, _)) => res.map_err(|err| err.sanitized(&api_key))?,
         }
     };
 
@@ -480,19 +481,26 @@ where
     let mut all_tool_calls = Vec::new();
 
     loop {
-        let next_item = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {
-                drop(stream);
-                return Err(AiCommandError::cancelled());
+        let next_item = {
+            let cancel_fut = std::pin::pin!(cancel.cancelled());
+            let next_fut = std::pin::pin!(stream.next());
+            match futures_util::future::select(cancel_fut, next_fut).await {
+                futures_util::future::Either::Left((_, _)) => {
+                    drop(stream);
+                    return Err(AiCommandError::cancelled());
+                }
+                futures_util::future::Either::Right((item, _)) => item,
             }
-            item = stream.next() => item,
         };
 
         match next_item {
             Some(Ok(chunk_bytes)) => {
                 pending_bytes.extend_from_slice(&chunk_bytes);
                 while let Some(newline_pos) = pending_bytes.iter().position(|&b| b == b'\n') {
+                    if cancel.is_cancelled() {
+                        drop(stream);
+                        return Err(AiCommandError::cancelled());
+                    }
                     let line_bytes: Vec<u8> = pending_bytes.drain(..=newline_pos).collect();
                     let line = String::from_utf8_lossy(&line_bytes);
                     let trimmed = line.trim();
@@ -527,6 +535,10 @@ where
                 on_chunk(chunk);
             }
         }
+    }
+
+    if cancel.is_cancelled() {
+        return Err(AiCommandError::cancelled());
     }
 
     if full_text.is_empty() && all_tool_calls.is_empty() {
@@ -1027,6 +1039,7 @@ mod tests {
                 provider: None,
                 ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
             };
             let mut seen = Vec::new();
             let resp = stream_with_vault(&vault, &req, &transport, |c| seen.push(c))
@@ -1142,6 +1155,7 @@ mod tests {
                 provider: None,
                 ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
@@ -1181,6 +1195,7 @@ mod tests {
                 provider: None,
                 ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
             };
 
             let err = generate_with_vault(&vault, &req, &transport)
@@ -1365,6 +1380,7 @@ mod tests {
                 provider: None,
                 ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
             };
 
             let resp = generate_with_vault(&vault, &req, &transport)
@@ -1484,8 +1500,9 @@ mod tests {
         assert!(serialized["message"].as_str().unwrap().contains("Limite"));
     }
 
-    #[tokio::test]
-    async fn stream_with_vault_cancellable_drops_stream_immediately_on_cancel() {
+    #[test]
+    fn stream_with_vault_cancellable_drops_stream_immediately_on_cancel() {
+        run_async(async {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::task::{Context, Poll};
 
@@ -1569,10 +1586,12 @@ mod tests {
         assert_eq!(err.code, AiErrorCode::Cancelled);
         assert_eq!(chunks_seen, vec!["Olá".to_string()]);
         assert!(dropped.load(Ordering::SeqCst));
+        });
     }
 
-    #[tokio::test]
-    async fn stream_with_vault_cancellable_reassembles_split_utf8_and_sse_lines() {
+    #[test]
+    fn stream_with_vault_cancellable_reassembles_split_utf8_and_sse_lines() {
+        run_async(async {
         struct SplitChunksTransport;
 
         impl StreamGenerateTransport for SplitChunksTransport {
@@ -1620,5 +1639,6 @@ mod tests {
             .unwrap();
 
         assert_eq!(resp.text, "Ação pedagógica");
+        });
     }
 }

@@ -28,8 +28,8 @@ impl CancelToken {
 
     pub async fn cancelled(&self) {
         loop {
-            // Register notified future before checking flag to avoid lost wakeups.
-            let notified = self.notify.notified();
+            let mut notified = std::pin::pin!(self.notify.notified());
+            notified.as_mut().enable();
             if self.is_cancelled() {
                 return;
             }

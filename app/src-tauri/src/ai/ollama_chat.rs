@@ -413,10 +413,13 @@ where
     let include_tools = !request.tool_declarations.is_empty();
     let payload = build_ollama_chat_stream_payload(request, include_tools);
 
-    let first_open = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return Err(AiCommandError::cancelled()),
-        res = transport.open_stream(&url, "", payload) => res,
+    let first_open = {
+        let cancel_fut = std::pin::pin!(cancel.cancelled());
+        let open_fut = std::pin::pin!(transport.open_stream(&url, "", payload));
+        match futures_util::future::select(cancel_fut, open_fut).await {
+            futures_util::future::Either::Left((_, _)) => return Err(AiCommandError::cancelled()),
+            futures_util::future::Either::Right((res, _)) => res,
+        }
     };
 
     let mut stream = match first_open {
@@ -430,10 +433,11 @@ where
                 return Err(AiCommandError::cancelled());
             }
             let fallback_payload = build_ollama_chat_stream_payload(request, false);
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return Err(AiCommandError::cancelled()),
-                res = transport.open_stream(&url, "", fallback_payload) => res?,
+            let cancel_fut = std::pin::pin!(cancel.cancelled());
+            let open_fut = std::pin::pin!(transport.open_stream(&url, "", fallback_payload));
+            match futures_util::future::select(cancel_fut, open_fut).await {
+                futures_util::future::Either::Left((_, _)) => return Err(AiCommandError::cancelled()),
+                futures_util::future::Either::Right((res, _)) => res?,
             }
         }
         Err(err) => return Err(err),
@@ -444,19 +448,26 @@ where
     let mut all_tool_calls = Vec::new();
 
     loop {
-        let next_item = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {
-                drop(stream);
-                return Err(AiCommandError::cancelled());
+        let next_item = {
+            let cancel_fut = std::pin::pin!(cancel.cancelled());
+            let next_fut = std::pin::pin!(stream.next());
+            match futures_util::future::select(cancel_fut, next_fut).await {
+                futures_util::future::Either::Left((_, _)) => {
+                    drop(stream);
+                    return Err(AiCommandError::cancelled());
+                }
+                futures_util::future::Either::Right((item, _)) => item,
             }
-            item = stream.next() => item,
         };
 
         match next_item {
             Some(Ok(chunk_bytes)) => {
                 pending_bytes.extend_from_slice(&chunk_bytes);
                 while let Some(newline_pos) = pending_bytes.iter().position(|&b| b == b'\n') {
+                    if cancel.is_cancelled() {
+                        drop(stream);
+                        return Err(AiCommandError::cancelled());
+                    }
                     let line_bytes: Vec<u8> = pending_bytes.drain(..=newline_pos).collect();
                     let line = String::from_utf8_lossy(&line_bytes);
                     let trimmed = line.trim();
@@ -485,6 +496,10 @@ where
                 on_chunk(chunk);
             }
         }
+    }
+
+    if cancel.is_cancelled() {
+        return Err(AiCommandError::cancelled());
     }
 
     if full_text.is_empty() && all_tool_calls.is_empty() {
@@ -1447,8 +1462,9 @@ mod tests {
         });
     }
 
-    #[tokio::test]
-    async fn stream_with_ollama_cancellable_drops_stream_immediately_on_cancel() {
+    #[test]
+    fn stream_with_ollama_cancellable_drops_stream_immediately_on_cancel() {
+        run_async(async {
         use bytes::Bytes;
         use futures_util::Stream;
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1531,10 +1547,12 @@ mod tests {
         assert_eq!(err.code, AiErrorCode::Cancelled);
         assert_eq!(chunks_seen, vec!["Parcial".to_string()]);
         assert!(dropped.load(Ordering::SeqCst));
+        });
     }
 
-    #[tokio::test]
-    async fn stream_with_ollama_cancellable_retries_without_tools_and_aborts_if_cancelled_before_retry() {
+    #[test]
+    fn stream_with_ollama_cancellable_retries_without_tools_and_aborts_if_cancelled_before_retry() {
+        run_async(async {
         use bytes::Bytes;
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1580,7 +1598,7 @@ mod tests {
             tool_declarations: vec![crate::ai::gemini_chat::ToolDeclarationInput {
                 name: "get_stats".into(),
                 description: "stats".into(),
-                parameters_json: "{}".into(),
+                parameters_schema: json!({}),
             }],
             tool_turns: vec![],
             provider: Some("ollama".into()),
@@ -1609,5 +1627,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, AiErrorCode::Cancelled);
         assert_eq!(aborted_transport.calls.load(Ordering::SeqCst), 1);
+        });
     }
 }

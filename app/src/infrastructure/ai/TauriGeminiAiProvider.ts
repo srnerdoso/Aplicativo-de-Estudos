@@ -121,7 +121,7 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
       throw new AiRequestCancelledError();
     }
 
-    const requestId =
+    let activeRequestId =
       options?.requestId?.trim() ||
       (signal ? globalThis.crypto.randomUUID() : undefined);
 
@@ -135,7 +135,7 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
       ...(options?.provider ? { provider: options.provider } : {}),
       ...(options?.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
       ...(options?.ollamaOptions ? { ollamaOptions: options.ollamaOptions } : {}),
-      ...(requestId ? { requestId } : {}),
+      ...(activeRequestId ? { requestId: activeRequestId } : {}),
       ...(options?.toolDeclarations && options.toolDeclarations.length > 0
         ? { toolDeclarations: [...options.toolDeclarations] }
         : {}),
@@ -145,8 +145,8 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
     };
 
     const onAbort = () => {
-      if (requestId) {
-        void cancelAiGeneration(requestId, this.invokeFn).catch(() => {});
+      if (activeRequestId) {
+        void cancelAiGeneration(activeRequestId, this.invokeFn).catch(() => {});
       }
     };
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -170,21 +170,46 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
         options?.ollamaFallbackModel?.trim() &&
         isQuotaOrUnavailableError(error)
       ) {
+        if (signal?.aborted) {
+          throw new AiRequestCancelledError();
+        }
+        activeRequestId = activeRequestId ? `${activeRequestId}-fallback` : undefined;
         const fallbackRequest: RustGenerateContentRequest = {
           ...request,
           provider: 'ollama',
           modelId: options.ollamaFallbackModel.trim(),
           ...(options.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
           ...(options.ollamaOptions ? { ollamaOptions: options.ollamaOptions } : {}),
+          ...(activeRequestId ? { requestId: activeRequestId } : {}),
         };
-        const fallbackResponse = await this.invokeFn<RustGenerateContentResponse>(
-          'ai_generate_content',
-          { request: fallbackRequest },
-        );
-        return {
-          text: fallbackResponse.text ?? '',
-          toolCalls: fallbackResponse.toolCalls ? [...fallbackResponse.toolCalls] : [],
-        };
+        try {
+          const fallbackResponse = await this.invokeFn<RustGenerateContentResponse>(
+            'ai_generate_content',
+            { request: fallbackRequest },
+          );
+          return {
+            text: fallbackResponse.text ?? '',
+            toolCalls: fallbackResponse.toolCalls ? [...fallbackResponse.toolCalls] : [],
+          };
+        } catch (fallbackError: unknown) {
+          if (signal?.aborted || isAiRequestCancelledError(fallbackError)) {
+            throw new AiRequestCancelledError();
+          }
+          if (fallbackError instanceof Error) {
+            throw fallbackError;
+          }
+          if (
+            fallbackError &&
+            typeof fallbackError === 'object' &&
+            'code' in fallbackError &&
+            'message' in fallbackError
+          ) {
+            throw new Error(JSON.stringify(fallbackError));
+          }
+          throw new Error(
+            typeof fallbackError === 'string' ? fallbackError : String(fallbackError),
+          );
+        }
       }
 
       if (error instanceof Error) {

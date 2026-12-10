@@ -48,7 +48,8 @@ export interface TutorChatPanelProps {
     messageId: string,
     nextContent: string,
     options?: TutorSendMessageOptions,
-  ) => void | Promise<void>;
+  ) => 'sent' | 'cancelled' | void | Promise<'sent' | 'cancelled' | void>;
+  readonly initialEditingMessageId?: string | null;
   readonly conversationId?: string | null;
   readonly onNewConversation?: () => void;
   readonly onOpenMaterials?: () => void;
@@ -66,12 +67,30 @@ export function canEditUserMessage(
   msg: Pick<ChatMessage, 'id' | 'role'>,
   isProcessing: boolean,
 ): boolean {
-  return !isProcessing && msg.role === 'user' && Boolean(msg.id);
+  return (
+    !isProcessing &&
+    msg.role === 'user' &&
+    Boolean(msg.id) &&
+    !msg.id.startsWith('optimistic-')
+  );
 }
 
 export function canSubmitEditedMessage(draft: string, originalContent: string): boolean {
   const trimmed = draft.trim();
   return trimmed.length > 0 && trimmed !== originalContent.trim();
+}
+
+export function resolveMessageEditKeyAction(e: {
+  key: string;
+  shiftKey?: boolean;
+}): 'save' | 'cancel' | 'noop' {
+  if (e.key === 'Escape') {
+    return 'cancel';
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    return 'save';
+  }
+  return 'noop';
 }
 
 export interface ActiveMentionTrigger {
@@ -232,6 +251,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   onSendMessage,
   onCancelMessage,
   onEditMessage,
+  initialEditingMessageId = null,
   conversationId,
   onNewConversation,
   onOpenMaterials,
@@ -245,8 +265,11 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   const lastActivityStep = activitySteps[activitySteps.length - 1];
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
-  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
-  const [editingDraft, setEditingDraft] = useState('');
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(initialEditingMessageId);
+  const [editingDraft, setEditingDraft] = useState(() => {
+    if (!initialEditingMessageId) return '';
+    return messages.find((m) => m.id === initialEditingMessageId)?.content ?? '';
+  });
 
   useEffect(() => {
     setEditingMessageId(null);
@@ -429,14 +452,20 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
 
               if (isUser) {
                 const isEditingThis = editingMessageId === msg.id;
-                const handleSaveEdit = () => {
+                const handleSaveEdit = async () => {
                   if (!onEditMessage || !canSubmitEditedMessage(editingDraft, msg.content)) {
                     return;
                   }
                   const nextText = editingDraft.trim();
-                  setEditingMessageId(null);
-                  setEditingDraft('');
-                  void onEditMessage(msg.id, nextText);
+                  try {
+                    const outcome = await onEditMessage(msg.id, nextText);
+                    if (outcome !== 'cancelled') {
+                      setEditingMessageId(null);
+                      setEditingDraft('');
+                    }
+                  } catch {
+                    // Keep inline editor open with user's draft on error
+                  }
                 };
 
                 return (
@@ -453,18 +482,33 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
                         }}
                         aria-label="Editar mensagem"
                         title="Editar mensagem"
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-opacity self-center"
+                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-opacity self-center"
                         style={{
                           borderColor: 'var(--border-subtle)',
                           backgroundColor: 'var(--bg-surface)',
                           color: 'var(--text-muted)',
                         }}
                       >
-                        Editar
+                        <svg
+                          aria-hidden="true"
+                          className="w-3 h-3"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M12 20h9" />
+                          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                        </svg>
+                        <span>Editar</span>
                       </button>
                     )}
                     {isEditingThis ? (
                       <div
+                        role="region"
+                        aria-label="Editar mensagem enviada"
                         className="rounded-2xl border p-3 max-w-xl w-full space-y-2 shadow-sm"
                         style={{
                           backgroundColor: 'var(--bg-surface)',
@@ -475,13 +519,14 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
                           value={editingDraft}
                           onChange={(e) => setEditingDraft(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
+                            const action = resolveMessageEditKeyAction(e);
+                            if (action === 'cancel') {
                               e.preventDefault();
                               setEditingMessageId(null);
                               setEditingDraft('');
-                            } else if (e.key === 'Enter' && !e.shiftKey) {
+                            } else if (action === 'save') {
                               e.preventDefault();
-                              handleSaveEdit();
+                              void handleSaveEdit();
                             }
                           }}
                           rows={3}
@@ -512,7 +557,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
                           <button
                             type="button"
                             disabled={!canSubmitEditedMessage(editingDraft, msg.content)}
-                            onClick={handleSaveEdit}
+                            onClick={() => void handleSaveEdit()}
                             className="px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             style={{
                               backgroundColor: 'var(--accent-primary)',

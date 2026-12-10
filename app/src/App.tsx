@@ -1211,7 +1211,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                     }
                   }}
                   onEditMessage={async (messageId, nextContent, options) => {
-                    await supportingStore.getState().editAndResendAiMessage(messageId, nextContent, options);
+                    return supportingStore.getState().editAndResendAiMessage(messageId, nextContent, options);
                   }}
                   onNewConversation={() => supportingStore.getState().startNewConversation()}
                   onOpenMaterials={() => setActiveSection('materials_rag')}

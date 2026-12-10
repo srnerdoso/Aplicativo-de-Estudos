@@ -466,7 +466,123 @@ export function createSupportingFlowsStore(
   let ollamaModelsRequestSeq = 0;
   let activeAiAbortController: AbortController | null = null;
   let activeAiOperationSeq = 0;
-  let activeAiPendingPrompt: string | null = null;
+  let activeAiRollbackSnapshot: {
+    promptToRestore: string | null;
+    previousMessages: ChatMessage[];
+    previousStagedOperations: StagedOperation[];
+  } | null = null;
+
+  const prepareTutorContext = async (params: {
+    message: string;
+    contextQuestionId?: string;
+    skillIds?: ReadonlyArray<string>;
+    materialIds?: ReadonlyArray<string>;
+    isCurrentOp: () => boolean;
+    set: (
+      partial:
+        | Partial<SupportingFlowsState>
+        | ((state: SupportingFlowsState) => Partial<SupportingFlowsState>),
+    ) => void;
+    get: () => SupportingFlowsState;
+  }) => {
+    const { message, contextQuestionId, skillIds, materialIds, isCurrentOp, set, get } = params;
+
+    if (get().skills.length === 0 && typeof root.aiApp.ensureBuiltinSkills === 'function') {
+      try {
+        const skills = await root.aiApp.ensureBuiltinSkills();
+        if (!isCurrentOp()) return null;
+        set({ skills });
+      } catch {
+        // ignore in partial mocks
+      }
+    }
+    if (!isCurrentOp()) return null;
+
+    const activeAttempt = await root.attemptApp.getActiveAttempt();
+    if (!isCurrentOp()) return null;
+
+    let attemptContext: any = undefined;
+    if (activeAttempt) {
+      const snapshot = activeAttempt.snapshots.find((s) => s.questionId === contextQuestionId);
+      const orderedOpts = snapshot
+        ? typeof snapshot.getOrderedOptions === 'function'
+          ? snapshot.getOrderedOptions()
+          : snapshot.options ?? []
+        : [];
+      const displayedOptions =
+        orderedOpts.length > 0
+          ? orderedOpts.map((opt, idx) => ({
+              label: idx < 26 ? String.fromCharCode(65 + idx) : String(idx + 1),
+              text: opt.text,
+            }))
+          : undefined;
+      attemptContext = {
+        hasActiveAttempt: true,
+        activeAttemptQuestionIds: activeAttempt.snapshots.map((s) => s.questionId),
+        requestedQuestionId: contextQuestionId ?? null,
+        statement: snapshot?.statement || 'Simulado em andamento',
+        officialAnswerExplanation: snapshot?.explanation ?? null,
+        displayedOptions,
+      };
+    }
+
+    const parsedRefs = PromptReferenceParser.parse(message, {
+      skills: (get().skills ?? []).filter((s) => s.enabled),
+      materials: (get().studyMaterials ?? []).map((m) => ({ id: m.id, title: m.title })),
+    });
+    const combinedSkillIds = Array.from(
+      new Set([...(skillIds ?? []), ...parsedRefs.resolvedSkillIds]),
+    );
+    const combinedMaterialIds = Array.from(
+      new Set([...(materialIds ?? []), ...parsedRefs.resolvedMaterialIds]),
+    );
+
+    let ragContext: Array<{ materialTitle: string; headingPath: string; excerpt: string }> = [];
+    try {
+      const ragQuery = parsedRefs.cleanedQuery || message;
+      const citations =
+        combinedMaterialIds.length > 0
+          ? await root.ragApp.searchHybridRag(ragQuery, 6, combinedMaterialIds)
+          : await root.ragApp.searchHybridRag(ragQuery, 4);
+      if (!isCurrentOp()) return null;
+      ragContext = citations.map((c) => ({
+        materialTitle: c.materialTitle,
+        headingPath: c.headingPath,
+        excerpt: c.excerpt,
+      }));
+      set((state) => ({
+        aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, {
+          id: 'rag-search',
+          kind: 'rag_search',
+          label:
+            ragContext.length > 0
+              ? `Busca RAG concluída (${ragContext.length} trecho${ragContext.length > 1 ? 's' : ''})`
+              : 'Busca RAG concluída (sem trechos relevantes)',
+          status: 'done',
+          timestamp: new Date().toISOString(),
+        }),
+      }));
+    } catch (err: unknown) {
+      if (!isCurrentOp()) return null;
+      logRagAutoSearchFailure(err);
+      ragContext = [];
+      set((state) => ({
+        aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, {
+          id: 'rag-search',
+          kind: 'rag_search',
+          label: 'Busca RAG indisponível',
+          status: 'error',
+          timestamp: new Date().toISOString(),
+        }),
+      }));
+    }
+
+    return {
+      attemptContext,
+      combinedSkillIds,
+      ragContext,
+    };
+  };
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
   const initialDeviceSettings = settingsStorage.load('device-local');
@@ -852,8 +968,8 @@ export function createSupportingFlowsStore(
       if (!activeAiAbortController && !get().isAiProcessing) {
         return null;
       }
-      const restoredPrompt = activeAiPendingPrompt;
-      activeAiPendingPrompt = null;
+      const snapshot = activeAiRollbackSnapshot;
+      activeAiRollbackSnapshot = null;
       activeAiOperationSeq += 1;
       const controller = activeAiAbortController;
       activeAiAbortController = null;
@@ -861,11 +977,17 @@ export function createSupportingFlowsStore(
         controller.abort();
       }
       set({
+        ...(snapshot
+          ? {
+              chatMessages: snapshot.previousMessages,
+              stagedOperations: snapshot.previousStagedOperations,
+            }
+          : {}),
         isAiProcessing: false,
         aiActivitySteps: [],
         aiError: null,
       });
-      return restoredPrompt;
+      return snapshot?.promptToRestore ?? null;
     },
 
     sendAiMessage: async (message, contextQuestionIdOrOptions) => {
@@ -882,7 +1004,6 @@ export function createSupportingFlowsStore(
       const opSeq = ++activeAiOperationSeq;
       const controller = new AbortController();
       activeAiAbortController = controller;
-      activeAiPendingPrompt = message;
       const requestId =
         typeof globalThis.crypto?.randomUUID === 'function'
           ? globalThis.crypto.randomUUID()
@@ -898,6 +1019,12 @@ export function createSupportingFlowsStore(
       }
 
       const previousMessages = [...get().chatMessages];
+      const previousStagedOperations = [...get().stagedOperations];
+      activeAiRollbackSnapshot = {
+        promptToRestore: message,
+        previousMessages,
+        previousStagedOperations,
+      };
       const optimisticMessage: ChatMessage = {
         id: `optimistic-${Date.now()}`,
         role: 'user',
@@ -919,91 +1046,19 @@ export function createSupportingFlowsStore(
         aiActivitySteps: [ragRunningStep],
       });
       try {
-        if (get().skills.length === 0 && typeof root.aiApp.ensureBuiltinSkills === 'function') {
-          try {
-            const skills = await root.aiApp.ensureBuiltinSkills();
-            set({ skills });
-          } catch {
-            // ignore in partial mocks
-          }
-        }
-
-        // Enforce AntiSpoilerPolicy via attempt context
-        const activeAttempt = await root.attemptApp.getActiveAttempt();
-        let attemptContext: any = undefined;
-
-        if (activeAttempt) {
-          const snapshot = activeAttempt.snapshots.find((s) => s.questionId === contextQuestionId);
-          const orderedOpts = snapshot
-            ? typeof snapshot.getOrderedOptions === 'function'
-              ? snapshot.getOrderedOptions()
-              : snapshot.options ?? []
-            : [];
-          const displayedOptions =
-            orderedOpts.length > 0
-              ? orderedOpts.map((opt, idx) => ({
-                  label: idx < 26 ? String.fromCharCode(65 + idx) : String(idx + 1),
-                  text: opt.text,
-                }))
-              : undefined;
-          attemptContext = {
-            hasActiveAttempt: true,
-            activeAttemptQuestionIds: activeAttempt.snapshots.map((s) => s.questionId),
-            requestedQuestionId: contextQuestionId ?? null,
-            statement: snapshot?.statement || 'Simulado em andamento',
-            officialAnswerExplanation: snapshot?.explanation ?? null,
-            displayedOptions,
-          };
-        }
-
-        const parsedRefs = PromptReferenceParser.parse(message, {
-          skills: (get().skills ?? []).filter((s) => s.enabled),
-          materials: (get().studyMaterials ?? []).map((m) => ({ id: m.id, title: m.title })),
+        const prepared = await prepareTutorContext({
+          message,
+          contextQuestionId,
+          skillIds: options.skillIds,
+          materialIds: options.materialIds,
+          isCurrentOp,
+          set,
+          get,
         });
-        const combinedSkillIds = Array.from(
-          new Set([...(options.skillIds ?? []), ...parsedRefs.resolvedSkillIds]),
-        );
-        const combinedMaterialIds = Array.from(
-          new Set([...(options.materialIds ?? []), ...parsedRefs.resolvedMaterialIds]),
-        );
-
-        let ragContext: Array<{ materialTitle: string; headingPath: string; excerpt: string }> = [];
-        try {
-          const ragQuery = parsedRefs.cleanedQuery || message;
-          const citations =
-            combinedMaterialIds.length > 0
-              ? await root.ragApp.searchHybridRag(ragQuery, 6, combinedMaterialIds)
-              : await root.ragApp.searchHybridRag(ragQuery, 4);
-          ragContext = citations.map((c) => ({
-            materialTitle: c.materialTitle,
-            headingPath: c.headingPath,
-            excerpt: c.excerpt,
-          }));
-          set((state) => ({
-            aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, {
-              id: 'rag-search',
-              kind: 'rag_search',
-              label:
-                ragContext.length > 0
-                  ? `Busca RAG concluída (${ragContext.length} trecho${ragContext.length > 1 ? 's' : ''})`
-                  : 'Busca RAG concluída (sem trechos relevantes)',
-              status: 'done',
-              timestamp: new Date().toISOString(),
-            }),
-          }));
-        } catch (err: unknown) {
-          logRagAutoSearchFailure(err);
-          ragContext = [];
-          set((state) => ({
-            aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, {
-              id: 'rag-search',
-              kind: 'rag_search',
-              label: 'Busca RAG indisponível',
-              status: 'error',
-              timestamp: new Date().toISOString(),
-            }),
-          }));
+        if (!prepared || !isCurrentOp()) {
+          return 'cancelled';
         }
+        const { attemptContext, combinedSkillIds, ragContext } = prepared;
 
         const currentSettings = get().deviceSettings;
         const selectedProvider = currentSettings.aiProvider;
@@ -1117,7 +1172,7 @@ export function createSupportingFlowsStore(
       } finally {
         if (activeAiOperationSeq === opSeq) {
           activeAiAbortController = null;
-          activeAiPendingPrompt = null;
+          activeAiRollbackSnapshot = null;
           set({ isAiProcessing: false, aiActivitySteps: [] });
         }
       }
@@ -1136,7 +1191,6 @@ export function createSupportingFlowsStore(
       const opSeq = ++activeAiOperationSeq;
       const controller = new AbortController();
       activeAiAbortController = controller;
-      activeAiPendingPrompt = null;
       const requestId =
         typeof globalThis.crypto?.randomUUID === 'function'
           ? globalThis.crypto.randomUUID()
@@ -1144,6 +1198,12 @@ export function createSupportingFlowsStore(
       const isCurrentOp = () => activeAiOperationSeq === opSeq && !controller.signal.aborted;
 
       const previousMessages = [...get().chatMessages];
+      const previousStagedOperations = [...get().stagedOperations];
+      activeAiRollbackSnapshot = {
+        promptToRestore: null,
+        previousMessages,
+        previousStagedOperations,
+      };
       const targetIdx = previousMessages.findIndex((m) => m.id === messageId);
       const optimisticMessages =
         targetIdx >= 0
@@ -1161,10 +1221,32 @@ export function createSupportingFlowsStore(
         isAiProcessing: true,
         aiError: null,
         chatMessages: optimisticMessages,
-        aiActivitySteps: [],
+        aiActivitySteps: [
+          {
+            id: 'rag-search',
+            kind: 'rag_search',
+            label: 'Buscando nos materiais RAG...',
+            status: 'running',
+            timestamp: new Date().toISOString(),
+          },
+        ],
       });
 
       try {
+        const prepared = await prepareTutorContext({
+          message: nextContent,
+          contextQuestionId: options?.contextQuestionId,
+          skillIds: options?.skillIds,
+          materialIds: options?.materialIds,
+          isCurrentOp,
+          set,
+          get,
+        });
+        if (!prepared || !isCurrentOp()) {
+          return 'cancelled';
+        }
+        const { attemptContext, combinedSkillIds, ragContext } = prepared;
+
         const currentSettings = get().deviceSettings;
         const selectedProvider = currentSettings.aiProvider;
         const selectedModelId =
@@ -1182,7 +1264,9 @@ export function createSupportingFlowsStore(
           fallbackToOllamaOnQuota: currentSettings.ollamaFallbackOnQuota,
           ollamaOptions: currentSettings.ollamaOptions,
           ollamaFallbackModel: currentSettings.ollamaModel || get().ollamaModels[0]?.id || undefined,
-          skillIds: options?.skillIds,
+          skillIds: combinedSkillIds.length > 0 ? combinedSkillIds : undefined,
+          ragContext,
+          attemptContext,
           signal: controller.signal,
           requestId,
           onStep: (step) => {
@@ -1198,7 +1282,9 @@ export function createSupportingFlowsStore(
         }
 
         const conv = await root.repositories.conversation.findById(convId);
+        if (!isCurrentOp()) return 'cancelled';
         const list = await root.aiApp.listConversations();
+        if (!isCurrentOp()) return 'cancelled';
         const nextConversations =
           list.length > 0
             ? list
@@ -1211,12 +1297,55 @@ export function createSupportingFlowsStore(
           stagedOperations: conv ? [...conv.stagedOperations] : get().stagedOperations,
           spoilerProtectionActive: result.spoilerProtectionActive,
         });
+
+        const titleRefinementPlan = resolveTitleRefinementDispatch({
+          aiProvider: get().deviceSettings.aiProvider,
+          hasConfiguredAiKey: get().hasConfiguredAiKey,
+          globalAiModel: get().globalAiModel,
+          ollamaModel: get().deviceSettings.ollamaModel,
+          fallbackOllamaModelId: get().ollamaModels[0]?.id,
+          ollamaBaseUrl: get().deviceSettings.ollamaBaseUrl,
+          ollamaFallbackOnQuota: get().deviceSettings.ollamaFallbackOnQuota,
+          ollamaOptions: get().deviceSettings.ollamaOptions,
+        });
+
+        if (
+          titleRefinementPlan &&
+          conv &&
+          conv.titleSource === 'auto' &&
+          conv.messages.filter((m) => m.role === 'user').length === 1 &&
+          !result.spoilerProtectionActive &&
+          typeof root.aiApp.refineConversationTitleWithAi === 'function'
+        ) {
+          void root.aiApp
+            .refineConversationTitleWithAi({
+              conversationId: convId,
+              firstUserMessage: nextContent.trim(),
+              assistantReply: result.assistantReply,
+              modelId: titleRefinementPlan.modelId,
+              provider: titleRefinementPlan.provider,
+              ollamaBaseUrl: titleRefinementPlan.ollamaBaseUrl,
+              fallbackToOllamaOnQuota: titleRefinementPlan.fallbackToOllamaOnQuota,
+              ollamaFallbackModel: titleRefinementPlan.ollamaFallbackModel,
+              ollamaOptions: titleRefinementPlan.ollamaOptions,
+              spoilerProtectionActive: result.spoilerProtectionActive,
+              signal: controller.signal,
+            })
+            .then(async (refined) => {
+              if (refined && activeAiOperationSeq === opSeq) {
+                const refreshed = await root.aiApp.listConversations();
+                set({ conversations: refreshed });
+              }
+            })
+            .catch(() => {});
+        }
         return 'sent';
       } catch (err: unknown) {
         if (controller.signal.aborted || isAiRequestCancelledError(err) || !isCurrentOp()) {
           if (activeAiOperationSeq === opSeq) {
             set({
               chatMessages: previousMessages,
+              stagedOperations: previousStagedOperations,
               aiActivitySteps: [],
               aiError: null,
             });
@@ -1225,6 +1354,7 @@ export function createSupportingFlowsStore(
         }
         set({
           chatMessages: previousMessages,
+          stagedOperations: previousStagedOperations,
           aiActivitySteps: [],
           aiError: toFriendlyAiError(err),
         });
@@ -1232,7 +1362,7 @@ export function createSupportingFlowsStore(
       } finally {
         if (activeAiOperationSeq === opSeq) {
           activeAiAbortController = null;
-          activeAiPendingPrompt = null;
+          activeAiRollbackSnapshot = null;
           set({ isAiProcessing: false, aiActivitySteps: [] });
         }
       }

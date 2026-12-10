@@ -11,6 +11,7 @@ import {
 import {
   AiRequestCancelledError,
   AntiSpoilerPolicy,
+  isAiRequestCancelledError,
   ChatMessage,
   Conversation,
   Skill,
@@ -585,6 +586,10 @@ export class AiApplicationService {
       assistantMessageId,
     } = await this.executeTutorOrchestration(input, existingConv?.messages ?? []);
 
+    if (input.signal?.aborted) {
+      throw new AiRequestCancelledError();
+    }
+
     await this.uow.execute(async (txId) => {
       const conv = await this.convRepo.findById(input.conversationId, txId);
       if (!conv) {
@@ -663,6 +668,12 @@ export class AiApplicationService {
         `Conversation ${input.conversationId} not found`,
       );
     }
+    if (existingConv.lifecycle.isTrashed()) {
+      throw new InvariantViolationException(
+        'AI-12',
+        `Cannot edit messages in trashed conversation ${input.conversationId}`,
+      );
+    }
 
     const targetIdx = existingConv.messages.findIndex((m) => m.id === input.messageId);
     if (targetIdx === -1) {
@@ -692,6 +703,10 @@ export class AiApplicationService {
       },
       historyBeforeEdited,
     );
+
+    if (input.signal?.aborted) {
+      throw new AiRequestCancelledError();
+    }
 
     await this.uow.execute(async (txId) => {
       const conv = await this.convRepo.findById(input.conversationId, txId);
@@ -728,16 +743,14 @@ export class AiApplicationService {
         conv.stageOperation(op);
       }
 
-      if (editRes.editedFirstUserMessage && conv.titleSource === 'auto') {
+      if (
+        editRes.editedFirstUserMessage &&
+        (conv.titleSource === 'auto' || conv.titleSource === 'default')
+      ) {
         const provisionalTitle = deriveProvisionalTitle(trimmedContent, {
           spoilerProtectionActive,
         });
-        const titleMeta = conv.syncMetadata.advance(
-          this.nextSyncRevision(conv.syncMetadata.syncRevision),
-          `hash-conv-${conv.id}-${conv.messages.length}-${Date.now()}`,
-          now,
-        );
-        conv.rename(provisionalTitle, 'auto', titleMeta);
+        conv.rename(provisionalTitle, 'auto', editMeta);
         this.collectConversationEvents(conv);
       }
 
@@ -854,6 +867,7 @@ export class AiApplicationService {
         });
 
         let providerResponse;
+        const iterRequestId = input.requestId ? `${input.requestId}-iter-${iteration}` : undefined;
         try {
           providerResponse = await this.aiProvider.generateWithTools(input.userMessage, {
             systemInstruction,
@@ -872,7 +886,7 @@ export class AiApplicationService {
             toolDeclarations,
             ...(toolTurns.length > 0 ? { toolTurns } : {}),
             ...(input.signal ? { signal: input.signal } : {}),
-            ...(input.requestId ? { requestId: input.requestId } : {}),
+            ...(iterRequestId ? { requestId: iterRequestId } : {}),
           });
           if (input.signal?.aborted) {
             throw new AiRequestCancelledError();
@@ -885,6 +899,9 @@ export class AiApplicationService {
             status: 'done',
           });
         } catch (err) {
+          if (input.signal?.aborted || isAiRequestCancelledError(err)) {
+            throw err instanceof AiRequestCancelledError ? err : new AiRequestCancelledError();
+          }
           const errMsg = err instanceof Error ? err.message : String(err);
           const isTimeoutErr =
             errMsg.includes('Timeout') ||
@@ -1028,6 +1045,9 @@ export class AiApplicationService {
                 conversationId: input.conversationId,
                 spoilerProtectionActive,
               });
+              if (input.signal?.aborted) {
+                throw new AiRequestCancelledError();
+              }
               turnResults.push({
                 callId: call.callId,
                 name: call.name,
@@ -1108,6 +1128,9 @@ export class AiApplicationService {
           status: 'done',
         });
       } catch (err) {
+        if (input.signal?.aborted || isAiRequestCancelledError(err)) {
+          throw err instanceof AiRequestCancelledError ? err : new AiRequestCancelledError();
+        }
         emitActivityStep(input.onStep, {
           id: 'thinking-0',
           kind: 'thinking',
@@ -1200,7 +1223,12 @@ export class AiApplicationService {
           : input.ollamaOptions
             ? { ollamaOptions: input.ollamaOptions }
             : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
       });
+
+      if (input.signal?.aborted) {
+        return null;
+      }
 
       const sanitized = sanitizeAiGeneratedTitle(rawTitle, {
         spoilerProtectionActive: false,
@@ -1209,6 +1237,10 @@ export class AiApplicationService {
 
       if (!sanitized || sanitized === current.title) {
         return current.title;
+      }
+
+      if (input.signal?.aborted) {
+        return null;
       }
 
       return await this.uow.execute(async (txId) => {

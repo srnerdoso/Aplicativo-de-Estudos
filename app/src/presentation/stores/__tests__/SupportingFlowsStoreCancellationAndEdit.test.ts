@@ -48,7 +48,7 @@ function createStoreFixture() {
       getActiveAttempt: vi.fn(async () => null),
     },
     ragApp: {
-      searchChunks: vi.fn(async () => []),
+      searchHybridRag: vi.fn(async () => []),
     },
     repositories: {
       conversation: {
@@ -80,6 +80,7 @@ describe('SupportingFlowsStore cancellation & edit (Issue #70)', () => {
     expect(restored).toBe('Minha pergunta pendente');
     expect(store.getState().isAiProcessing).toBe(false);
     expect(store.getState().aiError).toBeNull();
+    expect(store.getState().chatMessages.map((m) => m.id)).toEqual(['u1', 'a1']);
 
     rejectSend()(new AiRequestCancelledError());
     const outcome = await sendPromise;
