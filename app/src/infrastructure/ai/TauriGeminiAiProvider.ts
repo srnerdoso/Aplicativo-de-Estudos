@@ -19,6 +19,22 @@ export interface OllamaModelDescriptor {
   readonly sizeBytes: number;
   readonly parameterSize: string;
   readonly family: string;
+  readonly capabilities?: ReadonlyArray<string>;
+  readonly supportsTools?: boolean | null;
+}
+
+export function resolveOllamaModelSupportsTools(
+  models: ReadonlyArray<Pick<OllamaModelDescriptor, 'id' | 'supportsTools'>>,
+  selectedModelId: string,
+): boolean | null {
+  const trimmed = selectedModelId.trim();
+  if (!trimmed) return null;
+
+  let matched = models.find((m) => m.id === trimmed);
+  if (!matched && !trimmed.includes(':')) {
+    matched = models.find((m) => m.id === `${trimmed}:latest`);
+  }
+  return matched?.supportsTools ?? null;
 }
 
 interface RustGenerateContentRequest {

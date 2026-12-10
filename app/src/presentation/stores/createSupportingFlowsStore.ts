@@ -253,7 +253,7 @@ export interface SupportingFlowsState {
   setOllamaFallbackOnQuota: (enabled: boolean) => void;
   setOllamaOptions: (options: OllamaRuntimeOptions) => void;
   resetOllamaOptions: () => void;
-  refreshOllamaModels: () => Promise<void>;
+  refreshOllamaModels: (options?: { silent?: boolean }) => Promise<void>;
 }
 
 function computeContentFingerprint(text: string): string {
@@ -449,7 +449,9 @@ export function createSupportingFlowsStore(
   syncConnectionStorage: SyncConnectionStoragePort = new BrowserSyncConnectionStorage(),
   documentExtractor: IDocumentExtractorPort = new TauriDocumentExtractor(),
   syncTargetValidator: ISyncTargetValidatorPort = new TauriSyncTargetValidator(),
+  listOllamaModelsFn: (baseUrl?: string) => Promise<OllamaModelDescriptor[]> = listOllamaModels,
 ) {
+  let ollamaModelsRequestSeq = 0;
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
   const initialDeviceSettings = settingsStorage.load('device-local');
@@ -1684,7 +1686,12 @@ export function createSupportingFlowsStore(
         ollamaOptions: current.ollamaOptions,
       });
       settingsStorage.save(nextSettings);
-      set({ deviceSettings: nextSettings, ollamaError: null });
+      const urlChanged = baseUrl.trim() !== current.ollamaBaseUrl.trim();
+      set((state) => ({
+        deviceSettings: nextSettings,
+        ollamaError: null,
+        ollamaModels: urlChanged ? [] : state.ollamaModels,
+      }));
     },
 
     setOllamaModel: (modelId) => {
@@ -1769,25 +1776,37 @@ export function createSupportingFlowsStore(
       set({ deviceSettings: nextSettings, ollamaError: null });
     },
 
-    refreshOllamaModels: async () => {
-      set({ isLoadingOllamaModels: true, ollamaError: null });
+    refreshOllamaModels: async (options) => {
+      const reqSeq = ++ollamaModelsRequestSeq;
+      const silent = Boolean(options?.silent);
+      if (silent) {
+        set({ isLoadingOllamaModels: true });
+      } else {
+        set({ isLoadingOllamaModels: true, ollamaError: null });
+      }
       try {
-        const models = await listOllamaModels(get().deviceSettings.ollamaBaseUrl);
+        const models = await listOllamaModelsFn(get().deviceSettings.ollamaBaseUrl);
+        if (reqSeq !== ollamaModelsRequestSeq) return;
         const currentModel = get().deviceSettings.ollamaModel;
         set({
           ollamaModels: models,
           ollamaError: null,
         });
-        if (!currentModel && models.length > 0) {
+        if (!silent && !currentModel && models.length > 0) {
           get().setOllamaModel(models[0].id);
         }
       } catch (err: unknown) {
-        set({
-          ollamaModels: [],
-          ollamaError: toFriendlyAiError(err),
-        });
+        if (reqSeq !== ollamaModelsRequestSeq) return;
+        if (!silent) {
+          set({
+            ollamaModels: [],
+            ollamaError: toFriendlyAiError(err),
+          });
+        }
       } finally {
-        set({ isLoadingOllamaModels: false });
+        if (reqSeq === ollamaModelsRequestSeq) {
+          set({ isLoadingOllamaModels: false });
+        }
       }
     },
   }));
