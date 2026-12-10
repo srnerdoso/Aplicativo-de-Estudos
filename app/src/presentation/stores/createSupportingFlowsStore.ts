@@ -10,8 +10,10 @@ import {
   TauriDocumentExtractor,
 } from '../../infrastructure/rag/TauriDocumentExtractor';
 import {
+  AiRequestCancelledError,
   ChatMessage,
   Conversation,
+  isAiRequestCancelledError,
   Skill,
   SpecialistAgentRole,
   StagedOperation,
@@ -172,7 +174,17 @@ export interface SupportingFlowsState {
           skillIds?: ReadonlyArray<string>;
           materialIds?: ReadonlyArray<string>;
         },
-  ) => Promise<void>;
+  ) => Promise<'sent' | 'cancelled'>;
+  cancelAiMessage: () => string | null;
+  editAndResendAiMessage: (
+    messageId: string,
+    nextContent: string,
+    options?: {
+      contextQuestionId?: string;
+      skillIds?: ReadonlyArray<string>;
+      materialIds?: ReadonlyArray<string>;
+    },
+  ) => Promise<'sent' | 'cancelled'>;
   generateQuestionDraft: (summary: string, questionDataJson: string) => Promise<StagedOperation>;
   resolveStagedOperation: (
     operationId: string,
@@ -310,6 +322,10 @@ function buildSyncDescriptorFromEntity(
     syncMeta.contentHash ?? syncMeta.syncContentHash ?? computeContentFingerprint(payloadJson),
   );
 
+  let activeAiAbortController: AbortController | null = null;
+  let activeAiOperationSeq = 0;
+  let activeAiPendingPrompt: string | null = null;
+
   return {
     entityType,
     entityId,
@@ -418,7 +434,11 @@ export function resolveTitleRefinementDispatch(params: {
     if (!resolvedModel) {
       return null;
     }
-    return {
+    let activeAiAbortController: AbortController | null = null;
+  let activeAiOperationSeq = 0;
+  let activeAiPendingPrompt: string | null = null;
+
+  return {
       provider: 'ollama',
       modelId: resolvedModel,
       ollamaBaseUrl: params.ollamaBaseUrl,
@@ -433,6 +453,7 @@ export function resolveTitleRefinementDispatch(params: {
   }
 
   const fallbackModel = (params.ollamaModel || params.fallbackOllamaModelId || '').trim() || undefined;
+
   return {
     provider: 'gemini',
     modelId: params.globalAiModel,
@@ -452,6 +473,9 @@ export function createSupportingFlowsStore(
   listOllamaModelsFn: (baseUrl?: string) => Promise<OllamaModelDescriptor[]> = listOllamaModels,
 ) {
   let ollamaModelsRequestSeq = 0;
+  let activeAiAbortController: AbortController | null = null;
+  let activeAiOperationSeq = 0;
+  let activeAiPendingPrompt: string | null = null;
   const credentialVault = root.credentialVault ?? new InMemoryCredentialVault();
   const modelCatalog = root.modelCatalog ?? new StaticAiModelCatalog();
   const initialDeviceSettings = settingsStorage.load('device-local');
@@ -764,6 +788,7 @@ export function createSupportingFlowsStore(
     },
 
     selectConversation: async (conversationId) => {
+      get().cancelAiMessage();
       set({ aiError: null, aiActivitySteps: [] });
       try {
         const conv = await root.aiApp.getConversation(conversationId);
@@ -784,6 +809,7 @@ export function createSupportingFlowsStore(
     },
 
     startNewConversation: () => {
+      get().cancelAiMessage();
       set({
         activeConversationId: null,
         chatMessages: [],
@@ -831,15 +857,53 @@ export function createSupportingFlowsStore(
       }
     },
 
+    cancelAiMessage: () => {
+      if (!activeAiAbortController && !get().isAiProcessing) {
+        return null;
+      }
+      const restoredPrompt = activeAiPendingPrompt;
+      activeAiPendingPrompt = null;
+      activeAiOperationSeq += 1;
+      const controller = activeAiAbortController;
+      activeAiAbortController = null;
+      if (controller && !controller.signal.aborted) {
+        controller.abort();
+      }
+      set({
+        isAiProcessing: false,
+        aiActivitySteps: [],
+        aiError: null,
+      });
+      return restoredPrompt;
+    },
+
     sendAiMessage: async (message, contextQuestionIdOrOptions) => {
       const options =
         typeof contextQuestionIdOrOptions === 'string'
           ? { contextQuestionId: contextQuestionIdOrOptions }
           : contextQuestionIdOrOptions ?? {};
       const contextQuestionId = options.contextQuestionId;
+
+      if (activeAiAbortController) {
+        get().cancelAiMessage();
+      }
+
+      const opSeq = ++activeAiOperationSeq;
+      const controller = new AbortController();
+      activeAiAbortController = controller;
+      activeAiPendingPrompt = message;
+      const requestId =
+        typeof globalThis.crypto?.randomUUID === 'function'
+          ? globalThis.crypto.randomUUID()
+          : `req-${Date.now()}-${opSeq}`;
+      const isCurrentOp = () => activeAiOperationSeq === opSeq && !controller.signal.aborted;
+
       let convId = get().activeConversationId;
       if (!convId) {
         convId = await get().startAiConversation();
+        if (!isCurrentOp()) {
+          return 'cancelled';
+        }
       }
 
       const previousMessages = [...get().chatMessages];
@@ -969,12 +1033,19 @@ export function createSupportingFlowsStore(
           skillIds: combinedSkillIds.length > 0 ? combinedSkillIds : undefined,
           ragContext,
           attemptContext,
+          signal: controller.signal,
+          requestId,
           onStep: (step) => {
+            if (!isCurrentOp()) return;
             set((state) => ({
               aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, step),
             }));
           },
         });
+
+        if (!isCurrentOp()) {
+          return 'cancelled';
+        }
 
         const conv = await root.repositories.conversation.findById(convId);
         const list = await root.aiApp.listConversations();
@@ -1022,9 +1093,10 @@ export function createSupportingFlowsStore(
               ollamaFallbackModel: titleRefinementPlan.ollamaFallbackModel,
               ollamaOptions: titleRefinementPlan.ollamaOptions,
               spoilerProtectionActive: result.spoilerProtectionActive,
+              signal: controller.signal,
             })
             .then(async (refined) => {
-              if (refined) {
+              if (refined && activeAiOperationSeq === opSeq) {
                 const refreshed = await root.aiApp.listConversations();
                 set({ conversations: refreshed });
               }
@@ -1033,7 +1105,18 @@ export function createSupportingFlowsStore(
               // Best-effort refinement: keep provisional title without surfacing aiError
             });
         }
+        return 'sent';
       } catch (err: unknown) {
+        if (controller.signal.aborted || isAiRequestCancelledError(err) || !isCurrentOp()) {
+          if (activeAiOperationSeq === opSeq) {
+            set({
+              chatMessages: previousMessages,
+              aiActivitySteps: [],
+              aiError: null,
+            });
+          }
+          return 'cancelled';
+        }
         set({
           chatMessages: previousMessages,
           aiActivitySteps: [],
@@ -1041,7 +1124,126 @@ export function createSupportingFlowsStore(
         });
         throw err;
       } finally {
-        set({ isAiProcessing: false, aiActivitySteps: [] });
+        if (activeAiOperationSeq === opSeq) {
+          activeAiAbortController = null;
+          activeAiPendingPrompt = null;
+          set({ isAiProcessing: false, aiActivitySteps: [] });
+        }
+      }
+    },
+
+    editAndResendAiMessage: async (messageId, nextContent, options) => {
+      const convId = get().activeConversationId;
+      if (!convId) {
+        throw new Error('Nenhuma conversa ativa para editar mensagem.');
+      }
+
+      if (activeAiAbortController) {
+        get().cancelAiMessage();
+      }
+
+      const opSeq = ++activeAiOperationSeq;
+      const controller = new AbortController();
+      activeAiAbortController = controller;
+      activeAiPendingPrompt = null;
+      const requestId =
+        typeof globalThis.crypto?.randomUUID === 'function'
+          ? globalThis.crypto.randomUUID()
+          : `req-edit-${Date.now()}-${opSeq}`;
+      const isCurrentOp = () => activeAiOperationSeq === opSeq && !controller.signal.aborted;
+
+      const previousMessages = [...get().chatMessages];
+      const targetIdx = previousMessages.findIndex((m) => m.id === messageId);
+      const optimisticMessages =
+        targetIdx >= 0
+          ? [
+              ...previousMessages.slice(0, targetIdx),
+              {
+                ...previousMessages[targetIdx],
+                content: nextContent.trim(),
+                timestamp: new Date().toISOString(),
+              },
+            ]
+          : previousMessages;
+
+      set({
+        isAiProcessing: true,
+        aiError: null,
+        chatMessages: optimisticMessages,
+        aiActivitySteps: [],
+      });
+
+      try {
+        const currentSettings = get().deviceSettings;
+        const selectedProvider = currentSettings.aiProvider;
+        const selectedModelId =
+          selectedProvider === 'ollama'
+            ? currentSettings.ollamaModel || get().ollamaModels[0]?.id || ''
+            : get().globalAiModel;
+
+        const result = await root.aiApp.editMessageAndResend({
+          conversationId: convId,
+          messageId,
+          nextContent,
+          modelId: selectedModelId,
+          provider: selectedProvider,
+          ollamaBaseUrl: currentSettings.ollamaBaseUrl,
+          fallbackToOllamaOnQuota: currentSettings.ollamaFallbackOnQuota,
+          ollamaOptions: currentSettings.ollamaOptions,
+          ollamaFallbackModel: currentSettings.ollamaModel || get().ollamaModels[0]?.id || undefined,
+          skillIds: options?.skillIds,
+          signal: controller.signal,
+          requestId,
+          onStep: (step) => {
+            if (!isCurrentOp()) return;
+            set((state) => ({
+              aiActivitySteps: upsertAgentActivityStep(state.aiActivitySteps, step),
+            }));
+          },
+        });
+
+        if (!isCurrentOp()) {
+          return 'cancelled';
+        }
+
+        const conv = await root.repositories.conversation.findById(convId);
+        const list = await root.aiApp.listConversations();
+        const nextConversations =
+          list.length > 0
+            ? list
+            : conv
+              ? [conv, ...get().conversations.filter((c) => c.id !== conv.id)]
+              : get().conversations;
+        set({
+          conversations: nextConversations,
+          chatMessages: conv ? [...conv.messages] : [],
+          stagedOperations: conv ? [...conv.stagedOperations] : get().stagedOperations,
+          spoilerProtectionActive: result.spoilerProtectionActive,
+        });
+        return 'sent';
+      } catch (err: unknown) {
+        if (controller.signal.aborted || isAiRequestCancelledError(err) || !isCurrentOp()) {
+          if (activeAiOperationSeq === opSeq) {
+            set({
+              chatMessages: previousMessages,
+              aiActivitySteps: [],
+              aiError: null,
+            });
+          }
+          return 'cancelled';
+        }
+        set({
+          chatMessages: previousMessages,
+          aiActivitySteps: [],
+          aiError: toFriendlyAiError(err),
+        });
+        throw err;
+      } finally {
+        if (activeAiOperationSeq === opSeq) {
+          activeAiAbortController = null;
+          activeAiPendingPrompt = null;
+          set({ isAiProcessing: false, aiActivitySteps: [] });
+        }
       }
     },
 
