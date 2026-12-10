@@ -1208,7 +1208,7 @@ mod tests {
                     (
                         "broken:1b",
                         Err(AiCommandError::new(
-                            AiErrorCode::InvalidRequest,
+                            AiErrorCode::BadRequest,
                             "bad request",
                         )),
                     ),

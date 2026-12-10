@@ -350,6 +350,39 @@ describe('TutorChatPanel', () => {
     );
     expect(htmlTrue).not.toContain('Sem suporte a ferramentas');
 
+    const htmlNull = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        input=""
+        isProcessing={false}
+        aiProvider="ollama"
+        ollamaModel="legacy:1b"
+        ollamaModelSupportsTools={null}
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+    expect(htmlNull).not.toContain('Sem suporte a ferramentas');
+
+    const htmlUndefined = renderToStaticMarkup(
+      <TutorChatPanel
+        messages={[]}
+        stagedOperations={[]}
+        input=""
+        isProcessing={false}
+        aiProvider="ollama"
+        ollamaModel="unknown:1b"
+        onInputChange={vi.fn()}
+        onSendMessage={vi.fn()}
+        onApproveStagedOperation={vi.fn()}
+        onRejectStagedOperation={vi.fn()}
+      />,
+    );
+    expect(htmlUndefined).not.toContain('Sem suporte a ferramentas');
+
     const htmlGemini = renderToStaticMarkup(
       <TutorChatPanel
         messages={[]}

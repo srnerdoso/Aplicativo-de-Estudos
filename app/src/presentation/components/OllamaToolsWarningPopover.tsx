@@ -145,7 +145,9 @@ export const OllamaToolsWarningPopover: React.FC<OllamaToolsWarningPopoverProps>
         <div
           id={popoverId}
           role="tooltip"
-          className="absolute left-0 top-full mt-2 z-50 w-80 max-w-[90vw] rounded-lg border p-3 shadow-lg text-xs leading-relaxed space-y-2"
+          className={`absolute top-full mt-2 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg border p-3 shadow-lg text-xs leading-relaxed space-y-2 ${
+            compact ? 'left-0' : 'right-0 sm:left-0'
+          }`}
           style={{
             backgroundColor: 'var(--bg-surface)',
             color: 'var(--text-primary)',

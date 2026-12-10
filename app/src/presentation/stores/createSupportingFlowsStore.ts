@@ -1686,7 +1686,10 @@ export function createSupportingFlowsStore(
         ollamaOptions: current.ollamaOptions,
       });
       settingsStorage.save(nextSettings);
-      const urlChanged = baseUrl.trim() !== current.ollamaBaseUrl.trim();
+      const urlChanged = nextSettings.ollamaBaseUrl !== current.ollamaBaseUrl;
+      if (urlChanged) {
+        ollamaModelsRequestSeq += 1;
+      }
       set((state) => ({
         deviceSettings: nextSettings,
         ollamaError: null,
