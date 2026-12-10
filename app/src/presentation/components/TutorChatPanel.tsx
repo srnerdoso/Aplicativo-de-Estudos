@@ -5,6 +5,7 @@ import { MarkdownMessage } from './MarkdownMessage';
 import { StagedOperationsPanel } from './StagedOperationsPanel';
 import { parseFriendlyAiError } from '../features/ai/toFriendlyAiError';
 import type { LocalAiProvider } from '../../domain/settings/LocalDeviceSettings';
+import { OllamaToolsWarningPopover } from './OllamaToolsWarningPopover';
 
 export interface TutorSkillOption {
   readonly id: string;
@@ -34,6 +35,8 @@ export interface TutorChatPanelProps {
   readonly isProcessing?: boolean;
   readonly error?: string | null;
   readonly aiProvider?: LocalAiProvider;
+  readonly ollamaModel?: string;
+  readonly ollamaModelSupportsTools?: boolean | null;
   readonly hasConfiguredAiKey?: boolean;
   readonly onInputChange: (value: string) => void;
   readonly onSendMessage: (
@@ -203,6 +206,8 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   isProcessing = false,
   error = null,
   aiProvider = 'gemini',
+  ollamaModel,
+  ollamaModelSupportsTools,
   hasConfiguredAiKey = true,
   onInputChange,
   onSendMessage,
@@ -358,6 +363,15 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
 
   return (
     <div className="flex flex-col h-[calc(100vh-13.5rem)] min-h-[440px]">
+      {aiProvider === 'ollama' && ollamaModelSupportsTools === false && (
+        <div className="pb-2 shrink-0 flex items-center justify-between">
+          <OllamaToolsWarningPopover
+            compact
+            modelName={ollamaModel}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
+      )}
       <div
         role="log"
         aria-label="Mensagens da conversa com o Tutor IA"
