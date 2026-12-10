@@ -1,0 +1,40 @@
+{
+  "skills": {
+    "gitnexus-debugging": {
+      "commit": "d2c15d119868d95d5a6e96ba7da8f03dc957f13f",
+      "computedHash": "de5ad40ba0b4b31f9da52cc62934ecf7999e56aacd8c3ae3c5c79d92c671657e",
+      "skillPath": ".claude/skills/gitnexus-debugging/SKILL.md",
+      "source": "abhigyanpatwari/GitNexus",
+      "sourceType": "github"
+    },
+    "gitnexus-exploring": {
+      "commit": "d2c15d119868d95d5a6e96ba7da8f03dc957f13f",
+      "computedHash": "49a1a47fe58877b5ddd22fc9202581000679ada7479024bfbc045c96246d27e3",
+      "skillPath": ".claude/skills/gitnexus-exploring/SKILL.md",
+      "source": "abhigyanpatwari/GitNexus",
+      "sourceType": "github"
+    },
+    "gitnexus-guide": {
+      "commit": "d2c15d119868d95d5a6e96ba7da8f03dc957f13f",
+      "computedHash": "72b90ff8ac1a0e47c7497b2f4235510040bb52df887b47d216b4c5297e04a111",
+      "skillPath": ".claude/skills/gitnexus-guide/SKILL.md",
+      "source": "abhigyanpatwari/GitNexus",
+      "sourceType": "github"
+    },
+    "gitnexus-impact-analysis": {
+      "commit": "d2c15d119868d95d5a6e96ba7da8f03dc957f13f",
+      "computedHash": "441bb14a6ecaf87268d3423c8b9c56aa54475188b5ee69b84257b32005d938b3",
+      "skillPath": ".claude/skills/gitnexus-impact-analysis/SKILL.md",
+      "source": "abhigyanpatwari/GitNexus",
+      "sourceType": "github"
+    },
+    "gitnexus-refactoring": {
+      "commit": "d2c15d119868d95d5a6e96ba7da8f03dc957f13f",
+      "computedHash": "5968d528dbebc6cb370366e98ad78f009882081cfbfa68515a98e3b16a05854d",
+      "skillPath": ".claude/skills/gitnexus-refactoring/SKILL.md",
+      "source": "abhigyanpatwari/GitNexus",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,19 @@
+services:
+  gitnexus-mcp:
+    image: akonlabs/gitnexus:latest
+    container_name: gitnexus-mcp
+    restart: unless-stopped
+    working_dir: /workspace/studyapp
+    ports:
+      - "127.0.0.1:3111:3111"
+    volumes:
+      - ".:/workspace/studyapp"
+      - gitnexus-registry:/root/.gitnexus
+    environment:
+      - GITNEXUS_MCP_AUTH_TOKEN=gitnexus-local-mcp-token
+    entrypoint: ["gitnexus"]
+    command: ["mcp", "--http", "--host", "0.0.0.0", "--port", "3111"]
+
+volumes:
+  gitnexus-registry:
+    external: true
