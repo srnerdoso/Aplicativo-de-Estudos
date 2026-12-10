@@ -10,7 +10,6 @@ import {
   TauriDocumentExtractor,
 } from '../../infrastructure/rag/TauriDocumentExtractor';
 import {
-  AiRequestCancelledError,
   ChatMessage,
   Conversation,
   isAiRequestCancelledError,
@@ -322,10 +321,6 @@ function buildSyncDescriptorFromEntity(
     syncMeta.contentHash ?? syncMeta.syncContentHash ?? computeContentFingerprint(payloadJson),
   );
 
-  let activeAiAbortController: AbortController | null = null;
-  let activeAiOperationSeq = 0;
-  let activeAiPendingPrompt: string | null = null;
-
   return {
     entityType,
     entityId,
@@ -434,11 +429,7 @@ export function resolveTitleRefinementDispatch(params: {
     if (!resolvedModel) {
       return null;
     }
-    let activeAiAbortController: AbortController | null = null;
-  let activeAiOperationSeq = 0;
-  let activeAiPendingPrompt: string | null = null;
-
-  return {
+    return {
       provider: 'ollama',
       modelId: resolvedModel,
       ollamaBaseUrl: params.ollamaBaseUrl,

@@ -22,18 +22,18 @@ function createMocks(initialConv: Conversation) {
       stored = conv;
     }),
     listAll: vi.fn(async () => [stored]),
-    deleteById: vi.fn(async () => {}),
+    delete: vi.fn(async () => {}),
   };
   const skillRepo: ISkillRepository = {
     listAll: vi.fn(async () => []),
     findById: vi.fn(async () => null),
     findBySlug: vi.fn(async () => null),
     save: vi.fn(async () => {}),
-    deleteById: vi.fn(async () => {}),
+    delete: vi.fn(async () => {}),
   };
-  const uow: IUnitOfWork = {
-    execute: vi.fn(async (fn) => fn('tx-1')),
-  };
+  const uow = {
+    execute: vi.fn(async (fn: (txId: string) => Promise<unknown>) => fn('tx-1')),
+  } as unknown as IUnitOfWork;
   const clock = new HybridLogicalClock('dev-node');
   return { convRepo, skillRepo, uow, clock, getStored: () => stored };
 }
