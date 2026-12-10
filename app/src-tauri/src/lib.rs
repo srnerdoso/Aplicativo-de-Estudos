@@ -52,6 +52,7 @@ pub fn run() {
 
     let secret_vault: Arc<dyn security::SecretVault> =
         Arc::new(security::OsKeyringSecretVault::default_studyapp());
+    let ai_cancellation_registry = Arc::new(ai::cancellation::AiCancellationRegistry::new());
 
     let vault_for_setup = secret_vault.clone();
 
@@ -59,6 +60,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(secret_vault)
+        .manage(ai_cancellation_registry)
         .setup(move |app| {
             let data_dir = app
                 .path()
@@ -111,6 +113,7 @@ pub fn run() {
             ai::ai_clear_model_catalog,
             ai::ai_generate_content,
             ai::ai_stream_content,
+            ai::ai_cancel_generation,
             ai::ai_list_ollama_models,
             backup::backup_create_archive,
             backup::backup_list_archives,

@@ -1,11 +1,15 @@
+use crate::ai::cancellation::CancelToken;
 use crate::ai::gemini_chat::{
-    AiCommandError, AiErrorCode, GenerateContentRequest, GenerateContentResponse, GenerateFuture,
-    GenerateTransport, OllamaOptionsInput, StreamChunk, ToolCallPayload,
+    AiCommandError, AiErrorCode, ByteChunkStream, GenerateContentRequest, GenerateContentResponse,
+    GenerateFuture, GenerateTransport, OllamaOptionsInput, OpenStreamFuture, StreamChunk,
+    StreamGenerateTransport, ToolCallPayload,
 };
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const DEFAULT_OLLAMA_BASE_URL: &str = "http://localhost:11434";
@@ -368,6 +372,126 @@ where
         full_text.push_str(&chunk.delta);
         all_tool_calls.extend(chunk.tool_calls.clone());
         on_chunk(chunk);
+    }
+
+    Ok(GenerateContentResponse {
+        text: full_text,
+        model_id: request.model_id.trim().to_string(),
+        tool_calls: all_tool_calls,
+    })
+}
+
+/// Streams content incrementally from Ollama `/api/chat` (`stream: true`) via `bytes_stream()`,
+/// supporting `OLLAMA_TOOLS_UNSUPPORTED` retry and immediate cancellation via `CancelToken`.
+pub async fn stream_with_ollama_cancellable<F>(
+    request: &GenerateContentRequest,
+    transport: &dyn StreamGenerateTransport,
+    cancel: Arc<CancelToken>,
+    mut on_chunk: F,
+) -> Result<GenerateContentResponse, AiCommandError>
+where
+    F: FnMut(StreamChunk),
+{
+    if cancel.is_cancelled() {
+        return Err(AiCommandError::cancelled());
+    }
+
+    if request.user_prompt.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "A mensagem do usuário não pode estar vazia.",
+        ));
+    }
+    if request.model_id.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "Selecione um modelo Ollama local em Sync & Ajustes.",
+        ));
+    }
+
+    let url = build_ollama_chat_url(request.ollama_base_url.as_deref())?;
+    let include_tools = !request.tool_declarations.is_empty();
+    let payload = build_ollama_chat_stream_payload(request, include_tools);
+
+    let first_open = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(AiCommandError::cancelled()),
+        res = transport.open_stream(&url, "", payload) => res,
+    };
+
+    let mut stream = match first_open {
+        Ok(s) => s,
+        Err(err)
+            if include_tools
+                && err.code == AiErrorCode::BadRequest
+                && err.message == "OLLAMA_TOOLS_UNSUPPORTED" =>
+        {
+            if cancel.is_cancelled() {
+                return Err(AiCommandError::cancelled());
+            }
+            let fallback_payload = build_ollama_chat_stream_payload(request, false);
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(AiCommandError::cancelled()),
+                res = transport.open_stream(&url, "", fallback_payload) => res?,
+            }
+        }
+        Err(err) => return Err(err),
+    };
+
+    let mut pending_bytes: Vec<u8> = Vec::new();
+    let mut full_text = String::new();
+    let mut all_tool_calls = Vec::new();
+
+    loop {
+        let next_item = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                drop(stream);
+                return Err(AiCommandError::cancelled());
+            }
+            item = stream.next() => item,
+        };
+
+        match next_item {
+            Some(Ok(chunk_bytes)) => {
+                pending_bytes.extend_from_slice(&chunk_bytes);
+                while let Some(newline_pos) = pending_bytes.iter().position(|&b| b == b'\n') {
+                    let line_bytes: Vec<u8> = pending_bytes.drain(..=newline_pos).collect();
+                    let line = String::from_utf8_lossy(&line_bytes);
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Some(chunk) = parse_ollama_stream_line(trimmed)? {
+                        full_text.push_str(&chunk.delta);
+                        all_tool_calls.extend(chunk.tool_calls.clone());
+                        on_chunk(chunk);
+                    }
+                }
+            }
+            Some(Err(err)) => return Err(err),
+            None => break,
+        }
+    }
+
+    if !pending_bytes.is_empty() {
+        let line = String::from_utf8_lossy(&pending_bytes);
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            if let Some(chunk) = parse_ollama_stream_line(trimmed)? {
+                full_text.push_str(&chunk.delta);
+                all_tool_calls.extend(chunk.tool_calls.clone());
+                on_chunk(chunk);
+            }
+        }
+    }
+
+    if full_text.is_empty() && all_tool_calls.is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo Ollama retornou um stream vazio. Tente novamente.",
+        ));
     }
 
     Ok(GenerateContentResponse {
@@ -744,6 +868,56 @@ impl GenerateTransport for OllamaChatClient {
     }
 }
 
+impl StreamGenerateTransport for OllamaChatClient {
+    fn open_stream<'a>(
+        &'a self,
+        url: &'a str,
+        _api_key: &'a str,
+        payload: Value,
+    ) -> OpenStreamFuture<'a> {
+        Box::pin(async move {
+            let resp = self
+                .client
+                .post(url)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| {
+                    eprintln!("[ai][ollama] transport error: {}", e);
+                    if e.is_timeout() {
+                        AiCommandError::new(
+                            AiErrorCode::Timeout,
+                            "O Ollama local demorou mais do que o esperado para responder. Reduza num_ctx ou num_predict nas configurações avançadas em Sync & Ajustes e tente novamente.",
+                        )
+                    } else {
+                        AiCommandError::new(
+                            AiErrorCode::Network,
+                            "Não foi possível conectar ao Ollama local. Verifique se o Ollama está em execução (http://localhost:11434).",
+                        )
+                    }
+                })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(map_ollama_http_error(status, &body));
+            }
+
+            let stream = resp.bytes_stream().map(|res| {
+                res.map_err(|e| {
+                    eprintln!("[ai][ollama] stream read error: {}", e);
+                    AiCommandError::new(
+                        AiErrorCode::Network,
+                        "Falha ao ler stream do Ollama local. Tente novamente.",
+                    )
+                })
+            });
+
+            Ok(Box::pin(stream) as ByteChunkStream)
+        })
+    }
+}
+
 impl OllamaTagsTransport for OllamaChatClient {
     fn fetch_tags<'a>(&'a self, url: &'a str) -> TagsFuture<'a> {
         Box::pin(async move {
@@ -838,6 +1012,7 @@ mod tests {
             provider: Some("ollama".to_string()),
             ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
         };
 
         let payload = build_ollama_chat_payload(&req, false);
@@ -987,6 +1162,7 @@ mod tests {
             provider: Some("ollama".to_string()),
             ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
         };
 
         let payload = build_ollama_chat_payload(&req, true);
@@ -1021,6 +1197,7 @@ mod tests {
                 provider: Some("ollama".to_string()),
                 ollama_base_url: Some("http://127.0.0.1:11434".to_string()),
                 ollama_options: None,
+                request_id: None,
             };
 
             let transport = SequencedMockTransport::new(vec![
@@ -1092,6 +1269,7 @@ mod tests {
                 provider: Some("ollama".to_string()),
                 ollama_base_url: Some("http://127.0.0.1:11434".to_string()),
                 ollama_options: None,
+                request_id: None,
             };
 
             let ndjson = concat!(
@@ -1267,5 +1445,169 @@ mod tests {
             assert!(models.iter().all(|m| m.supports_tools.is_none()));
             assert_eq!(network_fail_transport.show_calls(), 1);
         });
+    }
+
+    #[tokio::test]
+    async fn stream_with_ollama_cancellable_drops_stream_immediately_on_cancel() {
+        use bytes::Bytes;
+        use futures_util::Stream;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::task::{Context, Poll};
+
+        struct DropTrackingStream {
+            emitted_first: bool,
+            dropped: Arc<AtomicBool>,
+        }
+
+        impl Drop for DropTrackingStream {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::SeqCst);
+            }
+        }
+
+        impl Stream for DropTrackingStream {
+            type Item = Result<Bytes, AiCommandError>;
+
+            fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+                if !self.emitted_first {
+                    self.emitted_first = true;
+                    let line = r#"{"message":{"role":"assistant","content":"Parcial"},"done":false}"#.to_string() + "\n";
+                    return Poll::Ready(Some(Ok(Bytes::from(line))));
+                }
+                Poll::Pending
+            }
+        }
+
+        struct MockOllamaStreamTransport {
+            dropped: Arc<AtomicBool>,
+        }
+
+        impl StreamGenerateTransport for MockOllamaStreamTransport {
+            fn open_stream<'a>(
+                &'a self,
+                _url: &'a str,
+                _api_key: &'a str,
+                _payload: Value,
+            ) -> OpenStreamFuture<'a> {
+                let dropped = Arc::clone(&self.dropped);
+                Box::pin(async move {
+                    Ok(Box::pin(DropTrackingStream {
+                        emitted_first: false,
+                        dropped,
+                    }) as ByteChunkStream)
+                })
+            }
+        }
+
+        let dropped = Arc::new(AtomicBool::new(false));
+        let transport = MockOllamaStreamTransport {
+            dropped: Arc::clone(&dropped),
+        };
+        let cancel = Arc::new(CancelToken::new());
+        let cancel_clone = Arc::clone(&cancel);
+
+        let request = GenerateContentRequest {
+            model_id: "llama3.1:8b".into(),
+            system_instruction: "Sys".into(),
+            user_prompt: "Pergunta".into(),
+            history: vec![],
+            rag_context: vec![],
+            tool_declarations: vec![],
+            tool_turns: vec![],
+            provider: Some("ollama".into()),
+            ollama_base_url: None,
+            ollama_options: None,
+            request_id: Some("req-ollama-drop".into()),
+        };
+
+        let mut chunks_seen = Vec::new();
+        let err = stream_with_ollama_cancellable(&request, &transport, cancel, |chunk| {
+            chunks_seen.push(chunk.delta);
+            cancel_clone.cancel();
+        })
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.code, AiErrorCode::Cancelled);
+        assert_eq!(chunks_seen, vec!["Parcial".to_string()]);
+        assert!(dropped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn stream_with_ollama_cancellable_retries_without_tools_and_aborts_if_cancelled_before_retry() {
+        use bytes::Bytes;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct RetryStreamTransport {
+            calls: AtomicUsize,
+            cancel_on_first_err: Option<Arc<CancelToken>>,
+        }
+
+        impl StreamGenerateTransport for RetryStreamTransport {
+            fn open_stream<'a>(
+                &'a self,
+                _url: &'a str,
+                _api_key: &'a str,
+                payload: Value,
+            ) -> OpenStreamFuture<'a> {
+                let call_idx = self.calls.fetch_add(1, Ordering::SeqCst);
+                let cancel_on_first_err = self.cancel_on_first_err.clone();
+                Box::pin(async move {
+                    if call_idx == 0 {
+                        assert!(payload.get("tools").is_some());
+                        if let Some(token) = cancel_on_first_err {
+                            token.cancel();
+                        }
+                        return Err(AiCommandError::new(
+                            AiErrorCode::BadRequest,
+                            "OLLAMA_TOOLS_UNSUPPORTED",
+                        ));
+                    }
+                    assert!(payload.get("tools").is_none());
+                    let line = r#"{"message":{"role":"assistant","content":"Sem tools"},"done":true}"#.to_string() + "\n";
+                    let chunks: Vec<Result<Bytes, AiCommandError>> = vec![Ok(Bytes::from(line))];
+                    Ok(Box::pin(futures_util::stream::iter(chunks)) as ByteChunkStream)
+                })
+            }
+        }
+
+        let request = GenerateContentRequest {
+            model_id: "llama3.1:8b".into(),
+            system_instruction: "Sys".into(),
+            user_prompt: "Pergunta".into(),
+            history: vec![],
+            rag_context: vec![],
+            tool_declarations: vec![crate::ai::gemini_chat::ToolDeclarationInput {
+                name: "get_stats".into(),
+                description: "stats".into(),
+                parameters_json: "{}".into(),
+            }],
+            tool_turns: vec![],
+            provider: Some("ollama".into()),
+            ollama_base_url: None,
+            ollama_options: None,
+            request_id: None,
+        };
+
+        let retry_transport = RetryStreamTransport {
+            calls: AtomicUsize::new(0),
+            cancel_on_first_err: None,
+        };
+        let resp = stream_with_ollama_cancellable(&request, &retry_transport, Arc::new(CancelToken::new()), |_| {})
+            .await
+            .unwrap();
+        assert_eq!(resp.text, "Sem tools");
+        assert_eq!(retry_transport.calls.load(Ordering::SeqCst), 2);
+
+        let cancel = Arc::new(CancelToken::new());
+        let aborted_transport = RetryStreamTransport {
+            calls: AtomicUsize::new(0),
+            cancel_on_first_err: Some(Arc::clone(&cancel)),
+        };
+        let err = stream_with_ollama_cancellable(&request, &aborted_transport, cancel, |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, AiErrorCode::Cancelled);
+        assert_eq!(aborted_transport.calls.load(Ordering::SeqCst), 1);
     }
 }

@@ -1,5 +1,8 @@
+use crate::ai::cancellation::CancelToken;
 use crate::ai::gemini_client::sanitize_secret;
 use crate::security::SecretVault;
+use bytes::Bytes;
+use futures_util::{Stream, StreamExt};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -23,6 +26,7 @@ pub enum AiErrorCode {
     SafetyBlocked,
     EmptyResponse,
     MalformedResponse,
+    Cancelled,
     Unknown,
 }
 
@@ -39,6 +43,10 @@ impl AiCommandError {
             code,
             message: message.into(),
         }
+    }
+
+    pub fn cancelled() -> Self {
+        Self::new(AiErrorCode::Cancelled, "Geração cancelada pelo usuário.")
     }
 
     pub fn sanitized(mut self, api_key: &str) -> Self {
@@ -217,6 +225,8 @@ pub struct GenerateContentRequest {
     pub ollama_base_url: Option<String>,
     #[serde(default)]
     pub ollama_options: Option<OllamaOptionsInput>,
+    #[serde(default)]
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -247,6 +257,20 @@ pub trait GenerateTransport: Send + Sync {
         api_key: &'a str,
         payload: Value,
     ) -> GenerateFuture<'a>;
+}
+
+pub type ByteChunkStream = Pin<Box<dyn Stream<Item = Result<Bytes, AiCommandError>> + Send>>;
+
+pub type OpenStreamFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<ByteChunkStream, AiCommandError>> + Send + 'a>>;
+
+pub trait StreamGenerateTransport: Send + Sync {
+    fn open_stream<'a>(
+        &'a self,
+        url: &'a str,
+        api_key: &'a str,
+        payload: Value,
+    ) -> OpenStreamFuture<'a>;
 }
 
 fn model_id_regex() -> &'static Regex {
@@ -390,6 +414,126 @@ where
         full_text.push_str(&chunk.delta);
         all_tool_calls.extend(chunk.tool_calls.clone());
         on_chunk(chunk);
+    }
+
+    Ok(GenerateContentResponse {
+        text: full_text,
+        model_id: request.model_id.trim().to_string(),
+        tool_calls: all_tool_calls,
+    })
+}
+
+/// Streams content incrementally from Gemini via `bytes_stream()` and aborts
+/// immediately when `cancel` is signalled, dropping the underlying HTTP stream.
+pub async fn stream_with_vault_cancellable<F>(
+    vault: &Arc<dyn SecretVault>,
+    request: &GenerateContentRequest,
+    transport: &dyn StreamGenerateTransport,
+    cancel: Arc<CancelToken>,
+    mut on_chunk: F,
+) -> Result<GenerateContentResponse, AiCommandError>
+where
+    F: FnMut(StreamChunk),
+{
+    if cancel.is_cancelled() {
+        return Err(AiCommandError::cancelled());
+    }
+
+    if request.user_prompt.trim().is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::BadRequest,
+            "A mensagem do usuário não pode estar vazia.",
+        ));
+    }
+
+    let api_key = vault
+        .get_secret(GEMINI_API_KEY_REF)
+        .map_err(|e| {
+            eprintln!("[ai][gemini] vault read error: {}", e);
+            AiCommandError::new(
+                AiErrorCode::InvalidKey,
+                "Não foi possível acessar a chave de API Gemini no cofre do sistema. Verifique em Sync & Ajustes.",
+            )
+        })?
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| {
+            AiCommandError::new(
+                AiErrorCode::InvalidKey,
+                "Chave de API Gemini não configurada. Configure em Sync & Ajustes.",
+            )
+        })?;
+
+    let url = build_stream_generate_url(&request.model_id)?;
+    let payload = build_generate_payload(request);
+
+    let mut stream = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(AiCommandError::cancelled()),
+        res = transport.open_stream(&url, &api_key, payload) => {
+            res.map_err(|err| err.sanitized(&api_key))?
+        }
+    };
+
+    let mut pending_bytes: Vec<u8> = Vec::new();
+    let mut full_text = String::new();
+    let mut all_tool_calls = Vec::new();
+
+    loop {
+        let next_item = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                drop(stream);
+                return Err(AiCommandError::cancelled());
+            }
+            item = stream.next() => item,
+        };
+
+        match next_item {
+            Some(Ok(chunk_bytes)) => {
+                pending_bytes.extend_from_slice(&chunk_bytes);
+                while let Some(newline_pos) = pending_bytes.iter().position(|&b| b == b'\n') {
+                    let line_bytes: Vec<u8> = pending_bytes.drain(..=newline_pos).collect();
+                    let line = String::from_utf8_lossy(&line_bytes);
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Some(chunk) = parse_gemini_sse_data_line(trimmed)
+                        .map_err(|err| err.sanitized(&api_key))?
+                    {
+                        full_text.push_str(&chunk.delta);
+                        all_tool_calls.extend(chunk.tool_calls.clone());
+                        on_chunk(chunk);
+                    }
+                }
+            }
+            Some(Err(err)) => {
+                return Err(err.sanitized(&api_key));
+            }
+            None => break,
+        }
+    }
+
+    if !pending_bytes.is_empty() {
+        let line = String::from_utf8_lossy(&pending_bytes);
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            if let Some(chunk) = parse_gemini_sse_data_line(trimmed)
+                .map_err(|err| err.sanitized(&api_key))?
+            {
+                full_text.push_str(&chunk.delta);
+                all_tool_calls.extend(chunk.tool_calls.clone());
+                on_chunk(chunk);
+            }
+        }
+    }
+
+    if full_text.is_empty() && all_tool_calls.is_empty() {
+        return Err(AiCommandError::new(
+            AiErrorCode::EmptyResponse,
+            "O modelo retornou uma resposta vazia.",
+        ));
     }
 
     Ok(GenerateContentResponse {
@@ -766,6 +910,39 @@ impl GenerateTransport for GeminiChatClient {
     }
 }
 
+impl StreamGenerateTransport for GeminiChatClient {
+    fn open_stream<'a>(
+        &'a self,
+        url: &'a str,
+        api_key: &'a str,
+        payload: Value,
+    ) -> OpenStreamFuture<'a> {
+        Box::pin(async move {
+            let resp = self
+                .client
+                .post(url)
+                .header("x-goog-api-key", api_key)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| map_reqwest_transport_error(&e, api_key))?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(map_gemini_http_error(status, &body, api_key));
+            }
+
+            let owned_key = api_key.to_string();
+            let stream = resp
+                .bytes_stream()
+                .map(move |res| res.map_err(|e| map_reqwest_transport_error(&e, &owned_key)));
+
+            Ok(Box::pin(stream) as ByteChunkStream)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -887,6 +1064,7 @@ mod tests {
             provider: None,
             ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
         };
 
         let payload = build_generate_payload(&req);
@@ -1049,6 +1227,7 @@ mod tests {
             provider: None,
             ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
         };
 
         let payload = build_generate_payload(&req);
@@ -1247,6 +1426,7 @@ mod tests {
             provider: None,
             ollama_base_url: None,
             ollama_options: None,
+            request_id: None,
         };
 
         let payload = build_generate_payload(&req);
@@ -1302,5 +1482,143 @@ mod tests {
         let serialized = serde_json::to_value(&err_429).expect("serialize AiCommandError");
         assert_eq!(serialized["code"], "RateLimited");
         assert!(serialized["message"].as_str().unwrap().contains("Limite"));
+    }
+
+    #[tokio::test]
+    async fn stream_with_vault_cancellable_drops_stream_immediately_on_cancel() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::task::{Context, Poll};
+
+        struct DropTrackingStream {
+            emitted_first: bool,
+            dropped: Arc<AtomicBool>,
+        }
+
+        impl Drop for DropTrackingStream {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::SeqCst);
+            }
+        }
+
+        impl Stream for DropTrackingStream {
+            type Item = Result<Bytes, AiCommandError>;
+
+            fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+                if !self.emitted_first {
+                    self.emitted_first = true;
+                    let chunk = r#"data: {"candidates":[{"content":{"parts":[{"text":"Olá"}]}}]}"#.to_string() + "\n";
+                    return Poll::Ready(Some(Ok(Bytes::from(chunk))));
+                }
+                Poll::Pending
+            }
+        }
+
+        struct MockStreamTransport {
+            dropped: Arc<AtomicBool>,
+        }
+
+        impl StreamGenerateTransport for MockStreamTransport {
+            fn open_stream<'a>(
+                &'a self,
+                _url: &'a str,
+                _api_key: &'a str,
+                _payload: Value,
+            ) -> OpenStreamFuture<'a> {
+                let dropped = Arc::clone(&self.dropped);
+                Box::pin(async move {
+                    Ok(Box::pin(DropTrackingStream {
+                        emitted_first: false,
+                        dropped,
+                    }) as ByteChunkStream)
+                })
+            }
+        }
+
+        let vault: Arc<dyn SecretVault> = Arc::new(InMemorySecretVault::new());
+        vault.set_secret(GEMINI_API_KEY_REF, "AIzaTestKey123").unwrap();
+
+        let dropped = Arc::new(AtomicBool::new(false));
+        let transport = MockStreamTransport {
+            dropped: Arc::clone(&dropped),
+        };
+        let cancel = Arc::new(CancelToken::new());
+        let cancel_clone = Arc::clone(&cancel);
+
+        let request = GenerateContentRequest {
+            model_id: "gemini-2.5-flash".into(),
+            system_instruction: "Sys".into(),
+            user_prompt: "Pergunta".into(),
+            history: vec![],
+            rag_context: vec![],
+            tool_declarations: vec![],
+            tool_turns: vec![],
+            provider: None,
+            ollama_base_url: None,
+            ollama_options: None,
+            request_id: Some("req-drop-1".into()),
+        };
+
+        let mut chunks_seen = Vec::new();
+        let err = stream_with_vault_cancellable(&vault, &request, &transport, cancel, |chunk| {
+            chunks_seen.push(chunk.delta);
+            cancel_clone.cancel();
+        })
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.code, AiErrorCode::Cancelled);
+        assert_eq!(chunks_seen, vec!["Olá".to_string()]);
+        assert!(dropped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn stream_with_vault_cancellable_reassembles_split_utf8_and_sse_lines() {
+        struct SplitChunksTransport;
+
+        impl StreamGenerateTransport for SplitChunksTransport {
+            fn open_stream<'a>(
+                &'a self,
+                _url: &'a str,
+                _api_key: &'a str,
+                _payload: Value,
+            ) -> OpenStreamFuture<'a> {
+                Box::pin(async move {
+                    let full = b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"A\xc3\xa7\xc3\xa3o pedag\xc3\xb3gica\"}]}}]}\n";
+                    // Split right in the middle of multi-byte UTF-8 'ç' (0xC3, 0xA7)
+                    let split1 = full.iter().position(|&b| b == 0xC3).unwrap() + 1;
+                    let split2 = split1 + 12;
+                    let chunks: Vec<Result<Bytes, AiCommandError>> = vec![
+                        Ok(Bytes::copy_from_slice(&full[..split1])),
+                        Ok(Bytes::copy_from_slice(&full[split1..split2])),
+                        Ok(Bytes::copy_from_slice(&full[split2..])),
+                    ];
+                    Ok(Box::pin(futures_util::stream::iter(chunks)) as ByteChunkStream)
+                })
+            }
+        }
+
+        let vault: Arc<dyn SecretVault> = Arc::new(InMemorySecretVault::new());
+        vault.set_secret(GEMINI_API_KEY_REF, "AIzaTestKey123").unwrap();
+
+        let request = GenerateContentRequest {
+            model_id: "gemini-2.5-flash".into(),
+            system_instruction: "Sys".into(),
+            user_prompt: "Pergunta".into(),
+            history: vec![],
+            rag_context: vec![],
+            tool_declarations: vec![],
+            tool_turns: vec![],
+            provider: None,
+            ollama_base_url: None,
+            ollama_options: None,
+            request_id: None,
+        };
+
+        let cancel = Arc::new(CancelToken::new());
+        let resp = stream_with_vault_cancellable(&vault, &request, &SplitChunksTransport, cancel, |_| {})
+            .await
+            .unwrap();
+
+        assert_eq!(resp.text, "Ação pedagógica");
     }
 }
