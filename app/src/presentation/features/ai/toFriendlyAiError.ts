@@ -8,6 +8,7 @@ export type FriendlyAiErrorCode =
   | 'SafetyBlocked'
   | 'EmptyResponse'
   | 'MalformedResponse'
+  | 'Cancelled'
   | 'Unknown';
 
 export interface FriendlyAiErrorInfo {
@@ -31,6 +32,7 @@ const CODE_MESSAGES: Record<FriendlyAiErrorCode, string> = {
     'A resposta foi bloqueada pelos filtros de segurança da IA. Reformule a pergunta.',
   EmptyResponse: 'O modelo de IA retornou uma resposta vazia. Tente novamente.',
   MalformedResponse: 'Recebemos uma resposta inesperada do serviço de IA. Tente novamente.',
+  Cancelled: 'Geração cancelada pelo usuário.',
   Unknown: DEFAULT_FRIENDLY_AI_ERROR,
 };
 

@@ -11,6 +11,7 @@ export interface ConversationHistoryBarProps {
   onSelectConversation: (conversationId: string) => void;
   onStartNewConversation: () => void;
   onRenameConversation: (conversationId: string, newTitle: string) => Promise<void> | void;
+  onCancelProcessing?: () => void;
 }
 
 export function formatRelativeConversationDate(isoDate: string, now: Date = new Date()): string {
@@ -52,6 +53,7 @@ export const ConversationHistoryBar: React.FC<ConversationHistoryBarProps> = ({
   onSelectConversation,
   onStartNewConversation,
   onRenameConversation,
+  onCancelProcessing,
 }) => {
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -277,6 +279,22 @@ export const ConversationHistoryBar: React.FC<ConversationHistoryBarProps> = ({
         </svg>
         <span>Nova conversa</span>
       </button>
+
+      {isAiProcessing && onCancelProcessing && (
+        <button
+          type="button"
+          onClick={onCancelProcessing}
+          aria-label="Cancelar geração"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap cursor-pointer transition-colors hover:opacity-90"
+          style={{
+            borderColor: 'var(--status-danger)',
+            backgroundColor: 'var(--bg-surface)',
+            color: 'var(--status-danger)',
+          }}
+        >
+          <span>Cancelar geração</span>
+        </button>
+      )}
     </div>
   );
 };

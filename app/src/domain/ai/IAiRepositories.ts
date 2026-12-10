@@ -66,6 +66,8 @@ export interface AiProviderGenerateOptions {
   ragContext?: ReadonlyArray<{ materialTitle: string; headingPath: string; excerpt: string }>;
   toolDeclarations?: ReadonlyArray<AiToolDeclaration>;
   toolTurns?: ReadonlyArray<AiToolTurn>;
+  signal?: AbortSignal;
+  requestId?: string;
 }
 
 export interface IAiProviderPort {

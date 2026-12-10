@@ -43,6 +43,14 @@ export interface TutorChatPanelProps {
     message: string,
     options?: TutorSendMessageOptions,
   ) => void | Promise<void>;
+  readonly onCancelMessage?: () => void;
+  readonly onEditMessage?: (
+    messageId: string,
+    nextContent: string,
+    options?: TutorSendMessageOptions,
+  ) => 'sent' | 'cancelled' | void | Promise<'sent' | 'cancelled' | void>;
+  readonly initialEditingMessageId?: string | null;
+  readonly conversationId?: string | null;
   readonly onNewConversation?: () => void;
   readonly onOpenMaterials?: () => void;
   readonly onOpenSettings?: () => void;
@@ -53,6 +61,36 @@ export interface TutorChatPanelProps {
     operationId: string,
     nextPayloadJson: string,
   ) => void | Promise<void>;
+}
+
+export function canEditUserMessage(
+  msg: Pick<ChatMessage, 'id' | 'role'>,
+  isProcessing: boolean,
+): boolean {
+  return (
+    !isProcessing &&
+    msg.role === 'user' &&
+    Boolean(msg.id) &&
+    !msg.id.startsWith('optimistic-')
+  );
+}
+
+export function canSubmitEditedMessage(draft: string, originalContent: string): boolean {
+  const trimmed = draft.trim();
+  return trimmed.length > 0 && trimmed !== originalContent.trim();
+}
+
+export function resolveMessageEditKeyAction(e: {
+  key: string;
+  shiftKey?: boolean;
+}): 'save' | 'cancel' | 'noop' {
+  if (e.key === 'Escape') {
+    return 'cancel';
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    return 'save';
+  }
+  return 'noop';
 }
 
 export interface ActiveMentionTrigger {
@@ -211,6 +249,10 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   hasConfiguredAiKey = true,
   onInputChange,
   onSendMessage,
+  onCancelMessage,
+  onEditMessage,
+  initialEditingMessageId = null,
+  conversationId,
   onNewConversation,
   onOpenMaterials,
   onOpenSettings,
@@ -223,6 +265,16 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   const lastActivityStep = activitySteps[activitySteps.length - 1];
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(initialEditingMessageId);
+  const [editingDraft, setEditingDraft] = useState(() => {
+    if (!initialEditingMessageId) return '';
+    return messages.find((m) => m.id === initialEditingMessageId)?.content ?? '';
+  });
+
+  useEffect(() => {
+    setEditingMessageId(null);
+    setEditingDraft('');
+  }, [conversationId]);
   const [popoverDismissed, setPopoverDismissed] = useState(false);
   const [manualMaterialPickerOpen, setManualMaterialPickerOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -399,17 +451,134 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
               const messageOperations = !isUser ? operationsByMessageIndex.get(index) ?? [] : [];
 
               if (isUser) {
+                const isEditingThis = editingMessageId === msg.id;
+                const handleSaveEdit = async () => {
+                  if (!onEditMessage || !canSubmitEditedMessage(editingDraft, msg.content)) {
+                    return;
+                  }
+                  const nextText = editingDraft.trim();
+                  try {
+                    const outcome = await onEditMessage(msg.id, nextText);
+                    if (outcome !== 'cancelled') {
+                      setEditingMessageId(null);
+                      setEditingDraft('');
+                    }
+                  } catch {
+                    // Keep inline editor open with user's draft on error
+                  }
+                };
+
                 return (
-                  <div key={msg.id || `msg-${index}`} className="flex items-start justify-end gap-3">
-                    <div
-                      className="rounded-2xl px-4 py-2.5 text-sm font-medium max-w-xl shadow-sm whitespace-pre-wrap leading-relaxed"
-                      style={{
-                        backgroundColor: 'var(--accent-primary)',
-                        color: 'var(--accent-primary-fg)',
-                      }}
-                    >
-                      {msg.content}
-                    </div>
+                  <div
+                    key={msg.id || `msg-${index}`}
+                    className="flex items-start justify-end gap-3 group"
+                  >
+                    {!isEditingThis && onEditMessage && canEditUserMessage(msg, isProcessing) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMessageId(msg.id);
+                          setEditingDraft(msg.content);
+                        }}
+                        aria-label="Editar mensagem"
+                        title="Editar mensagem"
+                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-opacity self-center"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          className="w-3 h-3"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M12 20h9" />
+                          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                        </svg>
+                        <span>Editar</span>
+                      </button>
+                    )}
+                    {isEditingThis ? (
+                      <div
+                        role="region"
+                        aria-label="Editar mensagem enviada"
+                        className="rounded-2xl border p-3 max-w-xl w-full space-y-2 shadow-sm"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--accent-primary)',
+                        }}
+                      >
+                        <textarea
+                          value={editingDraft}
+                          onChange={(e) => setEditingDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            const action = resolveMessageEditKeyAction(e);
+                            if (action === 'cancel') {
+                              e.preventDefault();
+                              setEditingMessageId(null);
+                              setEditingDraft('');
+                            } else if (action === 'save') {
+                              e.preventDefault();
+                              void handleSaveEdit();
+                            }
+                          }}
+                          rows={3}
+                          aria-label="Editar texto da mensagem"
+                          className="w-full rounded-xl border px-3 py-2 text-sm resize-y focus:outline-none"
+                          style={{
+                            backgroundColor: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                          }}
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMessageId(null);
+                              setEditingDraft('');
+                            }}
+                            className="px-3 py-1 rounded-lg text-xs font-medium border cursor-pointer"
+                            style={{
+                              borderColor: 'var(--border-subtle)',
+                              backgroundColor: 'var(--bg-surface)',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canSubmitEditedMessage(editingDraft, msg.content)}
+                            onClick={() => void handleSaveEdit()}
+                            className="px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            style={{
+                              backgroundColor: 'var(--accent-primary)',
+                              color: 'var(--accent-primary-fg)',
+                            }}
+                          >
+                            Salvar e reenviar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        className="rounded-2xl px-4 py-2.5 text-sm font-medium max-w-xl shadow-sm whitespace-pre-wrap leading-relaxed"
+                        style={{
+                          backgroundColor: 'var(--accent-primary)',
+                          color: 'var(--accent-primary-fg)',
+                        }}
+                      >
+                        {msg.content}
+                      </div>
+                    )}
                     <UserAvatar />
                   </div>
                 );
@@ -912,45 +1081,70 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
             </button>
           )}
 
-          <button
-            type="submit"
-            disabled={isProcessing || !input.trim()}
-            aria-label={isProcessing ? 'Pensando...' : 'Enviar mensagem'}
-            title={isProcessing ? 'Pensando...' : 'Enviar mensagem'}
-            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-opacity hover:opacity-95"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-primary-fg)',
-            }}
-          >
-            {isProcessing ? (
+          {isProcessing && onCancelMessage ? (
+            <button
+              type="button"
+              onClick={onCancelMessage}
+              aria-label="Cancelar envio"
+              title="Cancelar envio"
+              className="px-3 h-9 rounded-full flex items-center justify-center gap-1.5 shrink-0 cursor-pointer text-xs font-semibold border transition-opacity hover:opacity-90"
+              style={{
+                borderColor: 'var(--status-danger)',
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--status-danger)',
+              }}
+            >
               <svg
                 aria-hidden="true"
-                className="w-4 h-4 animate-spin"
+                className="w-3.5 h-3.5"
                 viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
+                fill="currentColor"
               >
-                <path d="M12 2a10 10 0 0 1 10 10" />
+                <rect x="6" y="6" width="12" height="12" rx="2" />
               </svg>
-            ) : (
-              <svg
-                aria-hidden="true"
-                className="w-4 h-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="12" y1="19" x2="12" y2="5" />
-                <polyline points="5 12 12 5 19 12" />
-              </svg>
-            )}
-          </button>
+              <span>Cancelar envio</span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={isProcessing || !input.trim()}
+              aria-label={isProcessing ? 'Pensando...' : 'Enviar mensagem'}
+              title={isProcessing ? 'Pensando...' : 'Enviar mensagem'}
+              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-opacity hover:opacity-95"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-primary-fg)',
+              }}
+            >
+              {isProcessing ? (
+                <svg
+                  aria-hidden="true"
+                  className="w-4 h-4 animate-spin"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                >
+                  <path d="M12 2a10 10 0 0 1 10 10" />
+                </svg>
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="12" y1="19" x2="12" y2="5" />
+                  <polyline points="5 12 12 5 19 12" />
+                </svg>
+              )}
+            </button>
+          )}
         </div>
       </form>
     </div>

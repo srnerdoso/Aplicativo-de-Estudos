@@ -870,6 +870,90 @@ export class Conversation extends AggregateRoot<string> {
     };
   }
 
+  public editUserMessageAndTruncate(
+    messageId: string,
+    nextContent: string,
+    nextSyncMetadata: SyncMetadata,
+    editedAt?: string,
+  ): EditUserMessageResult {
+    if (this._lifecycle.isTrashed()) {
+      throw new InvariantViolationException(
+        'AI-12',
+        `Cannot edit messages in trashed conversation ${this.id}`,
+      );
+    }
+
+    const trimmedContent = nextContent.trim();
+    if (!trimmedContent) {
+      throw new InvariantViolationException(
+        'AI-01',
+        'A mensagem editada não pode ficar vazia.',
+      );
+    }
+
+    const targetIdx = this._messages.findIndex((m) => m.id === messageId);
+    if (targetIdx === -1) {
+      throw new InvariantViolationException(
+        'AI-01',
+        `Mensagem ${messageId} não encontrada na conversa ${this.id}`,
+      );
+    }
+
+    const targetMessage = this._messages[targetIdx];
+    if (targetMessage.role !== 'user') {
+      throw new InvariantViolationException(
+        'AI-01',
+        `Apenas mensagens do usuário podem ser editadas (id=${messageId})`,
+      );
+    }
+
+    const effectiveTimestamp =
+      editedAt && editedAt.trim().length > 0
+        ? editedAt.trim()
+        : nextSyncMetadata.updatedAt;
+
+    const editedMessage: ChatMessage = {
+      ...targetMessage,
+      content: trimmedContent,
+      timestamp: effectiveTimestamp,
+    };
+
+    const removedMessages = this._messages.slice(targetIdx + 1);
+    const removedMessageIds = new Set(removedMessages.map((m) => m.id));
+    this._messages = [...this._messages.slice(0, targetIdx), editedMessage];
+
+    const originalTargetTs = targetMessage.timestamp;
+    const beforeStagedCount = this._stagedOperations.length;
+    this._stagedOperations = this._stagedOperations.filter((op) => {
+      if (op.status !== 'pending_review') {
+        return true;
+      }
+      if (op.messageId) {
+        return !removedMessageIds.has(op.messageId);
+      }
+      // Legacy staged ops without messageId: drop if created at or after the edited turn's original timestamp
+      const opTs = Date.parse(op.createdAt);
+      const targetTs = Date.parse(originalTargetTs);
+      if (!Number.isNaN(opTs) && !Number.isNaN(targetTs)) {
+        return opTs < targetTs;
+      }
+      return op.createdAt < originalTargetTs;
+    });
+    const removedPendingStagedCount = beforeStagedCount - this._stagedOperations.length;
+
+    const firstUserIdx = this._messages.findIndex((m) => m.role === 'user');
+    const editedFirstUserMessage = firstUserIdx === targetIdx;
+
+    this._syncMetadata = nextSyncMetadata;
+
+    return {
+      editedMessage,
+      removedMessagesCount: removedMessages.length,
+      removedPendingStagedCount,
+      editedFirstUserMessage,
+    };
+  }
+
   get title(): string {
     return this._title;
   }
@@ -888,4 +972,44 @@ export class Conversation extends AggregateRoot<string> {
   get lifecycle(): LifecycleState {
     return this._lifecycle;
   }
+}
+
+export interface EditUserMessageResult {
+  readonly editedMessage: ChatMessage;
+  readonly removedMessagesCount: number;
+  readonly removedPendingStagedCount: number;
+  readonly editedFirstUserMessage: boolean;
+}
+
+export class AiRequestCancelledError extends Error {
+  readonly code = 'Cancelled' as const;
+
+  constructor(message = 'Geração cancelada pelo usuário.') {
+    super(message);
+    this.name = 'AiRequestCancelledError';
+  }
+}
+
+export function isAiRequestCancelledError(err: unknown): boolean {
+  if (err instanceof AiRequestCancelledError) {
+    return true;
+  }
+  if (err && typeof err === 'object') {
+    const record = err as { name?: unknown; code?: unknown; message?: unknown };
+    if (record.name === 'AbortError' || record.code === 'Cancelled') {
+      return true;
+    }
+    if (typeof record.message === 'string') {
+      if (
+        record.message.includes('"code":"Cancelled"') ||
+        record.message.includes('"code": "Cancelled"')
+      ) {
+        return true;
+      }
+    }
+  }
+  if (typeof err === 'string') {
+    return err.includes('"code":"Cancelled"') || err.includes('"code": "Cancelled"');
+  }
+  return false;
 }

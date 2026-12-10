@@ -1084,6 +1084,12 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   onRenameConversation={async (conversationId, newTitle) => {
                     await supportingStore.getState().renameConversation(conversationId, newTitle);
                   }}
+                  onCancelProcessing={() => {
+                    const restored = supportingStore.getState().cancelAiMessage();
+                    if (restored) {
+                      setChatInput((prev) => (prev.trim() ? prev : restored));
+                    }
+                  }}
                 />
               </div>
             </header>
@@ -1161,6 +1167,7 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
             ) : (
               <div id="tutor-panel-chat" role="tabpanel" aria-labelledby="tutor-tab-chat">
                 <TutorChatPanel
+                  conversationId={activeConversationId}
                   messages={chatMessages}
                   stagedOperations={stagedOperations}
                   activitySteps={aiActivitySteps}
@@ -1188,7 +1195,23 @@ export function App({ compositionRoot, initialSection = 'dashboard', folderPicke
                   onInputChange={setChatInput}
                   onSendMessage={async (message, options) => {
                     setChatInput('');
-                    await supportingStore.getState().sendAiMessage(message, options);
+                    try {
+                      const outcome = await supportingStore.getState().sendAiMessage(message, options);
+                      if (outcome === 'cancelled') {
+                        setChatInput((prev) => (prev.trim() ? prev : message));
+                      }
+                    } catch {
+                      setChatInput((prev) => (prev.trim() ? prev : message));
+                    }
+                  }}
+                  onCancelMessage={() => {
+                    const restored = supportingStore.getState().cancelAiMessage();
+                    if (restored) {
+                      setChatInput((prev) => (prev.trim() ? prev : restored));
+                    }
+                  }}
+                  onEditMessage={async (messageId, nextContent, options) => {
+                    return supportingStore.getState().editAndResendAiMessage(messageId, nextContent, options);
                   }}
                   onNewConversation={() => supportingStore.getState().startNewConversation()}
                   onOpenMaterials={() => setActiveSection('materials_rag')}
