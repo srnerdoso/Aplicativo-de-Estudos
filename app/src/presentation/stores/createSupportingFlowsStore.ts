@@ -1094,7 +1094,9 @@ export function createSupportingFlowsStore(
         }
 
         const conv = await root.repositories.conversation.findById(convId);
+        if (!isCurrentOp()) return 'cancelled';
         const list = await root.aiApp.listConversations();
+        if (!isCurrentOp()) return 'cancelled';
         const nextConversations =
           list.length > 0
             ? list
