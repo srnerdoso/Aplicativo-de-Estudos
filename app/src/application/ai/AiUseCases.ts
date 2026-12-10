@@ -9,7 +9,9 @@ import {
   OllamaInferenceOptions,
 } from '../../domain/ai/IAiRepositories';
 import {
+  AiRequestCancelledError,
   AntiSpoilerPolicy,
+  isAiRequestCancelledError,
   ChatMessage,
   Conversation,
   Skill,
@@ -141,6 +143,13 @@ export interface SendMessageInput {
     officialAnswerExplanation?: string | null;
   };
   onStep?: (step: AgentActivityStep) => void;
+  signal?: AbortSignal;
+  requestId?: string;
+}
+
+export interface EditMessageAndResendInput extends Omit<SendMessageInput, 'userMessage'> {
+  messageId: string;
+  nextContent: string;
 }
 
 export interface DraftQuestionPayload {
@@ -568,6 +577,206 @@ export class AiApplicationService {
   }
 
   public async sendMessage(input: SendMessageInput): Promise<SendMessageResult> {
+    const existingConv = await this.convRepo.findById(input.conversationId);
+    const {
+      aiReply,
+      spoilerProtectionActive,
+      stagedOperations,
+      toolsUsed,
+      assistantMessageId,
+    } = await this.executeTutorOrchestration(input, existingConv?.messages ?? []);
+
+    if (input.signal?.aborted) {
+      throw new AiRequestCancelledError();
+    }
+
+    await this.uow.execute(async (txId) => {
+      const conv = await this.convRepo.findById(input.conversationId, txId);
+      if (!conv) {
+        throw new InvariantViolationException(
+          'AI-01',
+          `Conversation ${input.conversationId} not found`,
+        );
+      }
+
+      const now = new Date().toISOString();
+      const userMsg: ChatMessage = {
+        id: createUniqueMessageId('u'),
+        role: 'user',
+        content: input.userMessage,
+        timestamp: now,
+      };
+      const assistantMsg: ChatMessage = {
+        id: assistantMessageId,
+        role: 'assistant',
+        content: aiReply,
+        timestamp: new Date().toISOString(),
+        ...(toolsUsed.length > 0 ? { toolsUsed } : {}),
+      };
+
+      conv.addMessage(userMsg);
+      conv.addMessage(assistantMsg);
+      for (const op of stagedOperations) {
+        conv.stageOperation(op);
+      }
+
+      const updatedMeta = conv.syncMetadata.advance(
+        this.nextSyncRevision(conv.syncMetadata.syncRevision),
+        `hash-conv-${conv.id}-${conv.messages.length}-${Date.now()}`,
+        now,
+      );
+
+      if (conv.titleSource === 'default') {
+        const provisionalTitle = deriveProvisionalTitle(input.userMessage, {
+          spoilerProtectionActive,
+        });
+        conv.rename(provisionalTitle, 'auto', updatedMeta);
+        this.collectConversationEvents(conv);
+      } else {
+        conv.touchSyncMetadata(updatedMeta);
+      }
+
+      await this.convRepo.save(conv, txId);
+    });
+
+    return {
+      assistantReply: aiReply,
+      spoilerProtectionActive,
+      stagedOperations,
+    };
+  }
+
+  public async editMessageAndResend(
+    input: EditMessageAndResendInput,
+  ): Promise<SendMessageResult> {
+    if (input.signal?.aborted) {
+      throw new AiRequestCancelledError();
+    }
+
+    const trimmedContent = input.nextContent.trim();
+    if (!trimmedContent) {
+      throw new InvariantViolationException(
+        'AI-01',
+        'A mensagem editada não pode ficar vazia.',
+      );
+    }
+
+    const existingConv = await this.convRepo.findById(input.conversationId);
+    if (!existingConv) {
+      throw new InvariantViolationException(
+        'AI-01',
+        `Conversation ${input.conversationId} not found`,
+      );
+    }
+    if (existingConv.lifecycle.isTrashed()) {
+      throw new InvariantViolationException(
+        'AI-12',
+        `Cannot edit messages in trashed conversation ${input.conversationId}`,
+      );
+    }
+
+    const targetIdx = existingConv.messages.findIndex((m) => m.id === input.messageId);
+    if (targetIdx === -1) {
+      throw new InvariantViolationException(
+        'AI-01',
+        `Mensagem ${input.messageId} não encontrada na conversa ${input.conversationId}`,
+      );
+    }
+    if (existingConv.messages[targetIdx].role !== 'user') {
+      throw new InvariantViolationException(
+        'AI-01',
+        `Apenas mensagens do usuário podem ser editadas (id=${input.messageId})`,
+      );
+    }
+
+    const historyBeforeEdited = existingConv.messages.slice(0, targetIdx);
+    const {
+      aiReply,
+      spoilerProtectionActive,
+      stagedOperations,
+      toolsUsed,
+      assistantMessageId,
+    } = await this.executeTutorOrchestration(
+      {
+        ...input,
+        userMessage: trimmedContent,
+      },
+      historyBeforeEdited,
+    );
+
+    if (input.signal?.aborted) {
+      throw new AiRequestCancelledError();
+    }
+
+    await this.uow.execute(async (txId) => {
+      const conv = await this.convRepo.findById(input.conversationId, txId);
+      if (!conv) {
+        throw new InvariantViolationException(
+          'AI-01',
+          `Conversation ${input.conversationId} not found`,
+        );
+      }
+
+      const now = new Date().toISOString();
+      const editMeta = conv.syncMetadata.advance(
+        this.nextSyncRevision(conv.syncMetadata.syncRevision),
+        `hash-conv-${conv.id}-edit-${Date.now()}`,
+        now,
+      );
+
+      const editRes = conv.editUserMessageAndTruncate(
+        input.messageId,
+        trimmedContent,
+        editMeta,
+        now,
+      );
+
+      const assistantMsg: ChatMessage = {
+        id: assistantMessageId,
+        role: 'assistant',
+        content: aiReply,
+        timestamp: new Date().toISOString(),
+        ...(toolsUsed.length > 0 ? { toolsUsed } : {}),
+      };
+      conv.addMessage(assistantMsg);
+      for (const op of stagedOperations) {
+        conv.stageOperation(op);
+      }
+
+      if (
+        editRes.editedFirstUserMessage &&
+        (conv.titleSource === 'auto' || conv.titleSource === 'default')
+      ) {
+        const provisionalTitle = deriveProvisionalTitle(trimmedContent, {
+          spoilerProtectionActive,
+        });
+        conv.rename(provisionalTitle, 'auto', editMeta);
+        this.collectConversationEvents(conv);
+      }
+
+      await this.convRepo.save(conv, txId);
+    });
+
+    return {
+      assistantReply: aiReply,
+      spoilerProtectionActive,
+      stagedOperations,
+    };
+  }
+
+  private async executeTutorOrchestration(
+    input: SendMessageInput,
+    sourceMessages: ReadonlyArray<ChatMessage>,
+  ): Promise<{
+    aiReply: string;
+    spoilerProtectionActive: boolean;
+    stagedOperations: StagedOperation[];
+    toolsUsed: string[];
+    assistantMessageId: string;
+  }> {
+    if (input.signal?.aborted) {
+      throw new AiRequestCancelledError();
+    }
     let spoilerProtectionActive = false;
     let baseSystemInstruction = 'Você é um assistente pedagógico especializado.';
     let antiSpoilerInstruction: string | undefined;
@@ -619,16 +828,13 @@ export class AiApplicationService {
           }))
         : input.ragContext;
 
-    const existingConv = await this.convRepo.findById(input.conversationId);
-    const history = existingConv
-      ? existingConv.messages
-          .filter(
-            (m): m is ChatMessage & { role: 'user' | 'assistant' } =>
-              m.role === 'user' || m.role === 'assistant',
-          )
-          .slice(-historyLimit)
-          .map((m) => ({ role: m.role, content: m.content }))
-      : [];
+    const history = sourceMessages
+      .filter(
+        (m): m is ChatMessage & { role: 'user' | 'assistant' } =>
+          m.role === 'user' || m.role === 'assistant',
+      )
+      .slice(-historyLimit)
+      .map((m) => ({ role: m.role, content: m.content }));
 
     let aiReply = '';
     const stagedOperations: StagedOperation[] = [];
@@ -647,6 +853,9 @@ export class AiApplicationService {
       let lastToolSignature: string | null = null;
 
       for (let iteration = 0; iteration < maxIterations; iteration++) {
+        if (input.signal?.aborted) {
+          throw new AiRequestCancelledError();
+        }
         const thinkingStepId = `thinking-${iteration}`;
         const thinkingLabel =
           iteration === 0 ? 'Analisando sua solicitação...' : 'Sintetizando resposta...';
@@ -658,6 +867,7 @@ export class AiApplicationService {
         });
 
         let providerResponse;
+        const iterRequestId = input.requestId ? `${input.requestId}-iter-${iteration}` : undefined;
         try {
           providerResponse = await this.aiProvider.generateWithTools(input.userMessage, {
             systemInstruction,
@@ -675,7 +885,12 @@ export class AiApplicationService {
             ...(effectiveRagContext ? { ragContext: effectiveRagContext } : {}),
             toolDeclarations,
             ...(toolTurns.length > 0 ? { toolTurns } : {}),
+            ...(input.signal ? { signal: input.signal } : {}),
+            ...(iterRequestId ? { requestId: iterRequestId } : {}),
           });
+          if (input.signal?.aborted) {
+            throw new AiRequestCancelledError();
+          }
           emitActivityStep(input.onStep, {
             id: thinkingStepId,
             kind: 'thinking',
@@ -684,6 +899,9 @@ export class AiApplicationService {
             status: 'done',
           });
         } catch (err) {
+          if (input.signal?.aborted || isAiRequestCancelledError(err)) {
+            throw err instanceof AiRequestCancelledError ? err : new AiRequestCancelledError();
+          }
           const errMsg = err instanceof Error ? err.message : String(err);
           const isTimeoutErr =
             errMsg.includes('Timeout') ||
@@ -725,6 +943,9 @@ export class AiApplicationService {
         const turnResults: AiToolResult[] = [];
 
         for (let callIdx = 0; callIdx < providerResponse.toolCalls.length; callIdx++) {
+          if (input.signal?.aborted) {
+            throw new AiRequestCancelledError();
+          }
           const call = providerResponse.toolCalls[callIdx];
           const toolStepId = `tool-${iteration}-${callIdx}-${call.name}`;
           const toolKind: AgentActivityKind =
@@ -766,13 +987,16 @@ export class AiApplicationService {
                   : typeof args.statement === 'string' && args.statement.trim().length > 0
                     ? `Questão em rascunho: ${args.statement.trim().slice(0, 80)}`
                     : 'Rascunho de questão proposto pela IA';
-              const staged = await this.generateQuestionDraft({
-                conversationId: input.conversationId,
+              const staged: StagedOperation = {
                 operationId,
+                kind: 'create_draft_question',
                 summary: rawSummary,
-                questionDataJson: JSON.stringify(args),
+                payloadJson: JSON.stringify(args),
+                status: 'pending_review',
+                createdAt: new Date().toISOString(),
+                resolvedAt: null,
                 messageId: assistantMessageId,
-              });
+              };
               stagedOperations.push(staged);
               turnResults.push({
                 callId: call.callId,
@@ -794,13 +1018,16 @@ export class AiApplicationService {
                   : typeof args.title === 'string' && args.title.trim().length > 0
                     ? `Simulado em rascunho: ${args.title.trim()}`
                     : 'Rascunho de simulado proposto pela IA';
-              const staged = await this.generateSimulationDraft({
-                conversationId: input.conversationId,
+              const staged: StagedOperation = {
                 operationId,
+                kind: 'create_draft_simulation',
                 summary: rawSummary,
-                simulationDataJson: JSON.stringify(args),
+                payloadJson: JSON.stringify(args),
+                status: 'pending_review',
+                createdAt: new Date().toISOString(),
+                resolvedAt: null,
                 messageId: assistantMessageId,
-              });
+              };
               stagedOperations.push(staged);
               turnResults.push({
                 callId: call.callId,
@@ -818,6 +1045,9 @@ export class AiApplicationService {
                 conversationId: input.conversationId,
                 spoilerProtectionActive,
               });
+              if (input.signal?.aborted) {
+                throw new AiRequestCancelledError();
+              }
               turnResults.push({
                 callId: call.callId,
                 name: call.name,
@@ -885,7 +1115,12 @@ export class AiApplicationService {
           ...(input.ollamaOptions ? { ollamaOptions: input.ollamaOptions } : {}),
           ...(history.length > 0 ? { history } : {}),
           ...(effectiveRagContext ? { ragContext: effectiveRagContext } : {}),
+          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.requestId ? { requestId: input.requestId } : {}),
         });
+        if (input.signal?.aborted) {
+          throw new AiRequestCancelledError();
+        }
         emitActivityStep(input.onStep, {
           id: 'thinking-0',
           kind: 'thinking',
@@ -893,6 +1128,9 @@ export class AiApplicationService {
           status: 'done',
         });
       } catch (err) {
+        if (input.signal?.aborted || isAiRequestCancelledError(err)) {
+          throw err instanceof AiRequestCancelledError ? err : new AiRequestCancelledError();
+        }
         emitActivityStep(input.onStep, {
           id: 'thinking-0',
           kind: 'thinking',
@@ -903,56 +1141,12 @@ export class AiApplicationService {
       }
     }
 
-    await this.uow.execute(async (txId) => {
-      const conv = await this.convRepo.findById(input.conversationId, txId);
-      if (!conv) {
-        throw new InvariantViolationException(
-          'AI-01',
-          `Conversation ${input.conversationId} not found`,
-        );
-      }
-
-      const now = new Date().toISOString();
-      const userMsg: ChatMessage = {
-        id: createUniqueMessageId('u'),
-        role: 'user',
-        content: input.userMessage,
-        timestamp: now,
-      };
-      const assistantMsg: ChatMessage = {
-        id: assistantMessageId,
-        role: 'assistant',
-        content: aiReply,
-        timestamp: new Date().toISOString(),
-        ...(toolsUsed.size > 0 ? { toolsUsed: Array.from(toolsUsed) } : {}),
-      };
-
-      conv.addMessage(userMsg);
-      conv.addMessage(assistantMsg);
-
-      const updatedMeta = conv.syncMetadata.advance(
-        this.nextSyncRevision(conv.syncMetadata.syncRevision),
-        `hash-conv-${conv.id}-${conv.messages.length}`,
-        now,
-      );
-
-      if (conv.titleSource === 'default') {
-        const provisionalTitle = deriveProvisionalTitle(input.userMessage, {
-          spoilerProtectionActive,
-        });
-        conv.rename(provisionalTitle, 'auto', updatedMeta);
-        this.collectConversationEvents(conv);
-      } else {
-        conv.touchSyncMetadata(updatedMeta);
-      }
-
-      await this.convRepo.save(conv, txId);
-    });
-
     return {
-      assistantReply: aiReply,
+      aiReply,
       spoilerProtectionActive,
       stagedOperations,
+      toolsUsed: Array.from(toolsUsed),
+      assistantMessageId,
     };
   }
 
@@ -990,8 +1184,9 @@ export class AiApplicationService {
     ollamaFallbackModel?: string;
     ollamaOptions?: OllamaInferenceOptions;
     spoilerProtectionActive?: boolean;
+    signal?: AbortSignal;
   }): Promise<string | null> {
-    if (input.spoilerProtectionActive) {
+    if (input.spoilerProtectionActive || input.signal?.aborted) {
       return null;
     }
 
@@ -1028,7 +1223,12 @@ export class AiApplicationService {
           : input.ollamaOptions
             ? { ollamaOptions: input.ollamaOptions }
             : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
       });
+
+      if (input.signal?.aborted) {
+        return null;
+      }
 
       const sanitized = sanitizeAiGeneratedTitle(rawTitle, {
         spoilerProtectionActive: false,
@@ -1037,6 +1237,10 @@ export class AiApplicationService {
 
       if (!sanitized || sanitized === current.title) {
         return current.title;
+      }
+
+      if (input.signal?.aborted) {
+        return null;
       }
 
       return await this.uow.execute(async (txId) => {

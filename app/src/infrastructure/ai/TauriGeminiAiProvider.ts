@@ -11,6 +11,10 @@ import type {
   OllamaInferenceOptions,
 } from '../../domain/ai/IAiRepositories';
 import { DEFAULT_CURATED_GEMINI_MODEL_ID } from '../../domain/ai/curatedGeminiModels';
+import {
+  AiRequestCancelledError,
+  isAiRequestCancelledError,
+} from '../../domain/ai/AiDomainModels';
 
 export interface OllamaModelDescriptor {
   readonly id: string;
@@ -19,6 +23,22 @@ export interface OllamaModelDescriptor {
   readonly sizeBytes: number;
   readonly parameterSize: string;
   readonly family: string;
+  readonly capabilities?: ReadonlyArray<string>;
+  readonly supportsTools?: boolean | null;
+}
+
+export function resolveOllamaModelSupportsTools(
+  models: ReadonlyArray<Pick<OllamaModelDescriptor, 'id' | 'supportsTools'>>,
+  selectedModelId: string,
+): boolean | null {
+  const trimmed = selectedModelId.trim();
+  if (!trimmed) return null;
+
+  let matched = models.find((m) => m.id === trimmed);
+  if (!matched && !trimmed.includes(':')) {
+    matched = models.find((m) => m.id === `${trimmed}:latest`);
+  }
+  return matched?.supportsTools ?? null;
 }
 
 interface RustGenerateContentRequest {
@@ -36,6 +56,7 @@ interface RustGenerateContentRequest {
   readonly provider?: AiProviderKind;
   readonly ollamaBaseUrl?: string;
   readonly ollamaOptions?: OllamaInferenceOptions;
+  readonly requestId?: string;
 }
 
 interface RustGenerateContentResponse {
@@ -74,6 +95,17 @@ export async function listOllamaModels(
   });
 }
 
+export async function cancelAiGeneration(
+  requestId: string,
+  invokeFn: TauriInvokeFn = invoke,
+): Promise<boolean> {
+  const trimmed = requestId.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return invokeFn<boolean>('ai_cancel_generation', { requestId: trimmed });
+}
+
 export class TauriGeminiAiProvider implements IAiProviderPort {
   constructor(
     private readonly invokeFn: TauriInvokeFn = invoke,
@@ -84,6 +116,15 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
     prompt: string,
     options?: AiProviderGenerateOptions,
   ): Promise<AiProviderResponse> {
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      throw new AiRequestCancelledError();
+    }
+
+    let activeRequestId =
+      options?.requestId?.trim() ||
+      (signal ? globalThis.crypto.randomUUID() : undefined);
+
     const provider: AiProviderKind = options?.provider === 'ollama' ? 'ollama' : 'gemini';
     const request: RustGenerateContentRequest = {
       modelId: options?.modelId || this.defaultModelId,
@@ -94,6 +135,7 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
       ...(options?.provider ? { provider: options.provider } : {}),
       ...(options?.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
       ...(options?.ollamaOptions ? { ollamaOptions: options.ollamaOptions } : {}),
+      ...(activeRequestId ? { requestId: activeRequestId } : {}),
       ...(options?.toolDeclarations && options.toolDeclarations.length > 0
         ? { toolDeclarations: [...options.toolDeclarations] }
         : {}),
@@ -101,6 +143,13 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
         ? { toolTurns: [...options.toolTurns] }
         : {}),
     };
+
+    const onAbort = () => {
+      if (activeRequestId) {
+        void cancelAiGeneration(activeRequestId, this.invokeFn).catch(() => {});
+      }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     try {
       const response = await this.invokeFn<RustGenerateContentResponse>('ai_generate_content', {
@@ -111,27 +160,56 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
         toolCalls: response.toolCalls ? [...response.toolCalls] : [],
       };
     } catch (error: unknown) {
+      if (signal?.aborted || isAiRequestCancelledError(error)) {
+        throw new AiRequestCancelledError();
+      }
+
       if (
         provider === 'gemini' &&
         options?.fallbackToOllamaOnQuota &&
         options?.ollamaFallbackModel?.trim() &&
         isQuotaOrUnavailableError(error)
       ) {
+        if (signal?.aborted) {
+          throw new AiRequestCancelledError();
+        }
+        activeRequestId = activeRequestId ? `${activeRequestId}-fallback` : undefined;
         const fallbackRequest: RustGenerateContentRequest = {
           ...request,
           provider: 'ollama',
           modelId: options.ollamaFallbackModel.trim(),
           ...(options.ollamaBaseUrl ? { ollamaBaseUrl: options.ollamaBaseUrl } : {}),
           ...(options.ollamaOptions ? { ollamaOptions: options.ollamaOptions } : {}),
+          ...(activeRequestId ? { requestId: activeRequestId } : {}),
         };
-        const fallbackResponse = await this.invokeFn<RustGenerateContentResponse>(
-          'ai_generate_content',
-          { request: fallbackRequest },
-        );
-        return {
-          text: fallbackResponse.text ?? '',
-          toolCalls: fallbackResponse.toolCalls ? [...fallbackResponse.toolCalls] : [],
-        };
+        try {
+          const fallbackResponse = await this.invokeFn<RustGenerateContentResponse>(
+            'ai_generate_content',
+            { request: fallbackRequest },
+          );
+          return {
+            text: fallbackResponse.text ?? '',
+            toolCalls: fallbackResponse.toolCalls ? [...fallbackResponse.toolCalls] : [],
+          };
+        } catch (fallbackError: unknown) {
+          if (signal?.aborted || isAiRequestCancelledError(fallbackError)) {
+            throw new AiRequestCancelledError();
+          }
+          if (fallbackError instanceof Error) {
+            throw fallbackError;
+          }
+          if (
+            fallbackError &&
+            typeof fallbackError === 'object' &&
+            'code' in fallbackError &&
+            'message' in fallbackError
+          ) {
+            throw new Error(JSON.stringify(fallbackError));
+          }
+          throw new Error(
+            typeof fallbackError === 'string' ? fallbackError : String(fallbackError),
+          );
+        }
       }
 
       if (error instanceof Error) {
@@ -142,6 +220,8 @@ export class TauriGeminiAiProvider implements IAiProviderPort {
         throw err;
       }
       throw new Error(typeof error === 'string' ? error : String(error));
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
   }
 

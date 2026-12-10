@@ -22,10 +22,17 @@ import {
   SemanticStatusKind,
 } from '../design-system/SemanticStatusBadge';
 import { GeminiApiKeyInputField } from './GeminiApiKeyInputField';
+import { resolveOllamaModelSupportsTools } from '../../infrastructure/ai/TauriGeminiAiProvider';
+import {
+  formatOllamaModelOptionLabel,
+  OllamaToolsWarningPopover,
+} from './OllamaToolsWarningPopover';
 
 export interface AiModelOption {
   readonly id: string;
   readonly displayName: string;
+  readonly supportsTools?: boolean | null;
+  readonly capabilities?: ReadonlyArray<string>;
 }
 
 export interface AiProviderStatusBadgeInfo {
@@ -175,34 +182,39 @@ export function AiProviderSettingsPanel({
             {isLoadingOllamaModels ? 'Buscando...' : 'Atualizar modelos locais'}
           </button>
         </div>
-        <select
-          id="ollama-model-select"
-          value={trimmedModel}
-          onChange={(e) => onChangeOllamaModel(e.target.value)}
-          className="w-full px-3 py-2 rounded-md border text-sm"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            color: 'var(--text-primary)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          {ollamaModels.length === 0 ? (
-            <option value={trimmedModel}>
-              {trimmedModel || 'Clique em "Atualizar modelos locais"'}
-            </option>
-          ) : (
-            <>
-              {hasPersistedCustomModel && (
-                <option value={trimmedModel}>{trimmedModel} (salvo)</option>
-              )}
-              {ollamaModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName}
-                </option>
-              ))}
-            </>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            id="ollama-model-select"
+            value={trimmedModel}
+            onChange={(e) => onChangeOllamaModel(e.target.value)}
+            className="flex-1 min-w-[200px] px-3 py-2 rounded-md border text-sm"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-primary)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            {ollamaModels.length === 0 ? (
+              <option value={trimmedModel}>
+                {trimmedModel || 'Clique em "Atualizar modelos locais"'}
+              </option>
+            ) : (
+              <>
+                {hasPersistedCustomModel && (
+                  <option value={trimmedModel}>{trimmedModel} (salvo)</option>
+                )}
+                {ollamaModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {formatOllamaModelOptionLabel(m)}
+                  </option>
+                ))}
+              </>
+            )}
+          </select>
+          {resolveOllamaModelSupportsTools(ollamaModels, trimmedModel) === false && (
+            <OllamaToolsWarningPopover modelName={trimmedModel} />
           )}
-        </select>
+        </div>
         {ollamaError && (
           <p role="alert" className="text-xs" style={{ color: 'var(--status-danger)' }}>
             {ollamaError}

@@ -1,3 +1,4 @@
+pub mod cancellation;
 pub mod catalog_service;
 pub mod gemini_chat;
 pub mod gemini_client;
@@ -5,14 +6,15 @@ pub mod model_catalog;
 pub mod ollama_chat;
 
 use crate::security::SecretVault;
+use cancellation::{AiCancellationRegistry, CancelToken};
 use catalog_service::ModelCatalogService;
 use gemini_chat::{
-    generate_with_vault, stream_with_vault, AiCommandError, GeminiChatClient,
-    GenerateContentRequest, GenerateContentResponse,
+    stream_with_vault_cancellable, AiCommandError, GeminiChatClient, GenerateContentRequest,
+    GenerateContentResponse,
 };
 use model_catalog::AiModelCatalogResponse;
 use ollama_chat::{
-    generate_with_ollama, list_ollama_models_with_transport, stream_with_ollama, OllamaChatClient,
+    list_ollama_models_with_transport, stream_with_ollama_cancellable, OllamaChatClient,
     OllamaModelInfo,
 };
 use std::sync::Arc;
@@ -35,10 +37,36 @@ pub fn ai_clear_model_catalog(
 }
 
 #[tauri::command]
+pub fn ai_cancel_generation(
+    registry: tauri::State<'_, Arc<AiCancellationRegistry>>,
+    request_id: String,
+) -> Result<bool, AiCommandError> {
+    let trimmed = request_id.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    Ok(registry.cancel(trimmed))
+}
+
+#[tauri::command]
 pub async fn ai_generate_content(
     vault: tauri::State<'_, Arc<dyn SecretVault>>,
+    registry: tauri::State<'_, Arc<AiCancellationRegistry>>,
     request: GenerateContentRequest,
 ) -> Result<GenerateContentResponse, AiCommandError> {
+    let (cancel_token, _guard) = match request
+        .request_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        Some(id) => {
+            let (token, guard) = registry.register(id);
+            (token, Some(guard))
+        }
+        None => (Arc::new(CancelToken::new()), None),
+    };
+
     if request
         .provider
         .as_deref()
@@ -46,19 +74,33 @@ pub async fn ai_generate_content(
         .unwrap_or(false)
     {
         let client = OllamaChatClient::new()?;
-        return generate_with_ollama(&request, &client).await;
+        return stream_with_ollama_cancellable(&request, &client, cancel_token, |_| {}).await;
     }
 
     let client = GeminiChatClient::new()?;
-    generate_with_vault(&vault, &request, &client).await
+    stream_with_vault_cancellable(&vault, &request, &client, cancel_token, |_| {}).await
 }
 
 #[tauri::command]
 pub async fn ai_stream_content(
     app_handle: tauri::AppHandle,
     vault: tauri::State<'_, Arc<dyn SecretVault>>,
+    registry: tauri::State<'_, Arc<AiCancellationRegistry>>,
     request: GenerateContentRequest,
 ) -> Result<GenerateContentResponse, AiCommandError> {
+    let (cancel_token, _guard) = match request
+        .request_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        Some(id) => {
+            let (token, guard) = registry.register(id);
+            (token, Some(guard))
+        }
+        None => (Arc::new(CancelToken::new()), None),
+    };
+
     if request
         .provider
         .as_deref()
@@ -66,14 +108,14 @@ pub async fn ai_stream_content(
         .unwrap_or(false)
     {
         let client = OllamaChatClient::new()?;
-        return stream_with_ollama(&request, &client, |chunk| {
+        return stream_with_ollama_cancellable(&request, &client, cancel_token, |chunk| {
             let _ = app_handle.emit("ai-stream-chunk", &chunk);
         })
         .await;
     }
 
     let client = GeminiChatClient::new()?;
-    stream_with_vault(&vault, &request, &client, |chunk| {
+    stream_with_vault_cancellable(&vault, &request, &client, cancel_token, |chunk| {
         let _ = app_handle.emit("ai-stream-chunk", &chunk);
     })
     .await

@@ -297,3 +297,76 @@ describe('AiProviderSettingsPanel — Ollama Advanced Settings (Issue #69)', () 
     expect(parseOptionalOllamaInt('8192')).toBe(8192);
   });
 });
+
+describe('AiProviderSettingsPanel — Ollama tools capability warning (Issue #71)', () => {
+  it('shows warning popover and option suffix in ollama mode when selected model has supportsTools === false', () => {
+    const html = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'ollama',
+          ollamaModel: 'gemma3:4b',
+          ollamaModels: [
+            { id: 'gemma3:4b', displayName: 'gemma3:4b (4B)', supportsTools: false },
+            { id: 'qwen2.5:7b', displayName: 'qwen2.5:7b (7B)', supportsTools: true },
+          ],
+        })}
+      />,
+    );
+
+    expect(html).toContain('Modelo sem suporte a ferramentas');
+    expect(html).toContain('var(--status-warning)');
+    expect(html).toContain('(sem suporte a ferramentas)');
+  });
+
+  it('shows warning popover in gemini mode with ollamaFallbackOnQuota enabled when selected model lacks tools', () => {
+    const html = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'gemini',
+          ollamaFallbackOnQuota: true,
+          ollamaModel: 'gemma3:4b',
+          ollamaModels: [
+            { id: 'gemma3:4b', displayName: 'gemma3:4b (4B)', supportsTools: false },
+          ],
+        })}
+      />,
+    );
+
+    expect(html).toContain('Modelo sem suporte a ferramentas');
+  });
+
+  it('does not show false warning when supportsTools is true, null, or model is absent', () => {
+    const htmlTrue = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'ollama',
+          ollamaModel: 'qwen2.5:7b',
+          ollamaModels: [{ id: 'qwen2.5:7b', displayName: 'qwen2.5:7b (7B)', supportsTools: true }],
+        })}
+      />,
+    );
+    expect(htmlTrue).not.toContain('Modelo sem suporte a ferramentas');
+
+    const htmlNull = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'ollama',
+          ollamaModel: 'legacy:1b',
+          ollamaModels: [{ id: 'legacy:1b', displayName: 'legacy:1b (1B)', supportsTools: null }],
+        })}
+      />,
+    );
+    expect(htmlNull).not.toContain('Modelo sem suporte a ferramentas');
+
+    const htmlAbsent = renderToStaticMarkup(
+      <AiProviderSettingsPanel
+        {...createBaseProps({
+          aiProvider: 'ollama',
+          ollamaModel: 'custom:1b',
+          ollamaModels: [{ id: 'gemma3:4b', displayName: 'gemma3:4b (4B)', supportsTools: false }],
+        })}
+      />,
+    );
+    expect(htmlAbsent).not.toContain('Modelo sem suporte a ferramentas');
+  });
+});

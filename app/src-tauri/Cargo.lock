@@ -72,7 +72,9 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "bytes",
  "dotenvy",
+ "futures-util",
  "keyring",
  "pdf-extract",
  "quick-xml 0.41.0",

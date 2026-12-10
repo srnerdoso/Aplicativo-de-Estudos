@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   listOllamaModels,
+  resolveOllamaModelSupportsTools,
   TauriGeminiAiProvider,
 } from '../TauriGeminiAiProvider';
 
@@ -110,5 +111,53 @@ describe('TauriGeminiAiProvider — ollamaOptions forwarding (Issue #69)', () =>
         ollamaOptions: { numCtx: 8192, numPredict: 512, numGpu: 0 },
       }),
     });
+  });
+});
+
+describe('OllamaModelDescriptor & resolveOllamaModelSupportsTools (Issue #71)', () => {
+  it('propagates capabilities and supportsTools from ai_list_ollama_models', async () => {
+    const invokeMock = vi.fn().mockResolvedValue([
+      {
+        id: 'gemma3:4b',
+        name: 'gemma3:4b',
+        displayName: 'gemma3:4b (4B)',
+        sizeBytes: 3000000000,
+        parameterSize: '4B',
+        family: 'gemma3',
+        capabilities: ['completion', 'vision'],
+        supportsTools: false,
+      },
+      {
+        id: 'qwen2.5:7b',
+        name: 'qwen2.5:7b',
+        displayName: 'qwen2.5:7b (7B)',
+        sizeBytes: 4700000000,
+        parameterSize: '7B',
+        family: 'qwen2',
+        capabilities: ['completion', 'tools'],
+        supportsTools: true,
+      },
+    ]);
+
+    const models = await listOllamaModels('http://localhost:11434', invokeMock);
+    expect(models[0].supportsTools).toBe(false);
+    expect(models[0].capabilities).toEqual(['completion', 'vision']);
+    expect(models[1].supportsTools).toBe(true);
+  });
+
+  it('resolves exact match, untagged :latest fallback, indeterminate null, and absent model', () => {
+    const models = [
+      { id: 'gemma3:4b', supportsTools: false },
+      { id: 'gemma3:latest', supportsTools: false },
+      { id: 'qwen2.5:7b', supportsTools: true },
+      { id: 'legacy:1b', supportsTools: null },
+    ];
+
+    expect(resolveOllamaModelSupportsTools(models, 'gemma3:4b')).toBe(false);
+    expect(resolveOllamaModelSupportsTools(models, 'gemma3')).toBe(false);
+    expect(resolveOllamaModelSupportsTools(models, 'qwen2.5:7b')).toBe(true);
+    expect(resolveOllamaModelSupportsTools(models, 'legacy:1b')).toBeNull();
+    expect(resolveOllamaModelSupportsTools(models, 'custom-absent:1b')).toBeNull();
+    expect(resolveOllamaModelSupportsTools(models, '   ')).toBeNull();
   });
 });
