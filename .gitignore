@@ -13,3 +13,6 @@
 ### Agent Runtime & Teamwork ###
 .agents/teamwork/
 
+### GitNexus Local Index ###
+.gitnexus/
+
