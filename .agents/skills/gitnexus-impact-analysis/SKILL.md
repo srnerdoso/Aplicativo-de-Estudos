@@ -52,7 +52,7 @@ Repository: <name> (<path>)   Worktree: <path>   Index: <commit>, <n> behind HEA
 4. Assess risk and report to user, echoing repo/worktree/index identity
 ```
 
-> If "Index is stale" → run `docker exec -w /workspace/studyapp gitnexus-mcp gitnexus analyze` in terminal.
+> If "Index is stale" → ask user permission before reindexing via global `gitnexus-cli` (`docker compose -f "C:/Users/vfval/Projetos/docker-services/gitnexus/compose.yaml" run --rm -T gitnexus-cli analyze "/workspaces/Aplicativo de Estudos"`); never use `docker exec` on read-only `gitnexus-mcp`.
 > Hot-tool `staleness` names which index answered (`branch`/`lastCommit`) and how fresh it is (`status`). Re-analyze only for `behind` or `diverged` — `current` is identity, `unknown` is unmeasurable.
 
 ## Checklist
