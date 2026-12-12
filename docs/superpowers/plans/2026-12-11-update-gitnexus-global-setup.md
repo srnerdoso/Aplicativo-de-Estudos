@@ -4,7 +4,7 @@
 
 **Goal:** Align StudyApp's repository config, wrapper scripts, agent rules, skills, and the global Docker/Antigravity setup with the centralized multi-repository read-only GitNexus MCP server (`localhost:3111/mcp`).
 
-**Architecture:** The global container stack in `C:/Users/vfval/Projetos/docker-services/gitnexus/` serves all repositories under `/workspaces` (`C:/Users/vfval/Projetos`) via `gitnexus-mcp` (`GITNEXUS_MCP_READ_ONLY=1`, read-only mounts) and indexes repositories via `gitnexus-cli`. StudyApp drops its conflicting per-repo `docker-compose.yml`, routes CLI commands through `scripts/gitnexus.ps1` to the global `gitnexus-cli` service, updates `.agents/rules/` and `.agents/skills/gitnexus-impact-analysis/SKILL.md` to match the read-only MCP surface and Windows tooling, and adds `.gitnexus/` to `.gitignore`.
+**Architecture:** The global container stack in `C:/Users/vfval/Projetos/docker-services/gitnexus/` serves all repositories under `/workspaces` (`C:/Users/vfval/Projetos`) via `gitnexus-mcp` (`GITNEXUS_MCP_READ_ONLY=1`, read-only mounts) and indexes repositories via `gitnexus-cli`. StudyApp drops its conflicting per-repo `docker-compose.yml` (leaving `scripts/gitnexus.ps1` untouched), adds a global `model_decision` rule in `C:/Users/vfval/.gemini/config/rules/gitnexus-global.md` documenting MCP-first usage and user-approved `gitnexus-cli` invocations, updates `.agents/rules/` and `.agents/skills/gitnexus-impact-analysis/SKILL.md` to match the read-only MCP surface and Windows tooling, and adds `.gitnexus/` to `.gitignore`.
 
 **Tech Stack:** Docker Compose v2, Node 26 (`node:26-bookworm-slim`), `gitnexus@1.6.12`, PowerShell 5.1, Git, Antigravity MCP (`http://127.0.0.1:3111/mcp`).
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Protected branches `dev` and `main` MUST NEVER receive direct edits, local merges, or `git push`; all repository changes stay on working branch `chore/update-gitnexus-config` (created from `dev`) and integrate via PR to `dev`.
-- Global MCP server runs with `GITNEXUS_MCP_READ_ONLY: "1"` and mounts `/workspaces` and rootfs as `read_only: true`; reindexing MUST run via `gitnexus-cli`, never via `docker exec` on `gitnexus-mcp`.
+- Global MCP server runs with `GITNEXUS_MCP_READ_ONLY: "1"` and mounts `/workspaces` and rootfs as `read_only: true`; MCP is always preferred for all queries/analysis, while `gitnexus-cli` is used only with explicit user permission or direct request (primarily for reindexing), never via `docker exec` on `gitnexus-mcp`.
 - Global MCP tool catalog exposes 13 read-only tools (`list_repos`, `query`, `context`, `detect_changes`, `check`, `impact`, `explain`, `pdg_query`, `route_map`, `tool_map`, `shape_check`, `api_impact`, `trace`) and omits `cypher`, `rename`, `read_file`, `grep`, `group_list`, `group_sync`, and `refresh_index`.
 - `.gitnexusrc` pins `"name": "studyapp"`, `"pdg": true`, `"indexOnly": true`, `"skipAgentsMd": true`, and `"skipSkills": true`; preserve it unchanged.
 - `C:/Users/vfval/Projetos/docker-services/gitnexus/Dockerfile` was already updated with `git` and `git config --system --add safe.directory '*'` prior to plan execution; Task 1 rebuilds and verifies it.
@@ -21,11 +21,11 @@
 
 ## Review Focus
 
-1. **Repository folder name contains spaces & bind mount runs as `root`:** Unquoted `/workspaces/Aplicativo de Estudos` splits arguments in shell/Docker calls, and missing `git` / `safe.directory` causes `analyze` to record `lastCommit: ""` (`staleness.status: "unknown"`). Pinned in Task 1 and Task 4.
+1. **Repository folder name contains spaces & bind mount runs as `root`:** Unquoted `/workspaces/Aplicativo de Estudos` splits arguments in shell/Docker calls, and missing `git` / `safe.directory` causes `analyze` to record `lastCommit: ""` (`staleness.status: "unknown"`). Pinned in Task 1 and Task 2.
 2. **Port `3111` collision from legacy `docker-compose.yml`:** Leaving `docker-compose.yml` in repo root risks starting the old `akonlabs/gitnexus:latest` container and hijacking port `3111` or writing to the old `gitnexus-registry` volume. Pinned in Task 3.
-3. **Read-only failure on `docker exec ... gitnexus-mcp gitnexus analyze`:** Because `gitnexus-mcp` mounts `/workspaces` as `read_only: true` and runs with a read-only rootfs, any rule or skill still instructing `docker exec ... gitnexus analyze` fails at runtime. Pinned in Task 5 and Task 6.
-4. **Agents calling unavailable MCP tools (`cypher`, `rename`, `read_file`, `grep`) or omitting `list_repos` / `repo`:** Under `GITNEXUS_MCP_READ_ONLY: "1"` and multi-repo mode, missing `list_repos` or calling stripped MCP tools causes tool errors or wrong-repo queries. Pinned in Task 2, Task 5, and Task 7.
-5. **Swarm worktrees outside `/workspaces`:** Antigravity worktrees under `~/.gemini/antigravity/worktrees` are outside `C:/Users/vfval/Projetos`, so containerized `detect_changes({ worktree })` cannot see them. Pinned in Task 5.
+3. **Read-only failure on `docker exec ... gitnexus-mcp gitnexus analyze`:** Because `gitnexus-mcp` mounts `/workspaces` as `read_only: true` and runs with a read-only rootfs, any rule or skill still instructing `docker exec ... gitnexus analyze` fails at runtime. Pinned in Task 4 and Task 5.
+4. **Agents calling unavailable MCP tools (`cypher`, `rename`, `read_file`, `grep`) or omitting `list_repos` / `repo`, or running CLI unprompted:** Under `GITNEXUS_MCP_READ_ONLY: "1"` and multi-repo mode, missing `list_repos`, calling stripped MCP tools, or running `gitnexus-cli` without user permission causes tool errors or unwanted mutations. Pinned in Task 2, Task 4, and Task 6.
+5. **Swarm worktrees outside `/workspaces`:** Antigravity worktrees under `~/.gemini/antigravity/worktrees` are outside `C:/Users/vfval/Projetos`, so containerized `detect_changes({ worktree })` cannot see them. Pinned in Task 4.
 
 ---
 
@@ -34,11 +34,11 @@
 | Artifact | Action | Responsibility |
 | --- | --- | --- |
 | `C:/Users/vfval/Projetos/docker-services/gitnexus/Dockerfile` | Verify & Rebuild | Provides `git` + `safe.directory '*'` + `libssl3` + `gitnexus@1.6.12` on Node 26 |
-| `C:/Users/vfval/.gemini/GEMINI.md` | Modify | Global Antigravity rule enforcing `list_repos` first, explicit `repo`, read-only fallback, and `gitnexus-cli` |
+| `C:/Users/vfval/.gemini/config/rules/gitnexus-global.md` | Create | Global `model_decision` rule enforcing MCP-first, `list_repos`, explicit `repo`, read-only fallback, and permission-gated `gitnexus-cli` usage |
 | `docker-compose.yml` | Delete | Removes obsolete per-project `gitnexus-mcp` service colliding on port `3111` |
 | `.gitignore` | Modify | Ignores `.gitnexus/` across all clones/worktrees (~157 MB local index + `run.cjs`) |
-| `scripts/gitnexus.ps1` | Modify | Wraps global `gitnexus-cli` service with `/workspaces/Aplicativo de Estudos` path handling |
-| `.agents/rules/gitnexus-first.md` | Modify | Aligns repo rules with `list_repos`, read-only MCP tools, `scripts/gitnexus.ps1`, and Windows fallbacks |
+| `scripts/gitnexus.ps1` | Untouched | Left untouched per user instruction; global rule documents direct `gitnexus-cli` invocation |
+| `.agents/rules/gitnexus-first.md` | Modify | Aligns repo rules with MCP-first preference, `list_repos`, read-only MCP tools, permission-gated CLI reindexing, and Windows fallbacks |
 | `.agents/rules/token-efficiency.md` | Modify | Replaces missing `rg` command reference with `git grep` / `Select-String` |
 | `.agents/skills/gitnexus-impact-analysis/SKILL.md` | Modify | Replaces obsolete `docker exec -w /workspace/studyapp gitnexus-mcp gitnexus analyze` override |
 | `docs/superpowers/plans/2026-12-11-update-gitnexus-global-setup.md` | Track/Decide | Implementation plan (excluded or kept per user preference before PR) |
@@ -96,29 +96,41 @@ Expected:
 
 ---
 
-### Task 2: Add Global Multi-Repo GitNexus Rule to `GEMINI.md`
+### Task 2: Create Global `model_decision` GitNexus Rule (`gitnexus-global.md`)
 
 **Files:**
-- Modify: `C:/Users/vfval/.gemini/GEMINI.md:1-27`
+- Create: `C:/Users/vfval/.gemini/config/rules/gitnexus-global.md`
+- Verify untouched: `C:/Users/vfval/.gemini/GEMINI.md`
 
 **Interfaces:**
-- Produces: Global Antigravity instruction enforcing `list_repos` first, explicit `repo`, read-only MCP awareness, and `gitnexus-cli` reindexing across all projects.
+- Produces: Global Antigravity `model_decision` rule enforcing MCP-first preference, `list_repos` before querying, explicit `repo`, read-only MCP awareness, and permission-gated `gitnexus-cli` usage across all projects.
 
-- [ ] **Step 1: Append `## GitNexus (MCP Global Multi-Repositório)` section to `C:/Users/vfval/.gemini/GEMINI.md`**
+- [ ] **Step 1: Create `C:/Users/vfval/.gemini/config/rules/gitnexus-global.md`**
 
-Preserve lines 1–27 intact and append:
+Write the file with `trigger: model_decision` frontmatter:
 ```markdown
+---
+trigger: model_decision
+description: "Aplicar ao usar o MCP GitNexus ou o serviço gitnexus-cli em qualquer repositório: priorizar sempre o MCP, exigir list_repos + repo explícito, respeitar modo somente leitura e restringir o CLI a reindexações ou pedidos autorizados pelo usuário."
+---
 
-## GitNexus (MCP Global Multi-Repositório)
+# GitNexus Global (MCP-First Multi-Repositório)
+
+- **Preferência absoluta pelo MCP:** Use **sempre** o servidor MCP `gitnexus` (`http://127.0.0.1:3111/mcp`) como ferramenta principal para explorar código, contexto, impacto, mudanças (`detect_changes`) e fluxos. Para praticamente todos os casos de análise, o MCP já resolve.
 - **Seleção obrigatória de repositório:** Sempre execute `list_repos` antes de consultar o grafo (paginando com `offset` se `hasMore: true`) para confirmar o nome/caminho exato registrado e **sempre** informe o parâmetro `repo` explicitamente em todas as chamadas MCP (`query`, `context`, `impact`, `detect_changes`, `check`, `explain`, `pdg_query`, `trace`, `route_map`, `tool_map`, `shape_check`, `api_impact`). Nunca assuma o nome do repositório a partir da pasta local.
 - **Modo somente leitura (`GITNEXUS_MCP_READ_ONLY=1`):** O servidor MCP global não expõe `cypher`, `rename`, `read_file`, `grep`, `group_list`, `group_sync` nem `refresh_index`. Para leitura/busca textual use as ferramentas nativas do agente (`read_file`, `git grep`, `Select-String`) e para refatorações aplique edições manuais verificadas.
-- **Reindexação:** Apenas quando `staleness.status` indicar `behind` ou `diverged`, reindexe pelo serviço `gitnexus-cli` (nunca via `docker exec` no `gitnexus-mcp`, que monta `/workspaces` como `:ro`):
-  `docker compose -f "C:/Users/vfval/Projetos/docker-services/gitnexus/compose.yaml" run --rm gitnexus-cli analyze "/workspaces/<pasta-do-repo>"`
+- **Uso restrito do `gitnexus-cli`:** O CLI **só deve ser executado com permissão explícita do usuário ou requisição direta dele** (nunca por iniciativa própria). O principal caso de uso do CLI é **reindexar** um repositório quando `staleness.status` indicar `behind` ou `diverged` — peça confirmação ao usuário antes de rodar.
+- **Como executar o `gitnexus-cli` (quando autorizado/solicitado):**
+  - Nunca execute `docker exec` no container `gitnexus-mcp` (ele monta `/workspaces` como `:ro` e usa rootfs `read_only: true`).
+  - Use sempre o serviço `gitnexus-cli` do compose global, com aspas no caminho em `/workspaces/<pasta-do-repo>` (especialmente se houver espaços):
+    - Reindexar: `docker compose -f "C:/Users/vfval/Projetos/docker-services/gitnexus/compose.yaml" run --rm -T gitnexus-cli analyze "/workspaces/<pasta-do-repo>"`
+    - Reindexar forçando recriação de metadados: `docker compose -f "C:/Users/vfval/Projetos/docker-services/gitnexus/compose.yaml" run --rm -T gitnexus-cli analyze --force "/workspaces/<pasta-do-repo>"`
+    - Outros subcomandos CLI (`status`, `list`, `cypher "<query>"`): `docker compose -f "C:/Users/vfval/Projetos/docker-services/gitnexus/compose.yaml" run --rm -T -w "/workspaces/<pasta-do-repo>" gitnexus-cli <subcomando>`
 ```
 
-- [ ] **Step 2: Read `C:/Users/vfval/.gemini/GEMINI.md` to confirm formatting and preservation of existing rules**
+- [ ] **Step 2: Read `C:/Users/vfval/.gemini/config/rules/gitnexus-global.md` and `C:/Users/vfval/.gemini/GEMINI.md` to confirm**
 
-Expected: Existing `## GitHub e Issues` and `## Protocolo de Subagentes` sections unchanged; new `## GitNexus` section appended cleanly.
+Expected: `gitnexus-global.md` created with `trigger: model_decision` and `GEMINI.md` remains untouched.
 
 ---
 
@@ -172,71 +184,25 @@ git commit -m "chore(gitnexus): remove obsolete local compose and ignore .gitnex
 
 ---
 
-### Task 4: Adapt `scripts/gitnexus.ps1` to the Global `gitnexus-cli` Service
-
-**Files:**
-- Modify: `scripts/gitnexus.ps1:1-50`
-
-**Interfaces:**
-- Produces: PowerShell wrapper `scripts/gitnexus.ps1` accepting standard GitNexus CLI subcommands (`analyze`, `status`, `list`, `cypher`, `query`, `context`, `impact`, `detect-changes`, `check`, `--help`), locating the global compose file via `$env:GITNEXUS_COMPOSE_FILE` or `../docker-services/gitnexus/compose.yaml`, and running inside container path `/workspaces/Aplicativo de Estudos`.
-
-- [ ] **Step 1: Update `scripts/gitnexus.ps1` implementation and help header**
-
-Update `scripts/gitnexus.ps1` with:
-- Updated `.SYNOPSIS`, `.DESCRIPTION`, and `.EXAMPLE` comments reflecting the global `gitnexus-cli` service in `docker-services/gitnexus/compose.yaml` (removing references to `docker-compose.gitnexus.yml` and `gitnexus_studyapp_data`).
-- Compose file resolution:
-  1. `$env:GITNEXUS_COMPOSE_FILE` if defined and non-empty;
-  2. Otherwise `Join-Path (Split-Path -Parent $RepoRoot) 'docker-services\gitnexus\compose.yaml'`.
-- Fail fast with clear error message if `$ComposeFile` does not exist.
-- Define `$ContainerRepoPath = '/workspaces/Aplicativo de Estudos'`.
-- If `$GitNexusArgs[0] -eq 'analyze'` and there is no non-flag positional path argument among `$GitNexusArgs[1..($GitNexusArgs.Count - 1)]`, append `$ContainerRepoPath` so `.\scripts\gitnexus.ps1 analyze` and `.\scripts\gitnexus.ps1 analyze --force` both work safely despite spaces in the folder name.
-- Execute `docker compose -f $ComposeFile run --rm -T -w $ContainerRepoPath gitnexus-cli @GitNexusArgs` (preferring `docker compose`, keeping `docker-compose` fallback only if `docker compose` is unavailable).
-
-- [ ] **Step 2: Verify `scripts/gitnexus.ps1` works for `--help`, `status`, `list`, and `cypher`**
-
-Run (`BypassSandbox: true`):
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 status
-powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 list
-powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 cypher "MATCH (f:File) RETURN count(f) AS files"
-```
-Expected: All three commands exit `0`; `status` reports current index for `studyapp`; `list` lists `studyapp`; `cypher` returns the file count (`> 0`) without path errors.
-
-- [ ] **Step 3: Verify `scripts/gitnexus.ps1 analyze` handles spaces cleanly**
-
-Run (`BypassSandbox: true`):
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 analyze
-```
-Expected: Exit code `0` (fast incremental up-to-date check on `/workspaces/Aplicativo de Estudos` without creating any spurious directory).
-
-- [ ] **Step 4: Commit updated `scripts/gitnexus.ps1`**
-
-```powershell
-git add scripts/gitnexus.ps1
-git commit -m "chore(gitnexus): route scripts/gitnexus.ps1 to global gitnexus-cli"
-```
-
----
-
-### Task 5: Update Project Exploration and Efficiency Rules
+### Task 4: Update Project Exploration and Efficiency Rules
 
 **Files:**
 - Modify: `.agents/rules/gitnexus-first.md:1-16`
 - Modify: `.agents/rules/token-efficiency.md:1-9`
+- Verify untouched: `scripts/gitnexus.ps1`
 
 **Interfaces:**
-- Produces: Accurate repo-scoped agent rules compatible with multi-repo MCP, read-only tool catalog, `scripts/gitnexus.ps1`, Swarm worktrees, and Windows PowerShell 5.1.
+- Produces: Accurate repo-scoped agent rules compatible with MCP-first preference, multi-repo `list_repos`, read-only tool catalog, permission-gated `gitnexus-cli` reindexing, Swarm worktrees, and Windows PowerShell 5.1.
 
 - [ ] **Step 1: Update `.agents/rules/gitnexus-first.md`**
 
 Keep frontmatter (`trigger: model_decision`, `description`) and update rules 1–4 so they specify:
-1. Run `list_repos` first (paging if `hasMore: true`) to confirm the registered `repo` (`"studyapp"` via `.gitnexusrc`), then activate the appropriate `gitnexus-*` skill and pass `repo: "studyapp"` explicitly on every MCP call.
+1. Prefer **always** the `gitnexus` MCP over CLI or broad file reads; run `list_repos` first (paging if `hasMore: true`) to confirm the registered `repo` (`"studyapp"` via `.gitnexusrc`), then activate the appropriate `gitnexus-*` skill and pass `repo: "studyapp"` explicitly on every MCP call.
 2. Surgical reads with `read_file` (`StartLine`/`EndLine`) only after graph mapping.
 3. Unchanged exceptions (`docs/StudyApp/**` → `studyapp-spec-navigator`, `.agents/**`, configs, explicit `@arquivo`).
 4. Explicit local environment overrides over `.agents/skills/gitnexus-*`:
-   - **Read-only MCP (`GITNEXUS_MCP_READ_ONLY=1`):** `cypher`, `rename`, `read_file`, `grep`, `group_list`, `group_sync` and `refresh_index` are absent from MCP; use `read_file` / `git grep -n` / `Select-String` (or `powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 cypher "<query>"` when raw Cypher is required).
-   - **Reindexing:** Only when `staleness.status` is `behind` or `diverged`, run `powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 analyze` (which wraps `docker compose -f ".../docker-services/gitnexus/compose.yaml" run --rm -T gitnexus-cli analyze "/workspaces/Aplicativo de Estudos"`). Never run `docker exec` on `gitnexus-mcp`.
+   - **Read-only MCP (`GITNEXUS_MCP_READ_ONLY=1`):** `cypher`, `rename`, `read_file`, `grep`, `group_list`, `group_sync` and `refresh_index` are absent from MCP; use `read_file` / `git grep -n` / `Select-String` for text search/reading and manual verified edits for refactoring.
+   - **CLI only with user permission or direct request:** `gitnexus-cli` must NOT be run unprompted (MCP solves normal exploration/analysis); its main use case is reindexing when `staleness.status` is `behind` or `diverged`. When authorized or requested by the user, run `docker compose -f "C:/Users/vfval/Projetos/docker-services/gitnexus/compose.yaml" run --rm -T gitnexus-cli analyze "/workspaces/Aplicativo de Estudos"` (never run `docker exec` on `gitnexus-mcp`).
    - **Swarm worktrees:** Linked worktrees created outside `C:/Users/vfval/Projetos` (e.g., `~/.gemini/antigravity/worktrees`) are not mounted in `/workspaces`; run `detect_changes` only on checkouts inside `/workspaces` or fall back to `git diff`.
    - **Unavailable MCP fallback:** Use `git grep -n` or `Select-String` + targeted `read_file` line ranges.
 
@@ -261,29 +227,28 @@ git commit -m "docs(rules): align gitnexus-first and token-efficiency with globa
 
 ---
 
-### Task 6: Align Local GitNexus Skills Without Breaking Upstream Lock Parity Unnecessarily
+### Task 5: Align Local GitNexus Skills Without Breaking Upstream Lock Parity Unnecessarily
 
 **Files:**
-- Modify: `.agents/skills/gitnexus-impact-analysis/SKILL.md:45-58` (and fallback hints at lines 49, 51, 119, 138, 167)
+- Modify: `.agents/skills/gitnexus-impact-analysis/SKILL.md:55-57`
 - Verify untouched: `.agents/skills/gitnexus-debugging/SKILL.md`, `.agents/skills/gitnexus-exploring/SKILL.md`, `.agents/skills/gitnexus-guide/SKILL.md`, `.agents/skills/gitnexus-refactoring/SKILL.md`, `skills-lock.json`
 
 **Interfaces:**
 - Produces: Consistent local instructions in `gitnexus-impact-analysis/SKILL.md` (which already had a custom `docker exec` line) while preserving upstream files for the other 4 locked skills (governed by `.agents/rules/gitnexus-first.md`).
 
-- [ ] **Step 1: Update `.agents/skills/gitnexus-impact-analysis/SKILL.md` local reindex & CLI fallback note**
+- [ ] **Step 1: Update `.agents/skills/gitnexus-impact-analysis/SKILL.md` local reindex note**
 
-Edit lines 55–57 of `.agents/skills/gitnexus-impact-analysis/SKILL.md`:
+Edit line 55 of `.agents/skills/gitnexus-impact-analysis/SKILL.md`:
 - Replace:
   `> If "Index is stale" → run docker exec -w /workspace/studyapp gitnexus-mcp gitnexus analyze in terminal.`
 - With:
-  `> If "Index is stale" → run powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 analyze in terminal (do not use docker exec on read-only gitnexus-mcp or node .gitnexus/run.cjs on host).`
-- Keep upstream examples (`node .gitnexus/run.cjs ...` elsewhere or add one short note under `## Workflow` pointing CLI fallbacks to `powershell -ExecutionPolicy Bypass -File scripts/gitnexus.ps1 <command>` per `.agents/rules/gitnexus-first.md`).
+  `> If "Index is stale" → ask user permission before reindexing via global gitnexus-cli (docker compose -f "C:/Users/vfval/Projetos/docker-services/gitnexus/compose.yaml" run --rm -T gitnexus-cli analyze "/workspaces/Aplicativo de Estudos"); never use docker exec on read-only gitnexus-mcp.`
 
-- [ ] **Step 2: Verify zero remaining `/workspace/studyapp`, `akonlabs`, `docker-compose.gitnexus.yml`, or `gitnexus-mcp gitnexus analyze` references across the entire repo**
+- [ ] **Step 2: Verify zero remaining `/workspace/studyapp`, `akonlabs`, `docker-compose.gitnexus.yml`, or `gitnexus-mcp gitnexus analyze` references in active files (excluding untouched `scripts/gitnexus.ps1` if legacy)**
 
 Run:
 ```powershell
-git grep -n -E "akonlabs|docker-compose\.gitnexus|/workspace/studyapp|gitnexus-mcp gitnexus analyze"
+git grep -n -E "akonlabs|/workspace/studyapp|gitnexus-mcp gitnexus analyze" -- . ":!scripts/gitnexus.ps1"
 ```
 Expected: 0 matches (exit code `1` from `git grep`).
 
@@ -296,7 +261,7 @@ git commit -m "chore(skills): update gitnexus-impact-analysis reindex command"
 
 ---
 
-### Task 7: End-to-End Verification & Final Cleanliness Check
+### Task 6: End-to-End Verification & Final Cleanliness Check
 
 **Files:**
 - Check: `docs/StudyApp/**` via `.agents/skills/studyapp-docs-auditor/scripts/verify-docs.ps1`
