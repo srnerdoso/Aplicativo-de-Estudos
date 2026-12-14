@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.png">
+    <img alt="StudyApp — Plataforma Local-First & Offline-First de Estudos e Simulados" src="docs/assets/banner-dark.png" width="100%">
+  </picture>
+</p>
+
 # StudyApp — Plataforma Local-First & Offline-First de Estudos e Simulados
 
 [![Fase do Projeto](https://img.shields.io/badge/Fase%201-Especifica%C3%A7%C3%A3o%20100%25-brightgreen.svg)](#1-vis%C3%A3o-geral)
