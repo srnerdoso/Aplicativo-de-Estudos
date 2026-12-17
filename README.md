@@ -1,5 +1,7 @@
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/banner-mobile-dark.png">
+    <source media="(prefers-color-scheme: light) and (max-width: 600px)" srcset="docs/assets/banner-mobile-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.png">
     <img alt="StudyApp — Plataforma Local-First & Offline-First de Estudos e Simulados" src="docs/assets/banner-dark.png" width="100%">
