@@ -34,8 +34,9 @@ description: "Aplicar ao criar, revisar ou editar banners, Social Previews, inte
 | **Acento Estrutural (Petróleo)** | `#1B4D5C` | `#235E70` |
 | **Ponto Focal (Vermelhão)** | `#C94424` | `#D95634` |
 
-## 4. Caminhos de Assets no Repositório
+## 4. Referências de Design e Assets no Repositório
 
+* **Figma (Design System, Protótipos e Banners):** [StudyApp UI/UX Design](https://www.figma.com/design/ALFzlvfAcIZXnrZPIbNCJY/StudyApp-UI-UX-Design?node-id=0-1&t=R5L6ptan14zspsEj-1)
 * **README Desktop:** `docs/assets/banner-dark.png` e `docs/assets/banner-light.png`
 * **README Mobile:** `docs/assets/banner-mobile-dark.png` e `docs/assets/banner-mobile-light.png`
 * **Social Preview:** `docs/assets/social-preview.png`
