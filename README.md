@@ -17,6 +17,7 @@
 [![Core Nativo](https://img.shields.io/badge/Core-Tauri%202%20%2B%20Rust-red.svg)](#3-arquitetura-e-stack-tecnol%C3%B3gica)
 [![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript%20%2B%20Zustand-cyan.svg)](#3-arquitetura-e-stack-tecnol%C3%B3gica)
 [![Persistência](https://img.shields.io/badge/Database-SQLite%20(WAL%20%2B%20FTS5)-blueviolet.svg)](#3-arquitetura-e-stack-tecnol%C3%B3gica)
+[![Design](https://img.shields.io/badge/Design-Figma-F24E1E?logo=figma&logoColor=white)](https://www.figma.com/design/ALFzlvfAcIZXnrZPIbNCJY/StudyApp-UI-UX-Design?node-id=0-1&t=R5L6ptan14zspsEj-1)
 [![Licença](https://img.shields.io/badge/License-AGPL%20v3-green.svg)](LICENSE)
 
 O **StudyApp** é uma plataforma de alta performance para preparação de estudos, resolução de questões e execução de simulados, projetada sob os paradigmas **Local-First** e **Offline-First**. 
