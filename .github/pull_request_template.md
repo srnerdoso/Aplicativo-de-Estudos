@@ -2,8 +2,14 @@
 <!-- Descreva de forma objetiva o que este PR implementa ou corrige e o porquê da mudança. -->
 
 
-<!-- Vincule a issue para fechamento automático no merge (ex.: Closes #42) ou remova se não aplicável. -->
-Closes #
+<!-- Vincule a issue relacionada (ex.: Refs #42). Use Closes #42 apenas após marcar checklists e confirmar fechamento com o usuário. -->
+Refs #
+
+---
+
+## Fora de Escopo
+<!-- Liste explicitamente o que NÃO faz parte deste PR para facilitar a revisão. -->
+- 
 
 ---
 
@@ -35,21 +41,22 @@ Closes #
 
 ---
 
-## Como Testar e Evidências
-<!-- Liste os comandos executados localmente e, se houver alteração visual, anexe capturas de tela. -->
-```powershell
-# Exemplos:
-# cd app; pnpm test; pnpm build
-# cd app/src-tauri; cargo test
-# powershell -ExecutionPolicy Bypass -File .agents/skills/studyapp-docs-auditor/scripts/verify-docs.ps1
-```
+## PR Artifacts (Aba Artifacts)
+<!-- Obrigatório em PRs de código, UI ou comportamento (feat, fix, refactor, perf). -->
+- [ ] `manual-review-v<n>` — guia de revisão manual (o que testar na UI/fluxo, cenários esperados e edge cases)
+- [ ] `verification-v<n>` — evidências de verificação automatizada (resumo de testes, build/typecheck, `verify-docs`)
+- [ ] `ui-evidence-v<n>` — evidências visuais **Desktop + Mobile** (obrigatório quando houver alteração de UI)
+
+<!-- Fallback: se a tool pull_request_artifact_write não estiver ativa no MCP e o uso de gh pr-artifact não for autorizado/possível, registre o resumo de forma enxuta aqui na descrição. -->
 
 ---
 
 ## Checklist de Qualidade (StudyApp)
 - [ ] Branch atualizada com a branch alvo (`dev` ou `main`) e sem conflitos
+- [ ] Escopo único, sem *spec drift* e dentro do *soft cap* (~10–15 arquivos / ~400–500 LOC de produção) ou com justificativa explícita
 - [ ] Domínio puro (`app/src/domain/`) sem imports de infraestrutura/UI e invariantes validados
 - [ ] Escritas em banco encapsuladas em `UnitOfWork` (eventos publicados apenas após `commit()`)
+- [ ] Testes seguem `.agents/rules/testing.md` (dono único, sem redundância, nomes desacoplados de specs)
 - [ ] Testes e build verificados (`pnpm test`, `pnpm build` e/ou `cargo test`)
 - [ ] Auditoria de docs executada se houve mudança em `docs/StudyApp/` (`verify-docs.ps1`)
 - [ ] Código revisado (sem `console.log` temporário, segredos ou arquivos fora do escopo)

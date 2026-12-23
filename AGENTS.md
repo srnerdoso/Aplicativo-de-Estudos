@@ -34,7 +34,8 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 
 ## 4. Contexto Sob Demanda
 
-* **Código (`app/src/**`, `app/src-tauri/**`):** `.agents/rules/architecture-and-ddd.md` *(carregada via glob)*.
+* **Código (`app/src/**`, `app/src-tauri/**`):** `.agents/rules/architecture-and-ddd.md` e `.agents/rules/testing.md` *(carregadas via glob)*.
+* **Git / Branches / PRs / PR Artifacts:** `.agents/rules/git-workflow.md` *(sob demanda)*.
 * **Documentação Markdown / Wikilinks / Mermaid:** `.agents/rules/documentation-conventions.md` *(sob demanda)*.
 * **Skills:** `studyapp-spec-navigator` (specs/BCs/matrizes) • `studyapp-domain-builder` (TDD) • `studyapp-docs-auditor` (auditoria de `docs/StudyApp/`).
 
