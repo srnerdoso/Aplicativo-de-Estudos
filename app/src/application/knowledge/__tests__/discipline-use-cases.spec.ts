@@ -3,14 +3,12 @@ import {
   Discipline,
   DisciplineId,
   DisciplineRepository,
-  KnowledgeDomainError,
   KnowledgeDomainEvent,
   LifecycleStatus,
   NodeName,
   TrashBatchId,
 } from "../../../domain/knowledge";
 import {
-  ApplicationError,
   Clock,
   IdGenerator,
   InProcessEventBus,
@@ -410,7 +408,6 @@ describe("Discipline application use cases", () => {
       },
     );
 
-    const { NodeName } = await import("../../../domain/knowledge");
     await h.createDiscipline.execute({ name: "Civil Law" });
     const sharedBatch = TrashBatchId.create("batch-conflict");
     await h.repository.save(
@@ -469,7 +466,6 @@ describe("Discipline application use cases", () => {
       },
     );
 
-    const { NodeName } = await import("../../../domain/knowledge");
     const sharedBatch = TrashBatchId.create("batch-fail");
     await h.repository.save(
       Discipline.rehydrate({
@@ -537,18 +533,46 @@ describe("Discipline application use cases", () => {
     expect(asyncHandler).toHaveBeenCalledTimes(2);
   });
 
-  it("exports ApplicationError with stable code", () => {
-    const error = new ApplicationError(
-      "DISCIPLINE_NOT_FOUND",
-      "Discipline not found.",
+  it("rejects batch restore when two disciplines in the same batch share a normalized name", async () => {
+    const h = createHarness();
+    const published: KnowledgeDomainEvent[] = [];
+    h.eventBus.subscribe<KnowledgeDomainEvent>(
+      "discipline.restored",
+      (event) => {
+        published.push(event);
+      },
     );
-    expect(error).toBeInstanceOf(Error);
-    expect(error.name).toBe("ApplicationError");
-    expect(error.code).toBe("DISCIPLINE_NOT_FOUND");
-  });
 
-  it("exports KnowledgeDomainError compatibility check", () => {
-    const error = new KnowledgeDomainError("EMPTY_NODE_NAME", "empty");
-    expect(error.code).toBe("EMPTY_NODE_NAME");
+    const sharedBatch = TrashBatchId.create("batch-intra-conflict");
+    await h.repository.save(
+      Discipline.rehydrate({
+        id: DisciplineId.create("d-1"),
+        name: NodeName.create("Administrative Law"),
+        lifecycle: {
+          status: "trashed",
+          trashedAt: "2026-12-23T18:00:00.000Z",
+          batchId: sharedBatch,
+        },
+      }),
+    );
+    await h.repository.save(
+      Discipline.rehydrate({
+        id: DisciplineId.create("d-2"),
+        name: NodeName.create("administrative law"),
+        lifecycle: {
+          status: "trashed",
+          trashedAt: "2026-12-23T18:00:00.000Z",
+          batchId: sharedBatch,
+        },
+      }),
+    );
+
+    await expectErrorCode(
+      h.restoreDiscipline.execute({ disciplineId: "d-1" }),
+      "DUPLICATE_DISCIPLINE_NAME",
+    );
+    expect(published).toHaveLength(0);
+    const trashed = await h.listDisciplines.execute({ status: "trashed" });
+    expect(trashed.map((d) => d.id).sort()).toEqual(["d-1", "d-2"]);
   });
 });

@@ -48,7 +48,16 @@ export class RestoreDisciplineUseCase {
         ? [...batchMembers]
         : [target, ...batchMembers];
 
+      const seenNormalizedNames = new Set<string>();
       for (const discipline of toRestore) {
+        if (seenNormalizedNames.has(discipline.name.normalized)) {
+          throw new KnowledgeDomainError(
+            "DUPLICATE_DISCIPLINE_NAME",
+            `Duplicate discipline name "${discipline.name.value}" within the same trash batch.`,
+          );
+        }
+        seenNormalizedNames.add(discipline.name.normalized);
+
         const conflict =
           await context.disciplineRepository.existsActiveByNormalizedName(
             discipline.name.normalized,
