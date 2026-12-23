@@ -12,8 +12,8 @@ import { Simulation } from '../simulation';
 import { DomainException } from '../../shared/domain-exception';
 import { SimulationCreatedEvent } from '../events/simulation-created.event';
 
-describe('Simulation Aggregate Root (BC-02)', () => {
-  it('deve criar um simulado válido com título e questões (Invariante S-01)', () => {
+describe('Simulation', () => {
+  it('deve criar um simulado válido com título e questões', () => {
     const simulation = Simulation.create({
       id: 'sim_123',
       title: 'Simulado Direito Constitucional',
@@ -30,7 +30,7 @@ describe('Simulation Aggregate Root (BC-02)', () => {
     expect(events[0]).toBeInstanceOf(SimulationCreatedEvent);
   });
 
-  it('deve rejeitar título vazio com DomainException (Invariante S-01)', () => {
+  it('deve rejeitar título vazio com DomainException', () => {
     expect(() => {
       Simulation.create({
         id: 'sim_124',
@@ -41,7 +41,7 @@ describe('Simulation Aggregate Root (BC-02)', () => {
     }).toThrow(DomainException);
   });
 
-  it('deve rejeitar lista de questões vazia ou com duplicatas (Invariante S-01)', () => {
+  it('deve rejeitar lista de questões vazia ou com duplicatas', () => {
     expect(() => {
       Simulation.create({
         id: 'sim_125',

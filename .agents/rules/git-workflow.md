@@ -39,6 +39,7 @@ As branches `main` e `dev` são **protegidas contra push direto**. Toda integra�
 * **Tipos:** `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`, `build`.
 * **Escopos comuns:** `bc-01`..`bc-08`, `domain`, `ui`, `rust`, `sqlite`, `sync`, `rules`, `ci`.
 * Não usar mensagens genéricas (`wip`, `ajustes`, `fix bug`).
+* **Sem IDs de spec em commits e títulos de PR:** descreva o comportamento em linguagem de domínio, sem citar `RF-*`, `RN-*`, `UC-*`, `BC-*`, `K..Y` ou `D..DY` (mantenha apenas `Refs #N` / `Closes #N` para issues do GitHub). No **corpo** de issues/PRs, referências a `docs/StudyApp/` podem aparecer apenas quando necessárias para rastreabilidade.
 
 ---
 
@@ -62,9 +63,9 @@ As branches `main` e `dev` são **protegidas contra push direto**. Toda integra�
 * **Guardrails de escopo e revisabilidade:**
   * **Escopo único:** proibido misturar refatoração/limpeza oportunista, formatação ampla ou múltiplas issues no mesmo PR.
   * **Zero *spec drift*:** não adicionar campos, abstrações ou funcionalidades fora de `docs/StudyApp/` ou do escopo da issue sem aprovação prévia do usuário.
-  * **Testes objetivos:** cada PR deve incluir apenas testes focados nos invariantes e comportamentos da fatia alterada — proibido duplicar cobertura já existente ou testar getters/boilerplate triviais.
+  * **Testes objetivos:** siga `.agents/rules/testing.md` (dono único, sem redundância e nomes desacoplados de specs).
 * **Cadência (pausa obrigatória):**
-  * Ao abrir um PR, **pare e aguarde a revisão/merge do usuário** antes de iniciar a próxima fatia (salvo instrução explícita em contrário).
+  * Ao abrir um PR, **pare e aguarde a revisão/merge do usuário** antes de iniciar a próxima fatia (salvo instrução explícita em contrário). Mesmo em **Stacked PRs** aprovados no Gate de Fatiamento, a pausa ocorre **após cada PR** (`1/N` → aguarda revisão/merge → só então inicia `2/N`).
 
 ---
 
