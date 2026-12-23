@@ -21,7 +21,8 @@ Cada comportamento tem **um único dono** na pirâmide de testes. Não re-teste 
    * Testa orquestração do caso de uso, atomicidade de `UnitOfWork` (`commit`/`rollback`) e publicação de eventos **apenas após** `commit()`.
    * Usa **fakes em memória** para portas/repositórios; não re-testa individualmente cada invariante já coberto no domínio.
 3. **`app/src/infrastructure/` e `app/src-tauri/` (Persistência & Nativo):**
-   * Testa contratos reais contra **SQLite real** (in-memory ou arquivo temporário): migrações, pragmas (`WAL`, `foreign_keys`, `trusted_schema`), queries, transações, serialização IPC e keyring.
+   * Testa contratos reais contra **SQLite real exclusivamente em arquivo temporário** (`tempfile::tempdir()` no `cargo test`): migrações, pragmas (`WAL`, `foreign_keys`, `trusted_schema`), queries, transações, serialização IPC e keyring.
+   * **Proibido usar banco SQLite em memória** (`:memory:` ou `Connection::open_in_memory()`): não reproduz comportamento real de `PRAGMA journal_mode = WAL`, fsync nem locks.
    * **Proibido mockar SQLite** para testar repositórios ou queries SQL.
 4. **`app/src/presentation/` (Apresentação / UI):**
    * Com Vitest, testa apenas lógica pura de **stores, hooks e helpers** de estado.
