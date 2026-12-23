@@ -1,17 +1,19 @@
 ---
 trigger: model_decision
-description: "Aplicar ANTES de criar ou editar qualquer arquivo no repositório e em qualquer operação Git/PR: proíbe trabalhar direto em dev ou main (protegidas) e define branches, commits, pushes e PRs."
+description: "Aplicar ANTES de criar ou editar qualquer arquivo no repositório e em qualquer operação Git/PR: proíbe trabalhar direto em dev ou main (protegidas), define fatiamento e limite de tamanho de PRs, cadência de revisão humana, PR Artifacts, branches, commits, pushes e estratégia de merge."
 ---
 
-# Fluxo Git, Branches, Commits, Pushes e PRs
+# Fluxo Git, Fatiamento de PRs, PR Artifacts, Branches e Merge
 
-As branches `main` e `dev` são **protegidas contra push direto**. Toda integração nessas branches ocorre exclusivamente via **Pull Request (PR)**.
+As branches `main` e `dev` são **protegidas contra push direto**. Toda integração nessas branches ocorre exclusivamente via **Pull Request (PR)** pequeno, revisável e com escopo fechado.
 
 ---
 
-## 1. Gate Pré-Edição e Fluxo de Branches
+## 1. Gate Pré-Edição, Planejamento de Fatiamento e Branches
 
-* **Antes de criar ou editar qualquer arquivo:** verifique a branch atual (`git branch --show-current`).
+* **Gate de Fatiamento (antes de codificar):**
+  * Sempre que uma tarefa estimar **mais de 1 PR** ou puder ultrapassar o *soft cap* da Seção 4, **apresente o plano de fatias/stack** (escopo de cada PR, ordem de entrega e estimativa de arquivos) e **aguarde aprovação do usuário** antes de começar a codificar.
+* **Gate de Branch (antes de criar ou editar qualquer arquivo):** verifique a branch atual (`git branch --show-current`).
   * Se estiver em `dev` ou `main`, **não altere arquivos nela** — crie e troque para uma branch de trabalho (ou worktree isolada) antes de iniciar as edições.
   * Se já estiver em uma branch de trabalho dedicada à tarefa, continue nela.
 * **`dev` (Integração):** base padrão de desenvolvimento. Recebe PRs de branches de trabalho (`feat/*`, `fix/*`, `refactor/*`, `docs/*`, `test/*`, `chore/*`).
@@ -45,15 +47,44 @@ As branches `main` e `dev` são **protegidas contra push direto**. Toda integra�
 * **Push:** permitido apenas na branch de trabalho (`git push -u origin <sua-branch>`). Use `--force-with-lease` somente em branch individual após `rebase` local antes do merge. Nunca incluir `.env` ou arquivos temporários.
 * **Worktrees (`using-git-worktrees`):** nunca commitar alterações (nem `.gitignore`) em `dev` ou `main`; crie/troque para a branch de trabalho primeiro.
 * **Finalização (`finishing-a-development-branch`):** quando a branch base for `dev` ou `main`, não use merge local + push; integre sempre via branch de trabalho + PR.
-* **Swarm (Coordinator):** se a entrega visar `dev` ou `main`, integre os worktrees em uma branch de trabalho/PR derivada de `dev` (não em `dev`/`main` diretamente) e abra o PR correspondente.
+* **Swarm (Coordinator):** abra **1 PR pequeno por worker/issue** (nunca consolide múltiplos workers/issues em um mega-PR), respeitando o *soft cap* da Seção 4, e pare após a abertura para aguardar a revisão humana.
 
 ---
 
-## 4. Pull Requests e Estratégia de Merge
+## 4. Fatiamento, Escopo e Cadência de Pull Requests
+
+* **Unidade de entrega (modelo híbrido):**
+  * **Padrão:** fatia vertical pequena (ex.: 1 caso de uso ou fluxo curto ponta a ponta).
+  * **Quando exceder o limite:** fatiar em **Stacked PRs** por camada (`domínio` → `infra/persistência` → `UI`), seguindo a skill global `stacked-pull-requests`.
+* **Limite de tamanho (*soft cap*):**
+  * Referência: **até ~10–15 arquivos** e **~400–500 linhas de código de produção** (excluindo lockfiles, arquivos gerados e fixtures/testes extensos).
+  * Acima desse patamar, **divida o PR**; exceções exigem justificativa explícita na descrição do PR.
+* **Guardrails de escopo e revisabilidade:**
+  * **Escopo único:** proibido misturar refatoração/limpeza oportunista, formatação ampla ou múltiplas issues no mesmo PR.
+  * **Zero *spec drift*:** não adicionar campos, abstrações ou funcionalidades fora de `docs/StudyApp/` ou do escopo da issue sem aprovação prévia do usuário.
+  * **Testes objetivos:** cada PR deve incluir apenas testes focados nos invariantes e comportamentos da fatia alterada — proibido duplicar cobertura já existente ou testar getters/boilerplate triviais.
+* **Cadência (pausa obrigatória):**
+  * Ao abrir um PR, **pare e aguarde a revisão/merge do usuário** antes de iniciar a próxima fatia (salvo instrução explícita em contrário).
+
+---
+
+## 5. Descrição de PR, PR Artifacts e Estratégia de Merge
 
 * **Base padrão de PR:** `dev` (ou `main` apenas para `hotfix/*` e promoção de `dev`).
-* **Título e corpo:** título em Conventional Commits e descrição seguindo `.github/pull_request_template.md`.
-* **Vínculo com Issues:** use `Refs #<numero>` por padrão para não fechar a issue automaticamente antes de marcar checklists e confirmar o fechamento com o usuário (use `Closes #<numero>` apenas após essa confirmação/atualização).
+* **Descrição do PR (enxuta):**
+  * Título em Conventional Commits e corpo baseado em `.github/pull_request_template.md`.
+  * Deve conter: resumo objetivo, `Refs #<numero>` (use `Closes #<numero>` apenas após marcar checklists e confirmar fechamento com o usuário), seção explícita **"Fora de escopo"** e checklist de qualidade.
+* **PR Artifacts (aba *Artifacts* do GitHub):**
+  * **Quando exigir:** obrigatório em PRs de código, UI ou comportamento (`feat`, `fix`, `refactor`, `perf`); opcional em PRs puramente de `docs` ou `chore` triviais.
+  * **Cadeia de publicação e fallback:**
+    1. **Primário (MCP):** publicar via `pull_request_artifact_write` do GitHub MCP Server.
+    2. **Fallback 1 (GitHub CLI):** se a tool não estiver ativa no MCP, **avise/pause e peça permissão ao usuário** para publicar via `gh pr-artifact`.
+    3. **Fallback 2 (Descrição do PR):** somente se tanto o MCP quanto o `gh` não estiverem disponíveis ou não forem autorizados, registre o conteúdo de forma enxuta na descrição do PR.
+  * **Categorias e versionamento por rodada:** criar novos artefatos separados por categoria a cada rodada de revisão/ajustes (`v1`, `v2`, ...) para preservar o histórico das rodadas anteriores:
+    * `manual-review-v<n>` — guia de revisão manual (o que testar na UI/fluxo, cenários esperados e *edge cases*).
+    * `verification-v<n>` — evidências de verificação automatizada (resumo de testes, build/typecheck, `verify-docs`).
+    * `ui-evidence-v<n>` — evidências visuais **Desktop + Mobile** (screenshots/comparação), obrigatório quando houver alteração de UI.
+  * **Formato:** **Markdown** por padrão; usar **HTML interativo** apenas quando agregar valor visual (ex.: comparação antes/depois de UI).
 * **Pré-requisitos:** verificações aplicáveis do `AGENTS.md` / `.github/workflows/quality-gates.yml` verdes e revisão aprovada.
 * **Estratégia de Merge:**
   * Branch de trabalho → `dev`: **Squash and merge** (e deletar a branch após o merge).
