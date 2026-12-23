@@ -21,8 +21,21 @@ describe("Discipline value objects", () => {
     const batchId = TrashBatchId.create("  batch-1  ");
     expect(batchId.value).toBe("batch-1");
 
-    expect(() => DisciplineId.create("   ")).toThrow(KnowledgeDomainError);
-    expect(() => TrashBatchId.create("")).toThrow(KnowledgeDomainError);
+    try {
+      DisciplineId.create("   ");
+      expect.fail("Expected blank DisciplineId to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(KnowledgeDomainError);
+      expect((error as KnowledgeDomainError).code).toBe("INVALID_IDENTIFIER");
+    }
+
+    try {
+      TrashBatchId.create("");
+      expect.fail("Expected empty TrashBatchId to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(KnowledgeDomainError);
+      expect((error as KnowledgeDomainError).code).toBe("INVALID_IDENTIFIER");
+    }
   });
 
   it("trims node names, normalizes case-insensitively, and rejects empty names", () => {
@@ -31,6 +44,9 @@ describe("Discipline value objects", () => {
     expect(name.normalized).toBe("linear algebra");
     expect(name.equalsIgnoreCase(NodeName.create("linear algebra"))).toBe(true);
     expect(name.equalsIgnoreCase(NodeName.create("Calculus"))).toBe(false);
+
+    const accented = NodeName.create("História");
+    expect(accented.equalsIgnoreCase(NodeName.create("HISTÓRIA"))).toBe(true);
 
     try {
       NodeName.create("   ");
@@ -178,6 +194,30 @@ describe("Discipline aggregate", () => {
       expect(error).toBeInstanceOf(KnowledgeDomainError);
       expect((error as KnowledgeDomainError).code).toBe(
         "INVALID_LIFECYCLE_TRANSITION",
+      );
+    }
+  });
+
+  it("rejects empty or whitespace-only trash timestamps", () => {
+    const batchId = TrashBatchId.create("batch-1");
+
+    try {
+      createTrashedState("", batchId);
+      expect.fail("Expected empty trashedAt to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(KnowledgeDomainError);
+      expect((error as KnowledgeDomainError).code).toBe(
+        "INVALID_TRASH_TIMESTAMP",
+      );
+    }
+
+    try {
+      createTrashedState("   ", batchId);
+      expect.fail("Expected whitespace-only trashedAt to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(KnowledgeDomainError);
+      expect((error as KnowledgeDomainError).code).toBe(
+        "INVALID_TRASH_TIMESTAMP",
       );
     }
   });

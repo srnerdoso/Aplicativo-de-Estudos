@@ -15,12 +15,18 @@ describe("KnowledgeHierarchyPolicy", () => {
       Discipline.create(DisciplineId.create("disc-1"), NodeName.create("History")),
     ];
 
-    expect(() =>
+    try {
       KnowledgeHierarchyPolicy.canCreateDiscipline(
         NodeName.create("  history  "),
         existing,
-      ),
-    ).toThrow(KnowledgeDomainError);
+      );
+      expect.fail("Expected duplicate discipline name on creation to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(KnowledgeDomainError);
+      expect((error as KnowledgeDomainError).code).toBe(
+        "DUPLICATE_DISCIPLINE_NAME",
+      );
+    }
 
     expect(() =>
       KnowledgeHierarchyPolicy.canCreateDiscipline(
@@ -79,6 +85,27 @@ describe("KnowledgeHierarchyPolicy", () => {
         "DUPLICATE_DISCIPLINE_NAME",
       );
     }
+
+    const trashed = Discipline.rehydrate({
+      id: DisciplineId.create("disc-3"),
+      name: NodeName.create("Archived"),
+      lifecycle: createTrashedState(
+        "2026-12-23T09:00:00.000Z",
+        TrashBatchId.create("batch-3"),
+      ),
+    });
+
+    try {
+      KnowledgeHierarchyPolicy.canRenameDiscipline(
+        trashed,
+        NodeName.create("New Name"),
+        [trashed],
+      );
+      expect.fail("Expected renaming trashed discipline to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(KnowledgeDomainError);
+      expect((error as KnowledgeDomainError).code).toBe("DISCIPLINE_NOT_ACTIVE");
+    }
   });
 
   it("rejects restoring when an active discipline already uses the same name", () => {
@@ -102,6 +129,31 @@ describe("KnowledgeHierarchyPolicy", () => {
       expect(error).toBeInstanceOf(KnowledgeDomainError);
       expect((error as KnowledgeDomainError).code).toBe(
         "DUPLICATE_DISCIPLINE_NAME",
+      );
+    }
+
+    const distinctTrashed = Discipline.rehydrate({
+      id: DisciplineId.create("disc-3"),
+      name: NodeName.create("Sociology"),
+      lifecycle: createTrashedState(
+        "2026-12-23T10:00:00.000Z",
+        TrashBatchId.create("batch-3"),
+      ),
+    });
+    expect(() =>
+      KnowledgeHierarchyPolicy.canRestoreDiscipline(distinctTrashed, [
+        active,
+        distinctTrashed,
+      ]),
+    ).not.toThrow();
+
+    try {
+      KnowledgeHierarchyPolicy.canRestoreDiscipline(active, [active]);
+      expect.fail("Expected restoring active discipline to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(KnowledgeDomainError);
+      expect((error as KnowledgeDomainError).code).toBe(
+        "DISCIPLINE_NOT_TRASHED",
       );
     }
   });

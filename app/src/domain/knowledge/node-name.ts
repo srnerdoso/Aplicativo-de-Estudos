@@ -6,7 +6,7 @@ export class NodeName {
 
   private constructor(value: string) {
     this.value = value;
-    this.normalized = value.toLocaleLowerCase();
+    this.normalized = value.normalize("NFC").toLowerCase();
   }
 
   public static create(raw: string): NodeName {
