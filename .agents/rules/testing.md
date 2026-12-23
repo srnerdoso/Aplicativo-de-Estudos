@@ -42,7 +42,7 @@ Cada comportamento tem **um único dono** na pirâmide de testes. Não re-teste 
 
 ## 3. Organização e Nomenclatura
 
-* **1 arquivo dono por módulo/agregado ou caso de uso coeso** (ex.: `__tests__/discipline.spec.ts`, `__tests__/create-attempt.spec.ts`).
+* **1 arquivo dono por módulo/agregado ou caso de uso coeso**, espelhando exatamente o nome e casing do arquivo alvo (ex.: `__tests__/Discipline.spec.ts`, `__tests__/create-attempt.spec.ts`).
 * **Proibido criar arquivos por issue ou bugfix** (ex.: `issue-42.spec.ts`, `discipline-bugfix.spec.ts`): novos cenários e regressões entram sempre no arquivo dono existente.
 * **Nomes descritivos e desacoplados de documentos/specs:** nomes de arquivos e descrições de teste (`describe`/`it`) devem expressar o comportamento do domínio em linguagem clara e estável. **Proibido** acoplar nomes de arquivos ou testes a identificadores voláteis de especificações, requisitos, casos de uso, decisões ou issues (ex.: não usar `RF-01`, `UC-03`, `K-04`, `BC-01`, `D-02` ou `issue-96` nos nomes).
 

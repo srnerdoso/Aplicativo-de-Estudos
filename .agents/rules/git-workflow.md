@@ -39,6 +39,7 @@ As branches `main` e `dev` são **protegidas contra push direto**. Toda integra�
 * **Tipos:** `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`, `build`.
 * **Escopos comuns:** `bc-01`..`bc-08`, `domain`, `ui`, `rust`, `sqlite`, `sync`, `rules`, `ci`.
 * Não usar mensagens genéricas (`wip`, `ajustes`, `fix bug`).
+* **Sem IDs de spec em commits e títulos de PR:** descreva o comportamento em linguagem de domínio, sem citar `RF-*`, `RN-*`, `UC-*`, `BC-*`, `K..Y` ou `D..DY` (mantenha apenas `Refs #N` / `Closes #N` para issues do GitHub). No **corpo** de issues/PRs, referências a `docs/StudyApp/` podem aparecer apenas quando necessárias para rastreabilidade.
 
 ---
 

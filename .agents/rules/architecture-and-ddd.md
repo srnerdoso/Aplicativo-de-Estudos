@@ -55,3 +55,18 @@ PRAGMA trusted_schema = OFF;        -- Defesa contra ataques DDL
 * **Segredos (`RN-07`, `SEC-01`):** Chaves Gemini e tokens OAuth residem exclusivamente no OS Keyring via crate `keyring`. Nunca persistir em SQLite, `localStorage`, `SyncedSettings` ou logs.
 * **AntiSpoilerPolicy (`AI-03`):** Em simulados `IN_PROGRESS`, proibido injetar ou retornar gabaritos comentados, alternativas corretas ou resolução de itens ativos.
 * **StagedOperation (`AI-05`):** Artefatos gerados por IA (questões, resumos, alterações na árvore) nascem como `draft`/`staged` e exigem confirmação explícita do usuário antes de promoção ao domínio.
+
+---
+
+## 5. Nomenclatura, Comentários e Textos (Desacoplados de Specs)
+
+* **Zero acoplamento a specs/requisitos:** proibido usar IDs de documentação ou issues (`RF-*`, `RN-*`, `UC-*`, `BC-*`, `K..Y`, `D..DY`, `issue-*`, `#N`) em nomes de arquivos/pastas, símbolos, comentários, JSDoc/docstrings, mensagens de erro, logs ou chaves/textos de UI. Esses identificadores vivem exclusivamente em `docs/StudyApp/`.
+* **Idioma:** nomes de arquivos, símbolos, comentários e JSDoc/docstrings sempre em **inglês**.
+* **Arquivos e pastas:**
+  * `app/src/`: `PascalCase` para componentes React e entidades/agregados (`DisciplineCard.tsx`, `Discipline.ts`); `kebab-case` para demais arquivos TS (casos de uso, hooks, stores, portas, helpers) e pastas (`create-attempt.ts`, `use-study-timer.ts`). Sem sufixos de sprint, fase, issue ou spec.
+  * `app/src-tauri/`: `snake_case` para arquivos, módulos e pastas (padrão Rust/Cargo).
+* **Comentários e JSDoc/docstrings:** proibido citar specs, requisitos, issues ou conversas. Escreva JSDoc/docstrings em inglês **somente em código não óbvio** (contratos públicos, invariantes ou decisões de implementação que não ficam evidentes pela assinatura).
+* **Textos de UI (copy), i18n e erros:**
+  * **Zero strings visíveis hardcoded em JSX:** todo texto de interface deve vir de chaves semânticas de i18n (ex.: `attempts.emptyState.title`), nunca por ID de tela ou spec, com **PT-BR** como idioma padrão.
+  * **Copy para o usuário:** linguagem clara e concisa, sem jargão técnico de arquitetura, DDD, banco de dados ou códigos de spec.
+  * **Erros:** domínio e IPC retornam códigos semânticos estáveis (`error.code`), traduzidos para mensagens amigáveis na camada de apresentação.
