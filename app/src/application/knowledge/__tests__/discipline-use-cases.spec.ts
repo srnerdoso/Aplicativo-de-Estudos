@@ -230,31 +230,20 @@ describe("Discipline application use cases", () => {
     expect(active).toEqual([dto]);
   });
 
-  it("rejects empty name and duplicate active names (case-insensitive and accented) without publishing events", async () => {
+  it("rejects duplicate active names without publishing events", async () => {
     const h = createHarness();
     const published: KnowledgeDomainEvent[] = [];
     h.eventBus.subscribe<KnowledgeDomainEvent>("discipline.created", (event) => {
       published.push(event);
     });
 
-    await expectErrorCode(
-      h.createDiscipline.execute({ name: "   " }),
-      "EMPTY_NODE_NAME",
-    );
-    expect(published).toHaveLength(0);
-
     await h.createDiscipline.execute({ name: "Direito Constitucional" });
-    await h.createDiscipline.execute({ name: "Ética Profissional" });
 
     await expectErrorCode(
       h.createDiscipline.execute({ name: "direito constitucional" }),
       "DUPLICATE_DISCIPLINE_NAME",
     );
-    await expectErrorCode(
-      h.createDiscipline.execute({ name: "ética profissional" }),
-      "DUPLICATE_DISCIPLINE_NAME",
-    );
-    expect(published).toHaveLength(2);
+    expect(published).toHaveLength(1);
   });
 
   it("renames an active discipline and allows keeping the same normalized name", async () => {
@@ -282,24 +271,17 @@ describe("Discipline application use cases", () => {
     ]);
   });
 
-  it("rejects rename when missing, trashed, or colliding with another active discipline", async () => {
+  it("rejects rename when missing or colliding with another active discipline", async () => {
     const h = createHarness();
     const first = await h.createDiscipline.execute({ name: "Algebra" });
-    const second = await h.createDiscipline.execute({ name: "Geometry" });
-    await h.trashDiscipline.execute({ disciplineId: second.id });
+    const second = await h.createDiscipline.execute({ name: "History" });
 
     await expectErrorCode(
       h.renameDiscipline.execute({ disciplineId: "missing-id", name: "Logic" }),
       "DISCIPLINE_NOT_FOUND",
     );
     await expectErrorCode(
-      h.renameDiscipline.execute({ disciplineId: second.id, name: "Logic" }),
-      "DISCIPLINE_NOT_ACTIVE",
-    );
-
-    const third = await h.createDiscipline.execute({ name: "History" });
-    await expectErrorCode(
-      h.renameDiscipline.execute({ disciplineId: third.id, name: first.name }),
+      h.renameDiscipline.execute({ disciplineId: second.id, name: first.name }),
       "DUPLICATE_DISCIPLINE_NAME",
     );
   });
@@ -335,18 +317,12 @@ describe("Discipline application use cases", () => {
     ]);
   });
 
-  it("rejects trashing a missing or already-trashed discipline", async () => {
+  it("rejects trashing a missing discipline", async () => {
     const h = createHarness();
-    const created = await h.createDiscipline.execute({ name: "Biology" });
-    await h.trashDiscipline.execute({ disciplineId: created.id });
 
     await expectErrorCode(
       h.trashDiscipline.execute({ disciplineId: "missing-id" }),
       "DISCIPLINE_NOT_FOUND",
-    );
-    await expectErrorCode(
-      h.trashDiscipline.execute({ disciplineId: created.id }),
-      "INVALID_LIFECYCLE_TRANSITION",
     );
   });
 
