@@ -4,21 +4,20 @@ import {
 } from "../../domain/knowledge";
 import { DisciplineDto, toDisciplineDto } from "./discipline-dto";
 
+export interface ListDisciplinesDeps {
+  readonly disciplineRepository: DisciplineRepository;
+}
+
 export interface ListDisciplinesInput {
   readonly status?: LifecycleStatus;
 }
 
-export class ListDisciplinesUseCase {
-  public constructor(
-    private readonly disciplineRepository: DisciplineRepository,
-  ) {}
-
-  public async execute(
-    input: ListDisciplinesInput = {},
-  ): Promise<readonly DisciplineDto[]> {
-    const status = input.status ?? "active";
-    const disciplines =
-      await this.disciplineRepository.listByLifecycle(status);
-    return disciplines.map(toDisciplineDto);
-  }
+export async function listDisciplines(
+  deps: ListDisciplinesDeps,
+  input: ListDisciplinesInput = {},
+): Promise<readonly DisciplineDto[]> {
+  const status = input.status ?? "active";
+  const disciplines =
+    await deps.disciplineRepository.listByLifecycle(status);
+  return disciplines.map(toDisciplineDto);
 }

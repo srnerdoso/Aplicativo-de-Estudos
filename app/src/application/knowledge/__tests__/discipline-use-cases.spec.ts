@@ -15,12 +15,9 @@ import {
   UnitOfWork,
 } from "../../shared";
 import {
-  CreateDisciplineUseCase,
   KnowledgeTransactionContext,
-  ListDisciplinesUseCase,
-  RenameDisciplineUseCase,
-  RestoreDisciplineUseCase,
-  TrashDisciplineUseCase,
+  createDisciplineUseCases,
+  listDisciplines,
 } from "../index";
 
 function cloneDiscipline(discipline: Discipline): Discipline {
@@ -181,26 +178,21 @@ function createHarness() {
   const idGenerator = createSequenceIds("id");
   const clock = createFixedClock("2026-12-23T19:00:00.000Z");
 
+  const useCases = createDisciplineUseCases({
+    unitOfWork,
+    eventBus,
+    idGenerator,
+    clock,
+    disciplineRepository: repository,
+  });
+
   return {
     repository,
     unitOfWork,
     eventBus,
     idGenerator,
     clock,
-    createDiscipline: new CreateDisciplineUseCase(
-      unitOfWork,
-      eventBus,
-      idGenerator,
-    ),
-    renameDiscipline: new RenameDisciplineUseCase(unitOfWork, eventBus),
-    trashDiscipline: new TrashDisciplineUseCase(
-      unitOfWork,
-      eventBus,
-      idGenerator,
-      clock,
-    ),
-    restoreDiscipline: new RestoreDisciplineUseCase(unitOfWork, eventBus),
-    listDisciplines: new ListDisciplinesUseCase(repository),
+    useCases,
   };
 }
 
@@ -214,7 +206,7 @@ describe("Discipline application use cases", () => {
       callOrder.push(`event:${event.type}`);
     });
 
-    const dto = await h.createDiscipline.execute({ name: "  Constitutional Law  " });
+    const dto = await h.useCases.create({ name: "  Constitutional Law  " });
 
     expect(dto).toEqual({
       id: "id-1",
@@ -226,8 +218,11 @@ describe("Discipline application use cases", () => {
     expect(h.unitOfWork.committed).toBe(1);
     expect(callOrder).toEqual(["event:discipline.created"]);
 
-    const active = await h.listDisciplines.execute({ status: "active" });
+    const active = await h.useCases.list({ status: "active" });
     expect(active).toEqual([dto]);
+    expect(await listDisciplines({ disciplineRepository: h.repository })).toEqual([
+      dto,
+    ]);
   });
 
   it("rejects duplicate active names without publishing events", async () => {
@@ -237,10 +232,10 @@ describe("Discipline application use cases", () => {
       published.push(event);
     });
 
-    await h.createDiscipline.execute({ name: "Direito Constitucional" });
+    await h.useCases.create({ name: "Direito Constitucional" });
 
     await expectErrorCode(
-      h.createDiscipline.execute({ name: "direito constitucional" }),
+      h.useCases.create({ name: "direito constitucional" }),
       "DUPLICATE_DISCIPLINE_NAME",
     );
     expect(published).toHaveLength(1);
@@ -254,8 +249,8 @@ describe("Discipline application use cases", () => {
       events.push(event);
     });
 
-    const created = await h.createDiscipline.execute({ name: "Calculus" });
-    const renamed = await h.renameDiscipline.execute({
+    const created = await h.useCases.create({ name: "Calculus" });
+    const renamed = await h.useCases.rename({
       disciplineId: created.id,
       name: "calculus",
     });
@@ -273,15 +268,15 @@ describe("Discipline application use cases", () => {
 
   it("rejects rename when missing or colliding with another active discipline", async () => {
     const h = createHarness();
-    const first = await h.createDiscipline.execute({ name: "Algebra" });
-    const second = await h.createDiscipline.execute({ name: "History" });
+    const first = await h.useCases.create({ name: "Algebra" });
+    const second = await h.useCases.create({ name: "History" });
 
     await expectErrorCode(
-      h.renameDiscipline.execute({ disciplineId: "missing-id", name: "Logic" }),
+      h.useCases.rename({ disciplineId: "missing-id", name: "Logic" }),
       "DISCIPLINE_NOT_FOUND",
     );
     await expectErrorCode(
-      h.renameDiscipline.execute({ disciplineId: second.id, name: first.name }),
+      h.useCases.rename({ disciplineId: second.id, name: first.name }),
       "DUPLICATE_DISCIPLINE_NAME",
     );
   });
@@ -293,8 +288,8 @@ describe("Discipline application use cases", () => {
       events.push(event);
     });
 
-    const created = await h.createDiscipline.execute({ name: "Physics" });
-    const trashed = await h.trashDiscipline.execute({ disciplineId: created.id });
+    const created = await h.useCases.create({ name: "Physics" });
+    const trashed = await h.useCases.trash({ disciplineId: created.id });
 
     expect(trashed).toEqual({
       id: created.id,
@@ -311,8 +306,8 @@ describe("Discipline application use cases", () => {
         trashedAt: "2026-12-23T19:00:00.000Z",
       },
     ]);
-    expect(await h.listDisciplines.execute({ status: "active" })).toEqual([]);
-    expect(await h.listDisciplines.execute({ status: "trashed" })).toEqual([
+    expect(await h.useCases.list({ status: "active" })).toEqual([]);
+    expect(await h.useCases.list({ status: "trashed" })).toEqual([
       trashed,
     ]);
   });
@@ -321,7 +316,7 @@ describe("Discipline application use cases", () => {
     const h = createHarness();
 
     await expectErrorCode(
-      h.trashDiscipline.execute({ disciplineId: "missing-id" }),
+      h.useCases.trash({ disciplineId: "missing-id" }),
       "DISCIPLINE_NOT_FOUND",
     );
   });
@@ -360,7 +355,7 @@ describe("Discipline application use cases", () => {
     await h.repository.save(first);
     await h.repository.save(second);
 
-    const restored = await h.restoreDiscipline.execute({ disciplineId: "d-1" });
+    const restored = await h.useCases.restore({ disciplineId: "d-1" });
 
     expect(restored).toEqual({
       id: "d-1",
@@ -369,7 +364,7 @@ describe("Discipline application use cases", () => {
       trashedAt: null,
       trashBatchId: null,
     });
-    const active = await h.listDisciplines.execute({ status: "active" });
+    const active = await h.useCases.list({ status: "active" });
     expect(active.map((d) => d.id).sort()).toEqual(["d-1", "d-2"]);
     expect(restoredEvents).toHaveLength(2);
   });
@@ -384,7 +379,7 @@ describe("Discipline application use cases", () => {
       },
     );
 
-    await h.createDiscipline.execute({ name: "Civil Law" });
+    await h.useCases.create({ name: "Civil Law" });
     const sharedBatch = TrashBatchId.create("batch-conflict");
     await h.repository.save(
       Discipline.rehydrate({
@@ -410,24 +405,24 @@ describe("Discipline application use cases", () => {
     );
 
     await expectErrorCode(
-      h.restoreDiscipline.execute({ disciplineId: "d-1" }),
+      h.useCases.restore({ disciplineId: "d-1" }),
       "DUPLICATE_DISCIPLINE_NAME",
     );
     expect(published).toHaveLength(0);
-    const trashed = await h.listDisciplines.execute({ status: "trashed" });
+    const trashed = await h.useCases.list({ status: "trashed" });
     expect(trashed.map((d) => d.id).sort()).toEqual(["d-1", "d-2"]);
   });
 
   it("rejects restore when discipline is missing or already active", async () => {
     const h = createHarness();
-    const created = await h.createDiscipline.execute({ name: "Philosophy" });
+    const created = await h.useCases.create({ name: "Philosophy" });
 
     await expectErrorCode(
-      h.restoreDiscipline.execute({ disciplineId: "missing-id" }),
+      h.useCases.restore({ disciplineId: "missing-id" }),
       "DISCIPLINE_NOT_FOUND",
     );
     await expectErrorCode(
-      h.restoreDiscipline.execute({ disciplineId: created.id }),
+      h.useCases.restore({ disciplineId: created.id }),
       "DISCIPLINE_NOT_TRASHED",
     );
   });
@@ -469,12 +464,12 @@ describe("Discipline application use cases", () => {
     h.repository.failOnSaveNumber(2);
 
     await expect(
-      h.restoreDiscipline.execute({ disciplineId: "d-1" }),
+      h.useCases.restore({ disciplineId: "d-1" }),
     ).rejects.toThrow("Simulated persistence failure");
 
     expect(h.unitOfWork.rolledBack).toBe(1);
     expect(published).toHaveLength(0);
-    const trashed = await h.listDisciplines.execute({ status: "trashed" });
+    const trashed = await h.useCases.list({ status: "trashed" });
     expect(trashed.map((d) => d.id).sort()).toEqual(["d-1", "d-2"]);
   });
 
@@ -544,11 +539,11 @@ describe("Discipline application use cases", () => {
     );
 
     await expectErrorCode(
-      h.restoreDiscipline.execute({ disciplineId: "d-1" }),
+      h.useCases.restore({ disciplineId: "d-1" }),
       "DUPLICATE_DISCIPLINE_NAME",
     );
     expect(published).toHaveLength(0);
-    const trashed = await h.listDisciplines.execute({ status: "trashed" });
+    const trashed = await h.useCases.list({ status: "trashed" });
     expect(trashed.map((d) => d.id).sort()).toEqual(["d-1", "d-2"]);
   });
 });
