@@ -21,75 +21,10 @@ O título de toda issue DEVE iniciar com um dos prefixos padronizados em maiúsc
 
 ## 2. Consulta aos Templates do Projeto
 
-Antes de abrir a issue, o agente DEVE consultar o template correspondente em `.github/ISSUE_TEMPLATE/`:
+Antes de abrir a issue, leia **apenas** o `.yml` correspondente em `.github/ISSUE_TEMPLATE/` e siga os cabeçalhos Markdown exigidos por ele:
 * Falhas: `.github/ISSUE_TEMPLATE/01_bug_report.yml`
 * Funcionalidades: `.github/ISSUE_TEMPLATE/02_feature_request.yml`
 * Débito Técnico: `.github/ISSUE_TEMPLATE/03_tech_debt.yml`
-
-O corpo (`body`) da issue DEVE conter os cabeçalhos Markdown exigidos pelo template:
-
-### Estrutura para `[BUG]`
-```markdown
-### Descrição do Problema
-[Explicação concisa do comportamento anômalo]
-
-### Passos para Reproduzir
-1. [Passo 1]
-2. [Passo 2]
-3. [Passo 3]
-
-### Comportamento Esperado
-[Comportamento correto de acordo com as especificações]
-
-### Evidências e Logs
-```shell
-[Stack traces, mensagens de erro do SQLite/Tauri ou logs]
-```
-
-### Módulo Afetado
-[BC-01 a BC-08, UI ou Core Nativo]
-
-### Severidade
-[Crítica | Alta | Média | Baixa]
-```
-
-### Estrutura para `[FEATURE]`
-```markdown
-### Contexto e Necessidade
-[Necessidade ou problema do usuário/negócio a ser resolvido]
-
-### Proposta de Solução
-[Como a solução operará na perspectiva do usuário e do sistema]
-
-### Critérios de Aceitação (Definition of Done)
-- [ ] Regras de domínio validadas com testes unitários puros
-- [ ] Interface com suporte aos requisitos de UI/WCAG
-- [ ] Persistência transacional com controle via UnitOfWork
-- [ ] Tratamento de erros e estados vazios
-
-### Módulo Relacionado
-[BC-01 a BC-08, UI ou Infraestrutura]
-```
-
-### Estrutura para `[TECH DEBT]`
-```markdown
-### Diagnóstico Atual
-[Gargalo, violação de arquitetura ou deficiência técnica existente]
-
-### Impacto e Riscos do Débito
-[O que esse débito acarreta no sistema]
-
-### Plano de Refatoração
-[Estratégia de resolução técnica]
-
-### Critérios de Aceitação
-- [ ] Testes de regressão cobrindo o comportamento existente
-- [ ] Novos testes cobrindo a refatoração
-- [ ] Guardrails de arquitetura preservados
-
-### Módulo
-[Módulo ou camada técnica afetada]
-```
 
 ---
 
@@ -112,4 +47,4 @@ Quando a ferramenta MCP do GitHub estiver disponível (`github-mcp-server` ou `d
 }
 ```
 
-Caso o MCP não esteja autenticado ou disponível, informe o usuário ou utilize a CLI `gh` conforme permitido pelo ambiente.
+Caso o MCP não esteja autenticado ou disponível, informe o usuário e **peça permissão explícita** antes de utilizar a CLI `gh`.

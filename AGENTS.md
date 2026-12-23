@@ -24,11 +24,11 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 
 *(Detalhes completos em `.agents/rules/architecture-and-ddd.md`)*
 
-1. **Domínio Puro (`app/src/domain/`):** TypeScript puro apenas; zero frameworks, Tauri, React, SQLite ou I/O.
-2. **Transações e Eventos:** Toda escrita via `UnitOfWork` atômico; eventos publicados no `InProcessEventBus` **apenas após** `commit()`.
-3. **Segregação SQLite:** 14 tabelas primárias sincronizam; 3 tabelas derivadas (`RN-21`) são 100% locais e reconstruíveis.
-4. **Imutabilidade de Simulados:** Questões congeladas em `QuestionSnapshot` ao iniciar `Attempt`; revisões pós-prova são append-only em `answer_revisions`.
-5. **Segurança e IA:** `AntiSpoilerPolicy` (`AI-03`) em simulados ativos, `StagedOperation` (`AI-05`) para mutações de IA e segredos exclusivamente no OS Keyring (`SEC-01`).
+1. **Domínio Puro (`app/src/domain/`):** zero frameworks, Tauri, React, SQLite ou I/O.
+2. **Transações e Eventos:** escritas via `UnitOfWork`; eventos no `InProcessEventBus` só pós-`commit()`.
+3. **Segregação SQLite:** 14 tabelas primárias sincronizam; 3 derivadas (`RN-21`) são locais.
+4. **Imutabilidade de Simulados:** `QuestionSnapshot` congelado na `Attempt`; revisões append-only em `answer_revisions`.
+5. **Segurança e IA:** `AntiSpoilerPolicy` (`AI-03`), `StagedOperation` (`AI-05`) e segredos no OS Keyring (`SEC-01`).
 
 ---
 
@@ -44,7 +44,7 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 ## 5. Comandos Rápidos
 
 ```powershell
-cd app && pnpm test
-cd app/src-tauri && cargo test
+cd app; pnpm test
+cd app/src-tauri; cargo test
 powershell -ExecutionPolicy Bypass -File .agents/skills/studyapp-docs-auditor/scripts/verify-docs.ps1
 ```

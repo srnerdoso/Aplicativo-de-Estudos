@@ -28,7 +28,7 @@ Procedimento operacional e ciclo **TDD (Test-Driven Development)** obrigatório 
 3. Teste regras puras em memória (sem SQLite, Tauri ou rede), cobrindo caminhos felizes, eventos acumulados (`getUncommittedEvents()`) e rejeições com `DomainException` para cada invariante; evite boilerplate trivial e asserts que testam apenas mocks.
 4. Execute e confirme o status **RED**:
    ```powershell
-   cd app && pnpm test <aggregate>.spec.ts
+   cd app; pnpm test <aggregate>.spec.ts
    ```
 
 ### Fase 3: GREEN — Modelo de Domínio Puro
