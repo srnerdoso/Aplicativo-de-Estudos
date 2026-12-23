@@ -516,18 +516,23 @@ describe("Discipline application use cases", () => {
     const unsubscribe = bus.subscribe("discipline.created", syncHandler);
     bus.subscribe("discipline.created", asyncHandler);
 
-    await bus.publish({
+    const firstEvent: KnowledgeDomainEvent = {
       type: "discipline.created",
       disciplineId: "1",
       name: "Math",
-    });
+    };
+    const secondEvent: KnowledgeDomainEvent = {
+      type: "discipline.created",
+      disciplineId: "2",
+      name: "Physics",
+    };
+
+    await bus.publish(firstEvent);
     expect(syncHandler).toHaveBeenCalledTimes(1);
     expect(asyncHandler).toHaveBeenCalledTimes(1);
 
     unsubscribe();
-    await bus.publishAll([
-      { type: "discipline.created", disciplineId: "2", name: "Physics" },
-    ]);
+    await bus.publishAll([secondEvent]);
     expect(syncHandler).toHaveBeenCalledTimes(1);
     expect(asyncHandler).toHaveBeenCalledTimes(2);
   });
