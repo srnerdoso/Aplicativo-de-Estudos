@@ -116,10 +116,10 @@ fn exists_active_in_conn(
 
     for row in rows {
         let (id, name) = row?;
-        if let Some(excluded) = exclude_id {
-            if id == excluded {
-                continue;
-            }
+        if let Some(excluded) = exclude_id
+            && id == excluded
+        {
+            continue;
         }
         if normalize_name(&name) == target {
             return Ok(true);
@@ -162,14 +162,6 @@ fn upsert_record(conn: &Connection, record: &DisciplineRecord, updated_at: &str)
         )));
     }
 
-    let current_revision: Option<String> = conn
-        .query_row(
-            "SELECT sync_revision FROM disciplines WHERE id = ?1",
-            params![sanitized.id],
-            |row| row.get(0),
-        )
-        .optional()?;
-
     let next_revision = Uuid::new_v4().to_string();
     let content_hash = compute_content_hash(&sanitized);
 
@@ -185,7 +177,7 @@ fn upsert_record(conn: &Connection, record: &DisciplineRecord, updated_at: &str)
             sync_base_revision,
             sync_content_hash,
             updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8)
         ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             lifecycle_status = excluded.lifecycle_status,
@@ -203,7 +195,6 @@ fn upsert_record(conn: &Connection, record: &DisciplineRecord, updated_at: &str)
             sanitized.trashed_at,
             sanitized.trash_batch_id,
             next_revision,
-            current_revision,
             content_hash,
             updated_at,
         ],
@@ -331,6 +322,12 @@ pub fn create_discipline(
     };
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if find_discipline_by_id(&tx, &record.id)?.is_some() {
+        return Err(AppError::invalid_identifier(format!(
+            "A discipline with this identifier already exists: '{}'.",
+            record.id
+        )));
+    }
     upsert_record(&tx, &record, &now_iso())?;
     tx.commit()?;
     Ok(record)
@@ -660,5 +657,60 @@ mod tests {
         // First record in the failed batch must have been rolled back.
         let rolled_back = find_discipline_by_id(&conn, "new-ok").expect("query rolled back");
         assert!(rolled_back.is_none());
+    }
+
+    #[test]
+    fn create_discipline_rejects_duplicate_id_without_mutating_existing_row() {
+        let (_dir, mut conn) = open_temp_db();
+
+        let original = create_discipline(&mut conn, Some("dup-id".into()), "Original")
+            .expect("create original");
+
+        let err = create_discipline(&mut conn, Some("dup-id".into()), "Overwrite Attempt")
+            .expect_err("duplicate id must fail");
+        assert_eq!(err.code, "INVALID_IDENTIFIER");
+
+        let persisted = find_discipline_by_id(&conn, "dup-id")
+            .expect("query existing")
+            .expect("existing row must remain");
+        assert_eq!(persisted, original);
+    }
+
+    #[test]
+    fn upsert_tracks_sync_metadata_on_insert_and_update() {
+        let (_dir, mut conn) = open_temp_db();
+
+        create_discipline(&mut conn, Some("sync-1".into()), "Initial Name")
+            .expect("create discipline");
+
+        let (rev1, base1, hash1, updated1): (String, Option<String>, String, String) = conn
+            .query_row(
+                "SELECT sync_revision, sync_base_revision, sync_content_hash, updated_at
+                 FROM disciplines WHERE id = 'sync-1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .expect("read initial sync metadata");
+
+        assert!(!rev1.is_empty());
+        assert!(base1.is_none());
+        assert!(!hash1.is_empty());
+        assert!(!updated1.is_empty());
+
+        rename_discipline(&mut conn, "sync-1", "Updated Name").expect("rename discipline");
+
+        let (rev2, base2, hash2, updated2): (String, Option<String>, String, String) = conn
+            .query_row(
+                "SELECT sync_revision, sync_base_revision, sync_content_hash, updated_at
+                 FROM disciplines WHERE id = 'sync-1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .expect("read updated sync metadata");
+
+        assert_ne!(rev2, rev1);
+        assert_eq!(base2.as_deref(), Some(rev1.as_str()));
+        assert_ne!(hash2, hash1);
+        assert!(!updated2.is_empty());
     }
 }

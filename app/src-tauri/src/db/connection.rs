@@ -6,10 +6,10 @@ use rusqlite::Connection;
 use crate::error::AppError;
 
 pub fn open_connection(path: &Path) -> Result<Connection, AppError> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
     }
 
     let conn = Connection::open(path)?;

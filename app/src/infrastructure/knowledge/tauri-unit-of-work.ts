@@ -18,13 +18,17 @@ export class TauriKnowledgeUnitOfWork
       const result = await work(context);
       const staged = disciplineRepository.getStagedRecords();
       if (staged.length > 0) {
-        await this.ipc.saveDisciplinesBatch(staged);
+        try {
+          await this.ipc.saveDisciplinesBatch(staged);
+        } catch (error) {
+          throw mapIpcError(error);
+        }
       }
       disciplineRepository.clearStaged();
       return result;
     } catch (error) {
       disciplineRepository.clearStaged();
-      throw mapIpcError(error);
+      throw error;
     }
   }
 }

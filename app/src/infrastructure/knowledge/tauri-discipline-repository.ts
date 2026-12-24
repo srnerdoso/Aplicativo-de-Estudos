@@ -43,7 +43,7 @@ export function fromDisciplineRecord(record: DisciplineRecord): Discipline {
 }
 
 function normalizeName(name: string): string {
-  return name.trim().toLowerCase();
+  return name.trim().normalize("NFC").toLowerCase();
 }
 
 export class TauriDisciplineRepository implements DisciplineRepository {
@@ -108,6 +108,10 @@ export class TauriDisciplineRepository implements DisciplineRepository {
       );
       if (!existsInDb) {
         return false;
+      }
+
+      if (this.staged.size === 0) {
+        return true;
       }
 
       // Check whether any persisted match was overridden by a staged update.
