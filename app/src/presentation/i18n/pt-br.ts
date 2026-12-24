@@ -4,6 +4,8 @@ export const ptBr = {
   "theme.toDark": "Modo escuro",
   "theme.toLight": "Modo claro",
   "theme.toggleAria": "Alternar tema visual",
+  "sidebar.collapse": "Recolher barra lateral",
+  "sidebar.expand": "Expandir barra lateral",
 
   "disciplines.eyebrow": "Biblioteca de conhecimento",
   "disciplines.title": "Disciplinas",

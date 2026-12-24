@@ -374,4 +374,21 @@ describe("createDisciplinesStore", () => {
     store.getState().toggleTheme();
     expect(store.getState().theme).toBe("light");
   });
+
+  it("defaults sidebarCollapsed to false, toggles it, and sets it explicitly", () => {
+    const store = createDisciplinesStore(createMockUseCases());
+    expect(store.getState().sidebarCollapsed).toBe(false);
+
+    store.getState().toggleSidebar();
+    expect(store.getState().sidebarCollapsed).toBe(true);
+
+    store.getState().toggleSidebar();
+    expect(store.getState().sidebarCollapsed).toBe(false);
+
+    store.getState().setSidebarCollapsed(true);
+    expect(store.getState().sidebarCollapsed).toBe(true);
+
+    store.getState().setSidebarCollapsed(false);
+    expect(store.getState().sidebarCollapsed).toBe(false);
+  });
 });

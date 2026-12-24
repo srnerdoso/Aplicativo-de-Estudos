@@ -139,3 +139,23 @@ export function AlertIcon(props: IconProps) {
     </SvgBase>
   );
 }
+
+export function PanelLeftCloseIcon(props: IconProps) {
+  return (
+    <SvgBase {...props}>
+      <rect x="3" y="4" width="18" height="16" />
+      <line x1="9" y1="4" x2="9" y2="20" />
+      <polyline points="16 9 13 12 16 15" />
+    </SvgBase>
+  );
+}
+
+export function PanelLeftOpenIcon(props: IconProps) {
+  return (
+    <SvgBase {...props}>
+      <rect x="3" y="4" width="18" height="16" />
+      <line x1="9" y1="4" x2="9" y2="20" />
+      <polyline points="13 9 16 12 13 15" />
+    </SvgBase>
+  );
+}
