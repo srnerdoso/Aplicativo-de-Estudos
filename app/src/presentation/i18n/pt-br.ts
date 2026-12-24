@@ -1,0 +1,71 @@
+export const ptBr = {
+  "app.name": "StudyApp",
+  "nav.disciplines": "Disciplinas",
+  "theme.toDark": "Modo escuro",
+  "theme.toLight": "Modo claro",
+  "theme.toggleAria": "Alternar tema visual",
+
+  "disciplines.eyebrow": "Biblioteca de conhecimento",
+  "disciplines.title": "Disciplinas",
+  "disciplines.subtitle":
+    "Organize a estrutura principal dos seus estudos com precisão e histórico seguro.",
+  "disciplines.cta.create": "Nova disciplina",
+  "disciplines.tabs.active": "Ativas",
+  "disciplines.tabs.trashed": "Lixeira",
+  "disciplines.list.headerActive": "Disciplinas ativas",
+  "disciplines.list.headerTrashed": "Itens na lixeira",
+  "disciplines.status.active": "Ativa",
+  "disciplines.status.trashed": "Na lixeira",
+  "disciplines.meta.status": "Estado",
+  "disciplines.meta.trashedAt": "Enviada em",
+  "disciplines.meta.id": "Identificador",
+  "disciplines.meta.none": "—",
+  "disciplines.actions.rename": "Renomear",
+  "disciplines.actions.trash": "Mover para lixeira",
+  "disciplines.actions.restore": "Restaurar",
+  "disciplines.loading": "Carregando disciplinas...",
+  "disciplines.empty.activeTitle": "Nenhuma disciplina cadastrada",
+  "disciplines.empty.activeDescription":
+    "Crie sua primeira disciplina para estruturar tópicos, questões e revisões.",
+  "disciplines.empty.trashedTitle": "A lixeira está vazia",
+  "disciplines.empty.trashedDescription":
+    "Disciplinas movidas para a lixeira ficam disponíveis para restauração por 30 dias.",
+  "disciplines.inspector.emptyTitle": "Selecione uma disciplina",
+  "disciplines.inspector.emptyDescription":
+    "Escolha um item na lista para consultar detalhes e executar ações.",
+  "disciplines.error.dismiss": "Fechar aviso",
+
+  "disciplines.form.createTitle": "Nova disciplina",
+  "disciplines.form.renameTitle": "Renomear disciplina",
+  "disciplines.form.nameLabel": "Nome da disciplina",
+  "disciplines.form.namePlaceholder": "Ex.: Direito Constitucional",
+  "disciplines.form.cancel": "Cancelar",
+  "disciplines.form.submitCreate": "Criar disciplina",
+  "disciplines.form.submitRename": "Salvar nome",
+  "disciplines.form.saving": "Salvando...",
+  "disciplines.form.closeAria": "Fechar janela",
+
+  "disciplines.trashModal.title": "Mover para a lixeira",
+  "disciplines.trashModal.descriptionPrefix":
+    "A disciplina será mantida na lixeira por 30 dias e poderá ser restaurada a qualquer momento dentro desse prazo:",
+  "disciplines.trashModal.callout":
+    "As questões vinculadas não serão apagadas. Elas permanecem ativas na sua biblioteca, apenas sem classificação.",
+  "disciplines.trashModal.cancel": "Cancelar",
+  "disciplines.trashModal.confirm": "Mover para lixeira",
+  "disciplines.trashModal.confirming": "Movendo...",
+
+  "errors.EMPTY_NODE_NAME": "Informe um nome para a disciplina.",
+  "errors.DUPLICATE_DISCIPLINE_NAME":
+    "Já existe uma disciplina ativa com esse nome.",
+  "errors.DISCIPLINE_NOT_FOUND": "A disciplina selecionada não foi encontrada.",
+  "errors.DISCIPLINE_NOT_ACTIVE":
+    "Apenas disciplinas ativas podem ser alteradas.",
+  "errors.DISCIPLINE_NOT_TRASHED":
+    "Apenas disciplinas na lixeira podem ser restauradas.",
+  "errors.INVALID_LIFECYCLE_TRANSITION":
+    "Não foi possível concluir a mudança de estado desta disciplina.",
+  "errors.GENERIC":
+    "Não foi possível concluir a operação. Tente novamente em instantes.",
+} as const;
+
+export type TranslationKey = keyof typeof ptBr;
