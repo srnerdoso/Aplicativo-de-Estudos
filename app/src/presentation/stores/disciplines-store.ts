@@ -21,6 +21,7 @@ export interface DisciplinesState {
   readonly bannerError: TranslationKey | null;
   readonly fieldError: TranslationKey | null;
   readonly theme: ThemeMode;
+  readonly sidebarCollapsed: boolean;
 
   readonly loadDisciplines: (status?: LifecycleStatus) => Promise<void>;
   readonly setFilter: (filter: LifecycleStatus) => Promise<void>;
@@ -36,6 +37,8 @@ export interface DisciplinesState {
   readonly clearFieldError: () => void;
   readonly clearBannerError: () => void;
   readonly toggleTheme: () => void;
+  readonly toggleSidebar: () => void;
+  readonly setSidebarCollapsed: (collapsed: boolean) => void;
 }
 
 export type DisciplinesStore = UseBoundStore<StoreApi<DisciplinesState>>;
@@ -67,6 +70,7 @@ export function createDisciplinesStore(
     bannerError: null,
     fieldError: null,
     theme: "light",
+    sidebarCollapsed: false,
 
     async loadDisciplines(status) {
       const requestSeq = ++loadSeq;
@@ -245,6 +249,16 @@ export function createDisciplinesStore(
       set((state) => ({
         theme: state.theme === "light" ? "dark" : "light",
       }));
+    },
+
+    toggleSidebar() {
+      set((state) => ({
+        sidebarCollapsed: !state.sidebarCollapsed,
+      }));
+    },
+
+    setSidebarCollapsed(collapsed) {
+      set({ sidebarCollapsed: collapsed });
     },
   }));
 }
