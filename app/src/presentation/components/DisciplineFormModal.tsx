@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { TranslationKey } from "../i18n/pt-br";
 import { t } from "../i18n/t";
-import { CloseIcon } from "./Icons";
+import { CloseIcon, AlertIcon } from "./Icons";
 
 interface DisciplineFormModalProps {
   readonly mode: "create" | "rename";
   readonly initialName?: string;
   readonly isSubmitting: boolean;
   readonly fieldError: TranslationKey | null;
+  readonly bannerError: TranslationKey | null;
   readonly onSubmit: (rawName: string) => Promise<boolean>;
   readonly onClose: () => void;
   readonly onClearError: () => void;
@@ -18,6 +19,7 @@ export function DisciplineFormModal({
   initialName = "",
   isSubmitting,
   fieldError,
+  bannerError,
   onSubmit,
   onClose,
   onClearError,
@@ -93,6 +95,17 @@ export function DisciplineFormModal({
 
         <form onSubmit={handleFormSubmit}>
           <div className="modal-body">
+            {bannerError ? (
+              <div className="error-banner" role="alert">
+                <div className="error-banner-body">
+                  <span className="error-banner-icon">
+                    <AlertIcon size={16} />
+                  </span>
+                  <span>{t(bannerError)}</span>
+                </div>
+              </div>
+            ) : null}
+
             <div className="field-group">
               <label htmlFor="discipline-name-input" className="field-label">
                 {t("disciplines.form.nameLabel")}

@@ -330,6 +330,7 @@
 .count-mono {
   font-family: var(--font-mono);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
 
@@ -419,6 +420,7 @@
 .discipline-row-meta {
   font-family: var(--font-mono);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
 
@@ -499,6 +501,7 @@
 .meta-value {
   font-family: var(--font-mono);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -643,8 +646,12 @@
 }
 
 .field-input:focus {
-  outline: none;
   border-color: var(--accent-structural);
+}
+
+.field-input:focus-visible {
+  outline: 2px solid var(--accent-structural);
+  outline-offset: 2px;
 }
 
 .field-input--error {

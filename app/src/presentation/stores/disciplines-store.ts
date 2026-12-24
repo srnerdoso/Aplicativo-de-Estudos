@@ -33,6 +33,8 @@ export interface DisciplinesState {
   readonly trashDiscipline: (disciplineId: string) => Promise<boolean>;
   readonly restoreDiscipline: (disciplineId: string) => Promise<boolean>;
   readonly clearErrors: () => void;
+  readonly clearFieldError: () => void;
+  readonly clearBannerError: () => void;
   readonly toggleTheme: () => void;
 }
 
@@ -54,6 +56,8 @@ function pickSelectedId(
 export function createDisciplinesStore(
   useCases: DisciplineUseCases,
 ): DisciplinesStore {
+  let loadSeq = 0;
+
   return create<DisciplinesState>((set, get) => ({
     items: [],
     filter: "active",
@@ -65,10 +69,14 @@ export function createDisciplinesStore(
     theme: "light",
 
     async loadDisciplines(status) {
+      const requestSeq = ++loadSeq;
       const targetFilter = status ?? get().filter;
       set({ isLoading: true, bannerError: null });
       try {
         const items = await useCases.list({ status: targetFilter });
+        if (requestSeq !== loadSeq) {
+          return;
+        }
         set((state) => ({
           items,
           filter: targetFilter,
@@ -76,6 +84,9 @@ export function createDisciplinesStore(
           isLoading: false,
         }));
       } catch (error) {
+        if (requestSeq !== loadSeq) {
+          return;
+        }
         set({
           isLoading: false,
           bannerError: mapDisciplineErrorToKey(error),
@@ -84,7 +95,7 @@ export function createDisciplinesStore(
     },
 
     async setFilter(filter) {
-      set({ filter, selectedId: null, fieldError: null });
+      set({ items: [], filter, selectedId: null, fieldError: null });
       await get().loadDisciplines(filter);
     },
 
@@ -102,12 +113,18 @@ export function createDisciplinesStore(
       set({ isSubmitting: true, fieldError: null, bannerError: null });
       try {
         const created = await useCases.create({ name: rawName });
-        const items = await useCases.list({ status: get().filter });
-        set({
-          items,
-          selectedId: get().filter === "active" ? created.id : get().selectedId,
-          isSubmitting: false,
-        });
+        const requestSeq = ++loadSeq;
+        const items = await useCases.list({ status: "active" });
+        if (requestSeq === loadSeq) {
+          set({
+            items,
+            filter: "active",
+            selectedId: pickSelectedId(items, created.id),
+            isSubmitting: false,
+          });
+        } else {
+          set({ isSubmitting: false });
+        }
         return true;
       } catch (error) {
         const key = mapDisciplineErrorToKey(error);
@@ -136,12 +153,17 @@ export function createDisciplinesStore(
           disciplineId,
           name: rawName,
         });
+        const requestSeq = ++loadSeq;
         const items = await useCases.list({ status: get().filter });
-        set({
-          items,
-          selectedId: updated.id,
-          isSubmitting: false,
-        });
+        if (requestSeq === loadSeq) {
+          set({
+            items,
+            selectedId: pickSelectedId(items, updated.id),
+            isSubmitting: false,
+          });
+        } else {
+          set({ isSubmitting: false });
+        }
         return true;
       } catch (error) {
         const key = mapDisciplineErrorToKey(error);
@@ -161,12 +183,17 @@ export function createDisciplinesStore(
       set({ isSubmitting: true, bannerError: null, fieldError: null });
       try {
         await useCases.trash({ disciplineId });
+        const requestSeq = ++loadSeq;
         const items = await useCases.list({ status: get().filter });
-        set((state) => ({
-          items,
-          selectedId: pickSelectedId(items, state.selectedId),
-          isSubmitting: false,
-        }));
+        if (requestSeq === loadSeq) {
+          set((state) => ({
+            items,
+            selectedId: pickSelectedId(items, state.selectedId),
+            isSubmitting: false,
+          }));
+        } else {
+          set({ isSubmitting: false });
+        }
         return true;
       } catch (error) {
         set({
@@ -181,12 +208,17 @@ export function createDisciplinesStore(
       set({ isSubmitting: true, bannerError: null, fieldError: null });
       try {
         await useCases.restore({ disciplineId });
+        const requestSeq = ++loadSeq;
         const items = await useCases.list({ status: get().filter });
-        set((state) => ({
-          items,
-          selectedId: pickSelectedId(items, state.selectedId),
-          isSubmitting: false,
-        }));
+        if (requestSeq === loadSeq) {
+          set((state) => ({
+            items,
+            selectedId: pickSelectedId(items, state.selectedId),
+            isSubmitting: false,
+          }));
+        } else {
+          set({ isSubmitting: false });
+        }
         return true;
       } catch (error) {
         set({
@@ -199,6 +231,14 @@ export function createDisciplinesStore(
 
     clearErrors() {
       set({ bannerError: null, fieldError: null });
+    },
+
+    clearFieldError() {
+      set({ fieldError: null });
+    },
+
+    clearBannerError() {
+      set({ bannerError: null });
     },
 
     toggleTheme() {

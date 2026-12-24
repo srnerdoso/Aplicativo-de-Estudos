@@ -1,10 +1,12 @@
 import { useEffect } from "react";
+import { TranslationKey } from "../i18n/pt-br";
 import { t } from "../i18n/t";
-import { CloseIcon, ShieldIcon } from "./Icons";
+import { AlertIcon, CloseIcon, ShieldIcon } from "./Icons";
 
 interface TrashDisciplineModalProps {
   readonly disciplineName: string;
   readonly isSubmitting: boolean;
+  readonly bannerError: TranslationKey | null;
   readonly onConfirm: () => Promise<boolean>;
   readonly onClose: () => void;
 }
@@ -12,6 +14,7 @@ interface TrashDisciplineModalProps {
 export function TrashDisciplineModal({
   disciplineName,
   isSubmitting,
+  bannerError,
   onConfirm,
   onClose,
 }: TrashDisciplineModalProps) {
@@ -26,6 +29,9 @@ export function TrashDisciplineModal({
   }, [isSubmitting, onClose]);
 
   const handleConfirm = async () => {
+    if (isSubmitting) {
+      return;
+    }
     const ok = await onConfirm();
     if (ok) {
       onClose();
@@ -64,6 +70,17 @@ export function TrashDisciplineModal({
         </div>
 
         <div className="modal-body">
+          {bannerError ? (
+            <div className="error-banner" role="alert">
+              <div className="error-banner-body">
+                <span className="error-banner-icon">
+                  <AlertIcon size={16} />
+                </span>
+                <span>{t(bannerError)}</span>
+              </div>
+            </div>
+          ) : null}
+
           <p className="modal-copy">
             {t("disciplines.trashModal.descriptionPrefix")}{" "}
             <strong>{disciplineName}</strong>

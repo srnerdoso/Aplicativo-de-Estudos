@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { t } from "../i18n/t";
 import { DisciplinesStore } from "../stores/disciplines-store";
 import { DisciplineFormModal } from "./DisciplineFormModal";
@@ -53,6 +53,8 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
   const trashDiscipline = store((state) => state.trashDiscipline);
   const restoreDiscipline = store((state) => state.restoreDiscipline);
   const clearErrors = store((state) => state.clearErrors);
+  const clearFieldError = store((state) => state.clearFieldError);
+  const clearBannerError = store((state) => state.clearBannerError);
 
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
 
@@ -63,10 +65,10 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
   const selectedDiscipline =
     items.find((item) => item.id === selectedId) ?? null;
 
-  const closeModal = () => {
-    clearErrors();
+  const closeModal = useCallback(() => {
+    clearFieldError();
     setModal({ kind: "closed" });
-  };
+  }, [clearFieldError]);
 
   return (
     <section className="disciplines-page">
@@ -101,7 +103,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
           <button
             type="button"
             className="error-banner-dismiss"
-            onClick={clearErrors}
+            onClick={clearBannerError}
             aria-label={t("disciplines.error.dismiss")}
           >
             <CloseIcon size={14} />
@@ -338,9 +340,10 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
           mode="create"
           isSubmitting={isSubmitting}
           fieldError={fieldError}
+          bannerError={bannerError}
           onSubmit={createDiscipline}
           onClose={closeModal}
-          onClearError={clearErrors}
+          onClearError={clearFieldError}
         />
       ) : null}
 
@@ -350,9 +353,10 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
           initialName={modal.name}
           isSubmitting={isSubmitting}
           fieldError={fieldError}
+          bannerError={bannerError}
           onSubmit={(rawName) => renameDiscipline(modal.disciplineId, rawName)}
           onClose={closeModal}
-          onClearError={clearErrors}
+          onClearError={clearFieldError}
         />
       ) : null}
 
@@ -360,6 +364,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
         <TrashDisciplineModal
           disciplineName={modal.name}
           isSubmitting={isSubmitting}
+          bannerError={bannerError}
           onConfirm={() => trashDiscipline(modal.disciplineId)}
           onClose={closeModal}
         />
