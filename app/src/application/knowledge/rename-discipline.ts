@@ -4,12 +4,12 @@ import {
   NodeName,
   isActiveState,
 } from "../../domain/knowledge";
-import { ApplicationError, EventBus, UnitOfWork } from "../shared";
+import { ApplicationError, EventBus, TransactionRunner } from "../shared";
 import { DisciplineDto, toDisciplineDto } from "./discipline-dto";
 import { KnowledgeTransactionContext } from "./knowledge-transaction-context";
 
 export interface RenameDisciplineDeps {
-  readonly unitOfWork: UnitOfWork<KnowledgeTransactionContext>;
+  readonly transaction: TransactionRunner<KnowledgeTransactionContext>;
   readonly eventBus: EventBus;
 }
 
@@ -25,7 +25,7 @@ export async function renameDiscipline(
   const disciplineId = DisciplineId.create(input.disciplineId);
   const newName = NodeName.create(input.name);
 
-  const { dto, events } = await deps.unitOfWork.execute(async (context) => {
+  const { dto, events } = await deps.transaction.execute(async (context) => {
     const discipline =
       await context.disciplineRepository.findById(disciplineId);
     if (!discipline) {

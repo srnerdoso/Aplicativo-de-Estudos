@@ -18,7 +18,7 @@ Cada comportamento tem **um único dono** na pirâmide de testes. Não re-teste 
    * Testa regras de negócio, transições de estado, invariantes e eventos acumulados em memória.
    * **Zero mocks e zero I/O** (sem SQLite, Tauri, rede ou relógio externo não injetado).
 2. **`app/src/application/` (Aplicação / Casos de Uso):**
-   * Testa orquestração do caso de uso, atomicidade de `UnitOfWork` (`commit`/`rollback`) e publicação de eventos **apenas após** `commit()`.
+   * Testa orquestração do caso de uso, atomicidade de `TransactionRunner` (`commit`/`rollback`) e publicação de eventos **apenas após** `commit()`.
    * Usa **fakes em memória** para portas/repositórios; não re-testa individualmente cada invariante já coberto no domínio.
 3. **`app/src/infrastructure/` e `app/src-tauri/` (Persistência & Nativo):**
    * Testa contratos reais contra **SQLite real exclusivamente em arquivo temporário** (`tempfile::tempdir()` no `cargo test`): migrações, pragmas (`WAL`, `foreign_keys`, `trusted_schema`), queries, transações, serialização IPC e keyring.

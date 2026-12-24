@@ -19,37 +19,37 @@ export interface EventBus {
   publishAll(events: readonly DomainEvent[]): Promise<void>;
 }
 
-export class InProcessEventBus implements EventBus {
-  private readonly handlers = new Map<string, Set<EventHandler>>();
+export function createInProcessEventBus(): EventBus {
+  const handlers = new Map<string, Set<EventHandler>>();
 
-  public subscribe<TEvent extends DomainEvent = DomainEvent>(
-    eventType: TEvent["type"],
-    handler: EventHandler<TEvent>,
-  ): () => void {
-    const existing = this.handlers.get(eventType) ?? new Set<EventHandler>();
-    existing.add(handler as EventHandler);
-    this.handlers.set(eventType, existing);
-    return () => {
-      this.unsubscribe(eventType, handler);
-    };
-  }
-
-  public unsubscribe<TEvent extends DomainEvent = DomainEvent>(
+  function unsubscribe<TEvent extends DomainEvent = DomainEvent>(
     eventType: TEvent["type"],
     handler: EventHandler<TEvent>,
   ): void {
-    const existing = this.handlers.get(eventType);
+    const existing = handlers.get(eventType);
     if (!existing) {
       return;
     }
     existing.delete(handler as EventHandler);
     if (existing.size === 0) {
-      this.handlers.delete(eventType);
+      handlers.delete(eventType);
     }
   }
 
-  public async publish(event: DomainEvent): Promise<void> {
-    const registered = this.handlers.get(event.type);
+  function subscribe<TEvent extends DomainEvent = DomainEvent>(
+    eventType: TEvent["type"],
+    handler: EventHandler<TEvent>,
+  ): () => void {
+    const existing = handlers.get(eventType) ?? new Set<EventHandler>();
+    existing.add(handler as EventHandler);
+    handlers.set(eventType, existing);
+    return () => {
+      unsubscribe(eventType, handler);
+    };
+  }
+
+  async function publish(event: DomainEvent): Promise<void> {
+    const registered = handlers.get(event.type);
     if (!registered || registered.size === 0) {
       return;
     }
@@ -58,9 +58,16 @@ export class InProcessEventBus implements EventBus {
     }
   }
 
-  public async publishAll(events: readonly DomainEvent[]): Promise<void> {
+  async function publishAll(events: readonly DomainEvent[]): Promise<void> {
     for (const event of events) {
-      await this.publish(event);
+      await publish(event);
     }
   }
+
+  return {
+    subscribe,
+    unsubscribe,
+    publish,
+    publishAll,
+  };
 }

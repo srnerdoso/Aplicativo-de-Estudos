@@ -1,13 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  KNOWLEDGE_ERROR_CODES,
   KnowledgeDomainError,
   KnowledgeErrorCode,
   LifecycleStatus,
 } from "../../domain/knowledge";
 import {
+  APPLICATION_ERROR_CODES,
   ApplicationError,
   ApplicationErrorCode,
-} from "../../application/shared/application-error";
+} from "../../application/shared";
 
 export interface DisciplineRecord {
   readonly id: string;
@@ -45,18 +47,13 @@ export interface DisciplineIpcClient {
   saveDisciplinesBatch(records: readonly DisciplineRecord[]): Promise<void>;
 }
 
-const KNOWLEDGE_ERROR_CODES: ReadonlySet<string> = new Set<KnowledgeErrorCode>([
-  "INVALID_IDENTIFIER",
-  "EMPTY_NODE_NAME",
-  "INVALID_LIFECYCLE_TRANSITION",
-  "INVALID_TRASH_TIMESTAMP",
-  "DUPLICATE_DISCIPLINE_NAME",
-  "DISCIPLINE_NOT_ACTIVE",
-  "DISCIPLINE_NOT_TRASHED",
-]);
+const KNOWLEDGE_ERROR_CODE_SET: ReadonlySet<string> = new Set<string>(
+  KNOWLEDGE_ERROR_CODES,
+);
 
-const APPLICATION_ERROR_CODES: ReadonlySet<string> =
-  new Set<ApplicationErrorCode>(["DISCIPLINE_NOT_FOUND"]);
+const APPLICATION_ERROR_CODE_SET: ReadonlySet<string> = new Set<string>(
+  APPLICATION_ERROR_CODES,
+);
 
 function extractIpcErrorPayload(error: unknown): IpcErrorPayload | null {
   if (typeof error === "object" && error !== null) {
@@ -82,13 +79,13 @@ export function mapIpcError(error: unknown): Error {
 
   const payload = extractIpcErrorPayload(error);
   if (payload !== null) {
-    if (KNOWLEDGE_ERROR_CODES.has(payload.code)) {
+    if (KNOWLEDGE_ERROR_CODE_SET.has(payload.code)) {
       return new KnowledgeDomainError(
         payload.code as KnowledgeErrorCode,
         payload.message,
       );
     }
-    if (APPLICATION_ERROR_CODES.has(payload.code)) {
+    if (APPLICATION_ERROR_CODE_SET.has(payload.code)) {
       return new ApplicationError(
         payload.code as ApplicationErrorCode,
         payload.message,

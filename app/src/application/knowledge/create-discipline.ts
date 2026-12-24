@@ -4,12 +4,12 @@ import {
   KnowledgeDomainError,
   NodeName,
 } from "../../domain/knowledge";
-import { EventBus, IdGenerator, UnitOfWork } from "../shared";
+import { EventBus, IdGenerator, TransactionRunner } from "../shared";
 import { DisciplineDto, toDisciplineDto } from "./discipline-dto";
 import { KnowledgeTransactionContext } from "./knowledge-transaction-context";
 
 export interface CreateDisciplineDeps {
-  readonly unitOfWork: UnitOfWork<KnowledgeTransactionContext>;
+  readonly transaction: TransactionRunner<KnowledgeTransactionContext>;
   readonly eventBus: EventBus;
   readonly idGenerator: IdGenerator;
 }
@@ -25,7 +25,7 @@ export async function createDiscipline(
   const name = NodeName.create(input.name);
   const id = DisciplineId.create(deps.idGenerator.nextId());
 
-  const { dto, events } = await deps.unitOfWork.execute(async (context) => {
+  const { dto, events } = await deps.transaction.execute(async (context) => {
     const exists =
       await context.disciplineRepository.existsActiveByNormalizedName(
         name.normalized,

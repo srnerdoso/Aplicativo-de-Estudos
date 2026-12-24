@@ -7,6 +7,7 @@ import {
   TrashBatchId,
   createActiveState,
   createTrashedState,
+  normalizeNodeName,
 } from "../../domain/knowledge";
 import {
   DisciplineIpcClient,
@@ -40,10 +41,6 @@ export function fromDisciplineRecord(record: DisciplineRecord): Discipline {
     name: NodeName.create(record.name),
     lifecycle,
   });
-}
-
-function normalizeName(name: string): string {
-  return name.trim().normalize("NFC").toLowerCase();
 }
 
 export class TauriDisciplineRepository implements DisciplineRepository {
@@ -91,12 +88,15 @@ export class TauriDisciplineRepository implements DisciplineRepository {
     normalizedName: string,
     excludeId?: DisciplineId,
   ): Promise<boolean> {
-    const target = normalizeName(normalizedName);
+    const target = normalizeNodeName(normalizedName);
     for (const [id, pending] of this.staged.entries()) {
       if (excludeId !== undefined && id === excludeId.value) {
         continue;
       }
-      if (pending.status === "active" && normalizeName(pending.name) === target) {
+      if (
+        pending.status === "active" &&
+        normalizeNodeName(pending.name) === target
+      ) {
         return true;
       }
     }
@@ -124,7 +124,7 @@ export class TauriDisciplineRepository implements DisciplineRepository {
         const effective = stagedOverride ?? record;
         if (
           effective.status === "active" &&
-          normalizeName(effective.name) === target
+          normalizeNodeName(effective.name) === target
         ) {
           return true;
         }

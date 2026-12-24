@@ -25,7 +25,7 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 *(Detalhes completos em `.agents/rules/architecture-and-ddd.md`)*
 
 1. **Domínio Puro (`app/src/domain/`):** zero frameworks, Tauri, React, SQLite ou I/O.
-2. **Transações e Eventos:** escritas via `UnitOfWork`; eventos no `InProcessEventBus` só pós-`commit()`.
+2. **Transações e Eventos:** escritas via `TransactionRunner`; eventos no `InProcessEventBus` só pós-`commit()`.
 3. **Segregação SQLite:** 14 tabelas primárias sincronizam; 3 derivadas (`RN-21`) são locais.
 4. **Imutabilidade de Simulados:** `QuestionSnapshot` congelado na `Attempt`; revisões append-only em `answer_revisions`.
 5. **Segurança e IA:** `AntiSpoilerPolicy` (`AI-03`), `StagedOperation` (`AI-05`) e segredos no OS Keyring (`SEC-01`).

@@ -11,8 +11,8 @@ import {
 import {
   Clock,
   IdGenerator,
-  InProcessEventBus,
-  UnitOfWork,
+  TransactionRunner,
+  createInProcessEventBus,
 } from "../../shared";
 import {
   KnowledgeTransactionContext,
@@ -118,8 +118,8 @@ class InMemoryDisciplineRepository implements DisciplineRepository {
   }
 }
 
-class InMemoryKnowledgeUnitOfWork
-  implements UnitOfWork<KnowledgeTransactionContext>
+class InMemoryKnowledgeTransactionRunner
+  implements TransactionRunner<KnowledgeTransactionContext>
 {
   public committed = 0;
   public rolledBack = 0;
@@ -173,13 +173,13 @@ async function expectErrorCode(
 
 function createHarness() {
   const repository = new InMemoryDisciplineRepository();
-  const unitOfWork = new InMemoryKnowledgeUnitOfWork(repository);
-  const eventBus = new InProcessEventBus();
+  const transaction = new InMemoryKnowledgeTransactionRunner(repository);
+  const eventBus = createInProcessEventBus();
   const idGenerator = createSequenceIds("id");
   const clock = createFixedClock("2026-12-23T19:00:00.000Z");
 
   const useCases = createDisciplineUseCases({
-    unitOfWork,
+    transaction,
     eventBus,
     idGenerator,
     clock,
@@ -188,7 +188,7 @@ function createHarness() {
 
   return {
     repository,
-    unitOfWork,
+    transaction,
     eventBus,
     idGenerator,
     clock,
@@ -202,7 +202,7 @@ describe("Discipline application use cases", () => {
     const callOrder: string[] = [];
 
     h.eventBus.subscribe<KnowledgeDomainEvent>("discipline.created", (event) => {
-      expect(h.unitOfWork.committed).toBe(1);
+      expect(h.transaction.committed).toBe(1);
       callOrder.push(`event:${event.type}`);
     });
 
@@ -215,7 +215,7 @@ describe("Discipline application use cases", () => {
       trashedAt: null,
       trashBatchId: null,
     });
-    expect(h.unitOfWork.committed).toBe(1);
+    expect(h.transaction.committed).toBe(1);
     expect(callOrder).toEqual(["event:discipline.created"]);
 
     const active = await h.useCases.list({ status: "active" });
@@ -245,7 +245,7 @@ describe("Discipline application use cases", () => {
     const h = createHarness();
     const events: KnowledgeDomainEvent[] = [];
     h.eventBus.subscribe<KnowledgeDomainEvent>("discipline.renamed", (event) => {
-      expect(h.unitOfWork.committed).toBe(2);
+      expect(h.transaction.committed).toBe(2);
       events.push(event);
     });
 
@@ -327,7 +327,7 @@ describe("Discipline application use cases", () => {
     h.eventBus.subscribe<KnowledgeDomainEvent>(
       "discipline.restored",
       (event) => {
-        expect(h.unitOfWork.committed).toBe(1);
+        expect(h.transaction.committed).toBe(1);
         restoredEvents.push(event);
       },
     );
@@ -467,21 +467,21 @@ describe("Discipline application use cases", () => {
       h.useCases.restore({ disciplineId: "d-1" }),
     ).rejects.toThrow("Simulated persistence failure");
 
-    expect(h.unitOfWork.rolledBack).toBe(1);
+    expect(h.transaction.rolledBack).toBe(1);
     expect(published).toHaveLength(0);
     const trashed = await h.useCases.list({ status: "trashed" });
     expect(trashed.map((d) => d.id).sort()).toEqual(["d-1", "d-2"]);
   });
 
-  it("supports InProcessEventBus subscribe, unsubscribe, publish, and async publishAll", async () => {
-    const bus = new InProcessEventBus();
+  it("supports createInProcessEventBus subscribe, unsubscribe, publish, async publishAll, and destructured calls", async () => {
+    const { subscribe, publish, publishAll } = createInProcessEventBus();
     const syncHandler = vi.fn();
     const asyncHandler = vi.fn(async () => {
       await Promise.resolve();
     });
 
-    const unsubscribe = bus.subscribe("discipline.created", syncHandler);
-    bus.subscribe("discipline.created", asyncHandler);
+    const unsubscribe = subscribe("discipline.created", syncHandler);
+    subscribe("discipline.created", asyncHandler);
 
     const firstEvent: KnowledgeDomainEvent = {
       type: "discipline.created",
@@ -494,12 +494,12 @@ describe("Discipline application use cases", () => {
       name: "Physics",
     };
 
-    await bus.publish(firstEvent);
+    await publish(firstEvent);
     expect(syncHandler).toHaveBeenCalledTimes(1);
     expect(asyncHandler).toHaveBeenCalledTimes(1);
 
     unsubscribe();
-    await bus.publishAll([secondEvent]);
+    await publishAll([secondEvent]);
     expect(syncHandler).toHaveBeenCalledTimes(1);
     expect(asyncHandler).toHaveBeenCalledTimes(2);
   });

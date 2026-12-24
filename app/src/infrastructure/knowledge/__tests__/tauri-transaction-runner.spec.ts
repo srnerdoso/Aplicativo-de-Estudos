@@ -6,6 +6,7 @@ import {
   KnowledgeDomainError,
   NodeName,
   TrashBatchId,
+  normalizeNodeName,
 } from "../../../domain/knowledge";
 import {
   DisciplineIpcClient,
@@ -13,7 +14,7 @@ import {
   InfrastructureError,
   mapIpcError,
 } from "../tauri-discipline-ipc";
-import { TauriKnowledgeUnitOfWork } from "../tauri-unit-of-work";
+import { TauriKnowledgeTransactionRunner } from "../tauri-transaction-runner";
 
 class FakeDisciplineIpcClient implements DisciplineIpcClient {
   public readonly records = new Map<string, DisciplineRecord>();
@@ -39,12 +40,12 @@ class FakeDisciplineIpcClient implements DisciplineIpcClient {
     normalizedName: string,
     excludeId?: string,
   ) {
-    const target = normalizedName.trim().toLowerCase();
+    const target = normalizeNodeName(normalizedName);
     return Array.from(this.records.values()).some(
       (r) =>
         r.status === "active" &&
         r.id !== excludeId &&
-        r.name.trim().toLowerCase() === target,
+        normalizeNodeName(r.name) === target,
     );
   }
 
@@ -61,12 +62,12 @@ class FakeDisciplineIpcClient implements DisciplineIpcClient {
   }
 }
 
-describe("TauriKnowledgeUnitOfWork", () => {
+describe("TauriKnowledgeTransactionRunner", () => {
   it("flushes staged writes in a single atomic batch on success", async () => {
     const ipc = new FakeDisciplineIpcClient();
-    const uow = new TauriKnowledgeUnitOfWork(ipc);
+    const runner = new TauriKnowledgeTransactionRunner(ipc);
 
-    await uow.execute(async ({ disciplineRepository }) => {
+    await runner.execute(async ({ disciplineRepository }) => {
       const first = Discipline.create(
         DisciplineId.create("d1"),
         NodeName.create("Mathematics"),
@@ -95,10 +96,10 @@ describe("TauriKnowledgeUnitOfWork", () => {
 
   it("discards staged writes when the work callback throws", async () => {
     const ipc = new FakeDisciplineIpcClient();
-    const uow = new TauriKnowledgeUnitOfWork(ipc);
+    const runner = new TauriKnowledgeTransactionRunner(ipc);
 
     await expect(
-      uow.execute(async ({ disciplineRepository }) => {
+      runner.execute(async ({ disciplineRepository }) => {
         const discipline = Discipline.create(
           DisciplineId.create("d1"),
           NodeName.create("Biology"),

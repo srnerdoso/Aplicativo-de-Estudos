@@ -1,4 +1,6 @@
-export type ApplicationErrorCode = "DISCIPLINE_NOT_FOUND";
+export const APPLICATION_ERROR_CODES = ["DISCIPLINE_NOT_FOUND"] as const;
+
+export type ApplicationErrorCode = (typeof APPLICATION_ERROR_CODES)[number];
 
 export class ApplicationError extends Error {
   public readonly code: ApplicationErrorCode;

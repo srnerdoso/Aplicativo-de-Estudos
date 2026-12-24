@@ -1,7 +1,7 @@
 ---
 trigger: glob
 globs: "app/src/**, app/src-tauri/**"
-description: "Regras de Arquitetura Hexagonal, DDD Tático, pureza de domínio, UnitOfWork, SQLite pragmas, IPC Tauri 2 e guardrails de IA para código em app/."
+description: "Regras de Arquitetura Hexagonal, DDD Tático, pureza de domínio, TransactionRunner, SQLite pragmas, IPC Tauri 2 e guardrails de IA para código em app/."
 ---
 
 # Regras de Arquitetura Hexagonal, DDD e Infraestrutura
@@ -14,11 +14,11 @@ Diretrizes obrigatórias ao criar ou modificar código em `app/src/` e `app/src-
 
 1. **`app/src/domain/` (Domínio Puro):** Zero frameworks, zero I/O.
    * **Proibido importar:** `tauri`, `@tauri-apps/api`, `react`, `react-dom`, `zustand`, `sqlite`, `rusqlite`, `fs`, `path`, `axios`, `fetch`, SDK Gemini ou libs de rede/disco/SO.
-   * **Permitido:** TypeScript estrito, utilitários puros, Zod para validação de invariantes, Agregados, Entidades, Value Objects imutáveis (`HLC`, `QuestionContent`, `SelectionCriteria`), Domain Events, Domain Exceptions e Portas (`IQuestionRepository`, `IUnitOfWork`, etc.).
+   * **Permitido:** TypeScript estrito, utilitários puros, Zod para validação de invariantes, Agregados, Entidades, Value Objects imutáveis (`HLC`, `QuestionContent`, `SelectionCriteria`), Domain Events, Domain Exceptions e Portas (`IQuestionRepository`, etc.).
    * **Invariantes:** Toda entidade/agregado deve validar seus invariantes antes de transicionar de estado; nenhuma entidade pode existir em estado inválido na memória.
-2. **`app/src/application/` (Aplicação):** Casos de Uso, DTOs, `UnitOfWork` e `InProcessEventBus`.
-   * Toda escrita executa sob `UnitOfWork` (`BEGIN IMMEDIATE ... COMMIT / ROLLBACK`).
-   * Agregados acumulam eventos (`aggregate.addDomainEvent(evt)`); o `ApplicationService` publica no `InProcessEventBus` **exclusivamente após** `UnitOfWork.commit()`. Em `rollback()`, nenhum evento pós-persistência é despachado.
+2. **`app/src/application/` (Aplicação):** Casos de Uso, DTOs, `TransactionRunner` e `InProcessEventBus`.
+   * Toda escrita executa sob `TransactionRunner` (`BEGIN IMMEDIATE ... COMMIT / ROLLBACK`).
+   * Agregados acumulam eventos (`aggregate.addDomainEvent(evt)`); o `ApplicationService` publica no `InProcessEventBus` **exclusivamente após** `TransactionRunner.execute()` concluir com commit. Em `rollback()`, nenhum evento pós-persistência é despachado.
    * Use Cases recebem/retornam DTOs, nunca vazando entidades internas para a UI.
 3. **`app/src/infrastructure/` e `app/src-tauri/` (Infraestrutura):** Adaptadores SQLite (`rusqlite`/SQLCipher), Google Drive Sync, OS Keyring e Tauri IPC.
 4. **`app/src/presentation/` (Apresentação):** React, Tailwind CSS e Zustand Stores desacopladas do domínio.
