@@ -1,12 +1,16 @@
 import { KnowledgeDomainError } from "./knowledge-errors";
 
+export function normalizeNodeName(raw: string): string {
+  return raw.trim().normalize("NFC").toLowerCase();
+}
+
 export class NodeName {
   public readonly value: string;
   public readonly normalized: string;
 
   private constructor(value: string) {
     this.value = value;
-    this.normalized = value.normalize("NFC").toLowerCase();
+    this.normalized = normalizeNodeName(value);
   }
 
   public static create(raw: string): NodeName {

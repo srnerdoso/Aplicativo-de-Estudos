@@ -55,7 +55,7 @@ Refs #
 - [ ] Branch atualizada com a branch alvo (`dev` ou `main`) e sem conflitos
 - [ ] Escopo único, sem *spec drift* e dentro do *soft cap* (~10–15 arquivos / ~400–500 LOC de produção) ou com justificativa explícita
 - [ ] Domínio puro (`app/src/domain/`) sem imports de infraestrutura/UI e invariantes validados
-- [ ] Escritas em banco encapsuladas em `UnitOfWork` (eventos publicados apenas após `commit()`)
+- [ ] Escritas em banco encapsuladas em `TransactionRunner` (eventos publicados apenas após `commit()`)
 - [ ] Testes seguem `.agents/rules/testing.md` (dono único, sem redundância, nomes desacoplados de specs)
 - [ ] Testes e build verificados (`pnpm test`, `pnpm build` e/ou `cargo test`)
 - [ ] Auditoria de docs executada se houve mudança em `docs/StudyApp/` (`verify-docs.ps1`)

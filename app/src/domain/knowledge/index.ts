@@ -2,7 +2,10 @@ export { Discipline } from "./Discipline";
 export type { DisciplineProps } from "./Discipline";
 export { DisciplineId } from "./discipline-id";
 export type { DisciplineRepository } from "./discipline-repository";
-export { KnowledgeDomainError } from "./knowledge-errors";
+export {
+  KNOWLEDGE_ERROR_CODES,
+  KnowledgeDomainError,
+} from "./knowledge-errors";
 export type { KnowledgeErrorCode } from "./knowledge-errors";
 export type {
   DisciplineCreatedEvent,
@@ -26,5 +29,5 @@ export type {
   LifecycleStatus,
   TrashedLifecycleState,
 } from "./lifecycle-state";
-export { NodeName } from "./node-name";
+export { NodeName, normalizeNodeName } from "./node-name";
 export { TrashBatchId } from "./trash-batch-id";

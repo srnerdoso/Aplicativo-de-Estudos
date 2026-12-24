@@ -5,12 +5,12 @@ import {
   KnowledgeDomainEvent,
   isTrashedState,
 } from "../../domain/knowledge";
-import { ApplicationError, EventBus, UnitOfWork } from "../shared";
+import { ApplicationError, EventBus, TransactionRunner } from "../shared";
 import { DisciplineDto, toDisciplineDto } from "./discipline-dto";
 import { KnowledgeTransactionContext } from "./knowledge-transaction-context";
 
 export interface RestoreDisciplineDeps {
-  readonly unitOfWork: UnitOfWork<KnowledgeTransactionContext>;
+  readonly transaction: TransactionRunner<KnowledgeTransactionContext>;
   readonly eventBus: EventBus;
 }
 
@@ -24,7 +24,7 @@ export async function restoreDiscipline(
 ): Promise<DisciplineDto> {
   const disciplineId = DisciplineId.create(input.disciplineId);
 
-  const { dto, events } = await deps.unitOfWork.execute(async (context) => {
+  const { dto, events } = await deps.transaction.execute(async (context) => {
     const target = await context.disciplineRepository.findById(disciplineId);
     if (!target) {
       throw new ApplicationError(

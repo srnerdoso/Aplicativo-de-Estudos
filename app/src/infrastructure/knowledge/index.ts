@@ -13,4 +13,4 @@ export {
   fromDisciplineRecord,
   toDisciplineRecord,
 } from "./tauri-discipline-repository";
-export { TauriKnowledgeUnitOfWork } from "./tauri-unit-of-work";
+export { TauriKnowledgeTransactionRunner } from "./tauri-transaction-runner";

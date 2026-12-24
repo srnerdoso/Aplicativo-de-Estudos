@@ -1,6 +1,18 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod codes {
+    pub const INVALID_IDENTIFIER: &str = "INVALID_IDENTIFIER";
+    pub const EMPTY_NODE_NAME: &str = "EMPTY_NODE_NAME";
+    pub const DUPLICATE_DISCIPLINE_NAME: &str = "DUPLICATE_DISCIPLINE_NAME";
+    pub const DISCIPLINE_NOT_FOUND: &str = "DISCIPLINE_NOT_FOUND";
+    pub const DISCIPLINE_NOT_ACTIVE: &str = "DISCIPLINE_NOT_ACTIVE";
+    pub const DISCIPLINE_NOT_TRASHED: &str = "DISCIPLINE_NOT_TRASHED";
+    pub const INVALID_LIFECYCLE_TRANSITION: &str = "INVALID_LIFECYCLE_TRANSITION";
+    pub const INVALID_TRASH_TIMESTAMP: &str = "INVALID_TRASH_TIMESTAMP";
+    pub const STORAGE_ERROR: &str = "STORAGE_ERROR";
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppError {
     pub code: String,
@@ -16,39 +28,39 @@ impl AppError {
     }
 
     pub fn invalid_identifier(message: impl Into<String>) -> Self {
-        Self::new("INVALID_IDENTIFIER", message)
+        Self::new(codes::INVALID_IDENTIFIER, message)
     }
 
     pub fn empty_node_name(message: impl Into<String>) -> Self {
-        Self::new("EMPTY_NODE_NAME", message)
+        Self::new(codes::EMPTY_NODE_NAME, message)
     }
 
     pub fn duplicate_discipline_name(message: impl Into<String>) -> Self {
-        Self::new("DUPLICATE_DISCIPLINE_NAME", message)
+        Self::new(codes::DUPLICATE_DISCIPLINE_NAME, message)
     }
 
     pub fn discipline_not_found(message: impl Into<String>) -> Self {
-        Self::new("DISCIPLINE_NOT_FOUND", message)
+        Self::new(codes::DISCIPLINE_NOT_FOUND, message)
     }
 
     pub fn discipline_not_active(message: impl Into<String>) -> Self {
-        Self::new("DISCIPLINE_NOT_ACTIVE", message)
+        Self::new(codes::DISCIPLINE_NOT_ACTIVE, message)
     }
 
     pub fn discipline_not_trashed(message: impl Into<String>) -> Self {
-        Self::new("DISCIPLINE_NOT_TRASHED", message)
+        Self::new(codes::DISCIPLINE_NOT_TRASHED, message)
     }
 
     pub fn invalid_lifecycle_transition(message: impl Into<String>) -> Self {
-        Self::new("INVALID_LIFECYCLE_TRANSITION", message)
+        Self::new(codes::INVALID_LIFECYCLE_TRANSITION, message)
     }
 
     pub fn invalid_trash_timestamp(message: impl Into<String>) -> Self {
-        Self::new("INVALID_TRASH_TIMESTAMP", message)
+        Self::new(codes::INVALID_TRASH_TIMESTAMP, message)
     }
 
     pub fn storage_error(message: impl Into<String>) -> Self {
-        Self::new("STORAGE_ERROR", message)
+        Self::new(codes::STORAGE_ERROR, message)
     }
 }
 

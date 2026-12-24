@@ -5,14 +5,14 @@ import {
 import {
   Clock,
   IdGenerator,
-  InProcessEventBus,
+  createInProcessEventBus,
 } from "../../application/shared";
-import { LifecycleStatus } from "../../domain/knowledge";
+import { LifecycleStatus, normalizeNodeName } from "../../domain/knowledge";
 import {
   DisciplineIpcClient,
   DisciplineRecord,
   TauriDisciplineRepository,
-  TauriKnowledgeUnitOfWork,
+  TauriKnowledgeTransactionRunner,
   createTauriDisciplineIpcClient,
 } from "../../infrastructure/knowledge";
 import {
@@ -68,7 +68,7 @@ function createInMemoryDisciplineIpcClient(): DisciplineIpcClient {
     },
 
     async existsActiveDisciplineName(normalizedName: string, excludeId?: string) {
-      const target = normalizedName.trim().normalize("NFC").toLowerCase();
+      const target = normalizeNodeName(normalizedName);
       for (const record of records.values()) {
         if (record.status !== "active") {
           continue;
@@ -76,7 +76,7 @@ function createInMemoryDisciplineIpcClient(): DisciplineIpcClient {
         if (excludeId && record.id === excludeId) {
           continue;
         }
-        if (record.name.trim().normalize("NFC").toLowerCase() === target) {
+        if (normalizeNodeName(record.name) === target) {
           return true;
         }
       }
@@ -96,9 +96,9 @@ export function createAppDisciplineUseCases(): DisciplineUseCases {
     ? createTauriDisciplineIpcClient()
     : createInMemoryDisciplineIpcClient();
 
-  const unitOfWork = new TauriKnowledgeUnitOfWork(ipc);
+  const transaction = new TauriKnowledgeTransactionRunner(ipc);
   const disciplineRepository = new TauriDisciplineRepository(ipc);
-  const eventBus = new InProcessEventBus();
+  const eventBus = createInProcessEventBus();
   const clock: Clock = {
     nowIso: () => new Date().toISOString(),
   };
@@ -107,7 +107,7 @@ export function createAppDisciplineUseCases(): DisciplineUseCases {
   };
 
   return createDisciplineUseCases({
-    unitOfWork,
+    transaction,
     disciplineRepository,
     eventBus,
     clock,

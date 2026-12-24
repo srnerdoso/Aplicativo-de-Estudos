@@ -1,11 +1,14 @@
-export type KnowledgeErrorCode =
-  | "INVALID_IDENTIFIER"
-  | "EMPTY_NODE_NAME"
-  | "INVALID_LIFECYCLE_TRANSITION"
-  | "INVALID_TRASH_TIMESTAMP"
-  | "DUPLICATE_DISCIPLINE_NAME"
-  | "DISCIPLINE_NOT_ACTIVE"
-  | "DISCIPLINE_NOT_TRASHED";
+export const KNOWLEDGE_ERROR_CODES = [
+  "INVALID_IDENTIFIER",
+  "EMPTY_NODE_NAME",
+  "INVALID_LIFECYCLE_TRANSITION",
+  "INVALID_TRASH_TIMESTAMP",
+  "DUPLICATE_DISCIPLINE_NAME",
+  "DISCIPLINE_NOT_ACTIVE",
+  "DISCIPLINE_NOT_TRASHED",
+] as const;
+
+export type KnowledgeErrorCode = (typeof KNOWLEDGE_ERROR_CODES)[number];
 
 export class KnowledgeDomainError extends Error {
   public readonly code: KnowledgeErrorCode;

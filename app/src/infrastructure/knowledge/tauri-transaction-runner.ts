@@ -1,10 +1,10 @@
 import { KnowledgeTransactionContext } from "../../application/knowledge";
-import { UnitOfWork } from "../../application/shared/unit-of-work";
+import { TransactionRunner } from "../../application/shared/transaction-runner";
 import { DisciplineIpcClient, mapIpcError } from "./tauri-discipline-ipc";
 import { TauriDisciplineRepository } from "./tauri-discipline-repository";
 
-export class TauriKnowledgeUnitOfWork
-  implements UnitOfWork<KnowledgeTransactionContext>
+export class TauriKnowledgeTransactionRunner
+  implements TransactionRunner<KnowledgeTransactionContext>
 {
   public constructor(private readonly ipc: DisciplineIpcClient) {}
 

@@ -4,13 +4,13 @@ import {
   Clock,
   EventBus,
   IdGenerator,
-  UnitOfWork,
+  TransactionRunner,
 } from "../shared";
 import { DisciplineDto, toDisciplineDto } from "./discipline-dto";
 import { KnowledgeTransactionContext } from "./knowledge-transaction-context";
 
 export interface TrashDisciplineDeps {
-  readonly unitOfWork: UnitOfWork<KnowledgeTransactionContext>;
+  readonly transaction: TransactionRunner<KnowledgeTransactionContext>;
   readonly eventBus: EventBus;
   readonly idGenerator: IdGenerator;
   readonly clock: Clock;
@@ -28,7 +28,7 @@ export async function trashDiscipline(
   const batchId = TrashBatchId.create(deps.idGenerator.nextId());
   const trashedAt = deps.clock.nowIso();
 
-  const { dto, events } = await deps.unitOfWork.execute(async (context) => {
+  const { dto, events } = await deps.transaction.execute(async (context) => {
     const discipline =
       await context.disciplineRepository.findById(disciplineId);
     if (!discipline) {
