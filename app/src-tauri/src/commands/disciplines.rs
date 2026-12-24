@@ -8,7 +8,9 @@ use crate::error::AppError;
 
 pub struct DbState(pub Mutex<Connection>);
 
-fn lock_conn(state: &State<'_, DbState>) -> Result<std::sync::MutexGuard<'_, Connection>, AppError> {
+fn lock_conn<'a>(
+    state: &'a State<'_, DbState>,
+) -> Result<std::sync::MutexGuard<'a, Connection>, AppError> {
     state
         .0
         .lock()
