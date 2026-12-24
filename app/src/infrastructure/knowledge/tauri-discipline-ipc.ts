@@ -9,7 +9,7 @@ import {
   APPLICATION_ERROR_CODES,
   ApplicationError,
   ApplicationErrorCode,
-} from "../../application/shared/application-error";
+} from "../../application/shared";
 
 export interface DisciplineRecord {
   readonly id: string;

@@ -1,5 +1,5 @@
 import { KnowledgeTransactionContext } from "../../application/knowledge";
-import { TransactionRunner } from "../../application/shared/transaction-runner";
+import { TransactionRunner } from "../../application/shared";
 import { DisciplineIpcClient, mapIpcError } from "./tauri-discipline-ipc";
 import { TauriDisciplineRepository } from "./tauri-discipline-repository";
 

@@ -14,7 +14,7 @@ Diretrizes obrigatórias ao criar ou modificar código em `app/src/` e `app/src-
 
 1. **`app/src/domain/` (Domínio Puro):** Zero frameworks, zero I/O.
    * **Proibido importar:** `tauri`, `@tauri-apps/api`, `react`, `react-dom`, `zustand`, `sqlite`, `rusqlite`, `fs`, `path`, `axios`, `fetch`, SDK Gemini ou libs de rede/disco/SO.
-   * **Permitido:** TypeScript estrito, utilitários puros, Zod para validação de invariantes, Agregados, Entidades, Value Objects imutáveis (`HLC`, `QuestionContent`, `SelectionCriteria`), Domain Events, Domain Exceptions e Portas (`IQuestionRepository`, `IUnitOfWork`, etc.).
+   * **Permitido:** TypeScript estrito, utilitários puros, Zod para validação de invariantes, Agregados, Entidades, Value Objects imutáveis (`HLC`, `QuestionContent`, `SelectionCriteria`), Domain Events, Domain Exceptions e Portas (`IQuestionRepository`, etc.).
    * **Invariantes:** Toda entidade/agregado deve validar seus invariantes antes de transicionar de estado; nenhuma entidade pode existir em estado inválido na memória.
 2. **`app/src/application/` (Aplicação):** Casos de Uso, DTOs, `TransactionRunner` e `InProcessEventBus`.
    * Toda escrita executa sob `TransactionRunner` (`BEGIN IMMEDIATE ... COMMIT / ROLLBACK`).
