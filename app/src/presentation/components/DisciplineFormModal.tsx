@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
+import { useFormDraft } from "../hooks/useFormDraft";
 import { TranslationKey } from "../i18n/pt-br";
 import { t } from "../i18n/t";
 import { cn } from "../lib/cn";
@@ -6,8 +7,26 @@ import { CloseIcon } from "./Icons";
 import { Button } from "./ui/Button";
 import { ErrorBanner } from "./ui/ErrorBanner";
 
+interface DisciplineFormDraft {
+  readonly name: string;
+}
+
+function isDisciplineFormDraft(value: unknown): value is DisciplineFormDraft {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "name" in value &&
+    typeof (value as { name: unknown }).name === "string"
+  );
+}
+
+function isSameDraft(a: DisciplineFormDraft, b: DisciplineFormDraft): boolean {
+  return a.name === b.name;
+}
+
 interface DisciplineFormModalProps {
   readonly mode: "create" | "rename";
+  readonly draftKey: string;
   readonly initialName?: string;
   readonly isSubmitting: boolean;
   readonly fieldError: TranslationKey | null;
@@ -19,6 +38,7 @@ interface DisciplineFormModalProps {
 
 export function DisciplineFormModal({
   mode,
+  draftKey,
   initialName = "",
   isSubmitting,
   fieldError,
@@ -27,15 +47,24 @@ export function DisciplineFormModal({
   onClose,
   onClearError,
 }: DisciplineFormModalProps) {
-  const [name, setName] = useState(initialName);
-  const [prevKey, setPrevKey] = useState(`${mode}:${initialName}`);
+  const initialDraft = useMemo<DisciplineFormDraft>(
+    () => ({ name: initialName }),
+    [initialName],
+  );
+  const {
+    value: draft,
+    setValue: setDraft,
+    isDraftRestored,
+    discardDraft,
+    clearDraft,
+  } = useFormDraft<DisciplineFormDraft>({
+    draftKey,
+    initialValue: initialDraft,
+    validate: isDisciplineFormDraft,
+    isEqual: isSameDraft,
+  });
+  const name = draft.name;
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const currentKey = `${mode}:${initialName}`;
-  if (prevKey !== currentKey) {
-    setPrevKey(currentKey);
-    setName(initialName);
-  }
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -69,6 +98,7 @@ export function DisciplineFormModal({
     }
     const ok = await onSubmit(name);
     if (ok) {
+      clearDraft();
       onClose();
     }
   };
@@ -111,6 +141,29 @@ export function DisciplineFormModal({
           <div className="px-[22px] pt-1 pb-5 flex flex-col gap-[14px]">
             {bannerError ? <ErrorBanner message={t(bannerError)} /> : null}
 
+            {isDraftRestored ? (
+              <div
+                className="flex items-center justify-between gap-3 px-3 py-2 bg-accent-structural-tint border border-border-hairline border-l-[length:var(--bar-width)] border-l-accent-structural rounded-sm text-[12px] text-text-primary"
+                role="status"
+              >
+                <span>{t("disciplines.form.draftRestored")}</span>
+                <button
+                  type="button"
+                  className="bg-transparent border-0 p-0 text-[12px] font-medium text-text-secondary hover:text-text-primary underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    discardDraft();
+                    if (fieldError) {
+                      onClearError();
+                    }
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {t("disciplines.form.discardDraft")}
+                </button>
+              </div>
+            ) : null}
+
             <div className="flex flex-col gap-[6px]">
               <label
                 htmlFor="discipline-name-input"
@@ -134,7 +187,7 @@ export function DisciplineFormModal({
                   fieldError ? "discipline-name-error" : undefined
                 }
                 onChange={(event) => {
-                  setName(event.target.value);
+                  setDraft({ name: event.target.value });
                   if (fieldError) {
                     onClearError();
                   }

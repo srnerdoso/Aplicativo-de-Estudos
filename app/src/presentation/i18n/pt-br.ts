@@ -47,6 +47,8 @@ export const ptBr = {
   "disciplines.form.submitRename": "Salvar nome",
   "disciplines.form.saving": "Salvando...",
   "disciplines.form.closeAria": "Fechar janela",
+  "disciplines.form.draftRestored": "Rascunho restaurado",
+  "disciplines.form.discardDraft": "Descartar rascunho",
 
   "disciplines.trashModal.title": "Mover para a lixeira",
   "disciplines.trashModal.descriptionPrefix":
