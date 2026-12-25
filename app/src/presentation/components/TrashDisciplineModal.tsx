@@ -41,18 +41,18 @@ export function TrashDisciplineModal({
   return (
     <div
       className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="trash-discipline-title"
-      onClick={() => {
-        if (!isSubmitting) {
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !isSubmitting) {
           onClose();
         }
       }}
     >
       <div
         className="modal-card modal-card--danger"
-        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="trash-discipline-title"
       >
         <div className="modal-header">
           <h2 id="trash-discipline-title" className="modal-title">
