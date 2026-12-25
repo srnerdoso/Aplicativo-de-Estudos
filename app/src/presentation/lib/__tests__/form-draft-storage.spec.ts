@@ -7,6 +7,7 @@ import {
   DRAFT_STORAGE_VERSION,
   discardDraftState,
   readFormDraft,
+  syncDraftInitialValue,
   type DraftStorageAdapter,
   updateDraftState,
   writeFormDraft,
@@ -258,5 +259,26 @@ describe("form-draft-storage", () => {
     });
     expect(discarded).toEqual({ value: initial, isDraftRestored: false });
     expect(readFormDraft("discipline:rename:1", { storage, validate: isNameDraft })).toBeNull();
+  });
+
+  it("syncs hydrated initialValue only when form is untouched and no draft was restored", () => {
+    const isEqual = (a: { name: string }, b: { name: string }) => a.name === b.name;
+    const previousInitial = { name: "" };
+    const nextInitial = { name: "Hydrated Name" };
+
+    // Untouched form without restored draft updates to hydrated initialValue
+    const untouched = { value: { name: "" }, isDraftRestored: false };
+    expect(syncDraftInitialValue(untouched, previousInitial, nextInitial, isEqual)).toEqual({
+      value: { name: "Hydrated Name" },
+      isDraftRestored: false,
+    });
+
+    // Edited form is preserved when initialValue hydrates later
+    const edited = { value: { name: "User Edit" }, isDraftRestored: false };
+    expect(syncDraftInitialValue(edited, previousInitial, nextInitial, isEqual)).toBe(edited);
+
+    // Restored draft is preserved even if its value matches previousInitial
+    const restored = { value: { name: "" }, isDraftRestored: true };
+    expect(syncDraftInitialValue(restored, previousInitial, nextInitial, isEqual)).toBe(restored);
   });
 });

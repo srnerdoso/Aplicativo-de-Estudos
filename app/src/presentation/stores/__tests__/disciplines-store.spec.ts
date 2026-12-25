@@ -101,6 +101,10 @@ describe("mapDisciplineErrorToKey", () => {
 });
 
 describe("createDisciplinesStore", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("loads disciplines and auto-selects the first item", async () => {
     const first = createSampleDto({ id: "id-1", name: "Física" });
     const second = createSampleDto({ id: "id-2", name: "Química" });
@@ -373,10 +377,6 @@ describe("createDisciplinesStore", () => {
     expect(store.getState().theme).toBe("dark");
     store.getState().toggleTheme();
     expect(store.getState().theme).toBe("light");
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   it("defaults sidebarCollapsed to false, toggles it, and sets it explicitly", () => {

@@ -27,9 +27,9 @@ Nunca presuma que uma biblioteca já está instalada apenas porque aparece na ar
 * **Frontend / Apresentação e Domínio (`app/src/`):**
   * **React** (`react`, `react-dom`) — interface de usuário.
   * **TypeScript Strict** (`typescript`) — tipagem estrita em todo o código TS.
-  * **Tailwind CSS** — estilização da camada de apresentação.
+  * **Tailwind CSS** (`tailwindcss`) — estilização da camada de apresentação.
   * **Zustand** (`zustand`) — gerenciamento de estado desacoplado do domínio.
-  * **Zod** — validação de invariantes e contratos/schemas de IPC.
+  * **Zod** (`zod`) — validação de invariantes e contratos/schemas de IPC.
 * **Core Nativo / Persistência (`app/src-tauri/`):**
   * **Tauri 2** (`tauri`, `serde`, `serde_json`) — shell desktop e IPC tipado.
   * **`rusqlite` / SQLite em modo WAL** — persistência local transacional com pragmas obrigatórios.

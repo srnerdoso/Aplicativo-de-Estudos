@@ -1,10 +1,11 @@
 import js from "@eslint/js";
+import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 
-export default tseslint.config(
+export default defineConfig(
   {
     ignores: ["dist", "src-tauri", "node_modules"],
   },
@@ -27,7 +28,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/domain/**/*.ts"],
+    files: ["src/domain/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -110,10 +111,25 @@ export default tseslint.config(
             {
               group: [
                 "@tauri-apps/*",
+                "tauri/*",
+                "react/*",
+                "react-dom/*",
+                "zustand/*",
+                "zod/*",
+                "better-sqlite3/*",
                 "sqlite*",
                 "rusqlite*",
                 "@google/*",
                 "node:*",
+                "fs/*",
+                "path/*",
+                "crypto/*",
+                "os/*",
+                "process/*",
+                "child_process/*",
+                "net/*",
+                "http/*",
+                "https/*",
               ],
               message:
                 "Domain layer must remain pure and cannot import frameworks, persistence, external SDKs, or Node built-ins.",

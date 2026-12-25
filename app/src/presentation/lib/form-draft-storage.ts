@@ -259,3 +259,18 @@ export function discardDraftState<T>({
   clearFormDraft(draftKey, { storage });
   return { value: initialValue, isDraftRestored: false };
 }
+
+export function syncDraftInitialValue<T>(
+  currentState: DraftState<T>,
+  previousInitialValue: T,
+  nextInitialValue: T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+): DraftState<T> {
+  if (
+    !currentState.isDraftRestored &&
+    isEqual(currentState.value, previousInitialValue)
+  ) {
+    return { value: nextInitialValue, isDraftRestored: false };
+  }
+  return currentState;
+}
