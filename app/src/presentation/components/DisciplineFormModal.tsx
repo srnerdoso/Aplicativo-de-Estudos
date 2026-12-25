@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { TranslationKey } from "../i18n/pt-br";
 import { t } from "../i18n/t";
-import { CloseIcon, AlertIcon } from "./Icons";
+import { cn } from "../lib/cn";
+import { CloseIcon } from "./Icons";
+import { Button } from "./ui/Button";
+import { ErrorBanner } from "./ui/ErrorBanner";
 
 interface DisciplineFormModalProps {
   readonly mode: "create" | "rename";
@@ -72,7 +75,7 @@ export function DisciplineFormModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="fixed inset-0 bg-backdrop flex items-center justify-center p-4 z-100"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !isSubmitting) {
@@ -81,18 +84,21 @@ export function DisciplineFormModal({
       }}
     >
       <div
-        className="modal-card modal-card--structural"
+        className="w-full max-w-[460px] bg-bg-elevated border border-border-strong border-t-[length:var(--bar-width)] border-t-accent-structural rounded-sm overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-labelledby="discipline-form-title"
       >
-        <div className="modal-header">
-          <h2 id="discipline-form-title" className="modal-title">
+        <div className="flex items-start justify-between gap-3 px-[22px] pt-5 pb-3">
+          <h2
+            id="discipline-form-title"
+            className="font-serif text-[22px] font-medium leading-[1.2] m-0 text-text-primary"
+          >
             {title}
           </h2>
           <button
             type="button"
-            className="modal-close-btn"
+            className="bg-transparent border border-transparent rounded-sm p-1 text-text-secondary cursor-pointer inline-flex hover:border-border-hairline hover:text-text-primary"
             onClick={onClose}
             disabled={isSubmitting}
             aria-label={t("disciplines.form.closeAria")}
@@ -102,31 +108,24 @@ export function DisciplineFormModal({
         </div>
 
         <form onSubmit={handleFormSubmit}>
-          <div className="modal-body">
-            {bannerError ? (
-              <div className="error-banner" role="alert">
-                <div className="error-banner-body">
-                  <span className="error-banner-icon">
-                    <AlertIcon size={16} />
-                  </span>
-                  <span>{t(bannerError)}</span>
-                </div>
-              </div>
-            ) : null}
+          <div className="px-[22px] pt-1 pb-5 flex flex-col gap-[14px]">
+            {bannerError ? <ErrorBanner message={t(bannerError)} /> : null}
 
-            <div className="field-group">
-              <label htmlFor="discipline-name-input" className="field-label">
+            <div className="flex flex-col gap-[6px]">
+              <label
+                htmlFor="discipline-name-input"
+                className="text-[13px] font-medium text-text-primary"
+              >
                 {t("disciplines.form.nameLabel")}
               </label>
               <input
                 ref={inputRef}
                 id="discipline-name-input"
                 type="text"
-                className={
-                  fieldError
-                    ? "field-input field-input--error"
-                    : "field-input"
-                }
+                className={cn(
+                  "w-full h-[38px] px-3 border border-border-hairline rounded-sm bg-bg-primary text-text-primary text-[14px] focus:border-accent-structural focus-visible:outline-2 focus-visible:outline-accent-structural focus-visible:outline-offset-2",
+                  fieldError && "border-danger",
+                )}
                 value={name}
                 placeholder={t("disciplines.form.namePlaceholder")}
                 disabled={isSubmitting}
@@ -142,29 +141,32 @@ export function DisciplineFormModal({
                 }}
               />
               {fieldError ? (
-                <p id="discipline-name-error" className="field-error" role="alert">
+                <p
+                  id="discipline-name-error"
+                  className="text-[12px] text-danger m-0"
+                  role="alert"
+                >
                   {t(fieldError)}
                 </p>
               ) : null}
             </div>
           </div>
 
-          <div className="modal-footer">
-            <button
-              type="button"
-              className="btn btn-ghost"
+          <div className="flex flex-col-reverse items-stretch gap-[10px] px-[22px] py-[14px] border-t border-border-hairline bg-bg-surface md:flex-row md:items-center md:justify-end">
+            <Button
+              variant="ghost"
               onClick={onClose}
               disabled={isSubmitting}
             >
               {t("disciplines.form.cancel")}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="btn btn-focal"
+              variant="focal"
               disabled={trimmedEmpty || isSubmitting}
             >
               {submitLabel}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

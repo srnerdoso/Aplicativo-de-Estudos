@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { t } from "../i18n/t";
+import { cn } from "../lib/cn";
 import { DisciplinesStore } from "../stores/disciplines-store";
 import { DisciplineFormModal } from "./DisciplineFormModal";
 import {
-  AlertIcon,
-  CloseIcon,
   EditIcon,
   PlusIcon,
   RestoreIcon,
   TrashIcon,
 } from "./Icons";
 import { TrashDisciplineModal } from "./TrashDisciplineModal";
+import { Button } from "./ui/Button";
+import { ErrorBanner } from "./ui/ErrorBanner";
+import { StatusTag } from "./ui/StatusTag";
 
 interface DisciplinesPageProps {
   readonly store: DisciplinesStore;
@@ -71,17 +73,22 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
   }, [clearFieldError]);
 
   return (
-    <section className="disciplines-page">
-      <header className="page-header">
-        <div className="page-header-copy">
-          <p className="page-eyebrow">{t("disciplines.eyebrow")}</p>
-          <h1 className="page-title">{t("disciplines.title")}</h1>
-          <p className="page-subtitle">{t("disciplines.subtitle")}</p>
+    <section className="flex flex-col flex-1 max-w-[1120px] w-full mx-auto px-4 pt-[18px] pb-6 gap-[18px] md:px-5 md:pt-6 md:pb-8 md:gap-6 lg:px-9 lg:pt-8 lg:pb-10">
+      <header className="flex flex-col items-stretch gap-4 pb-5 border-b border-border-hairline md:flex-row md:items-end md:justify-between">
+        <div className="min-w-0">
+          <p className="font-mono text-[11px] tracking-[0.08em] uppercase text-text-muted m-0 mb-[6px]">
+            {t("disciplines.eyebrow")}
+          </p>
+          <h1 className="font-serif text-[26px] md:text-[32px] font-medium leading-[1.15] tracking-[-0.02em] m-0 mb-[6px] text-text-primary">
+            {t("disciplines.title")}
+          </h1>
+          <p className="m-0 text-[14px] text-text-secondary">
+            {t("disciplines.subtitle")}
+          </p>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-focal"
+        <Button
+          variant="focal"
           onClick={() => {
             clearErrors();
             setModal({ kind: "create" });
@@ -89,31 +96,20 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
         >
           <PlusIcon size={16} />
           <span>{t("disciplines.cta.create")}</span>
-        </button>
+        </Button>
       </header>
 
       {bannerError ? (
-        <div className="error-banner" role="alert">
-          <div className="error-banner-body">
-            <span className="error-banner-icon">
-              <AlertIcon size={16} />
-            </span>
-            <span>{t(bannerError)}</span>
-          </div>
-          <button
-            type="button"
-            className="error-banner-dismiss"
-            onClick={clearBannerError}
-            aria-label={t("disciplines.error.dismiss")}
-          >
-            <CloseIcon size={14} />
-          </button>
-        </div>
+        <ErrorBanner
+          message={t(bannerError)}
+          onDismiss={clearBannerError}
+          dismissAriaLabel={t("disciplines.error.dismiss")}
+        />
       ) : null}
 
-      <div className="disciplines-toolbar">
+      <div className="flex items-center justify-between gap-3">
         <div
-          className="segmented-tabs"
+          className="inline-flex border border-border-hairline rounded-sm bg-bg-surface p-[2px]"
           role="tablist"
           aria-label={t("disciplines.title")}
         >
@@ -121,11 +117,11 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
             type="button"
             role="tab"
             aria-selected={filter === "active"}
-            className={
-              filter === "active"
-                ? "segmented-tab segmented-tab--active"
-                : "segmented-tab"
-            }
+            className={cn(
+              "inline-flex items-center gap-2 px-[14px] py-[6px] border border-transparent rounded-sm bg-transparent text-text-secondary text-[13px] font-medium cursor-pointer hover:text-text-primary",
+              filter === "active" &&
+                "bg-bg-elevated border-border-hairline text-text-primary",
+            )}
             onClick={() => {
               void setFilter("active");
             }}
@@ -136,11 +132,11 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
             type="button"
             role="tab"
             aria-selected={filter === "trashed"}
-            className={
-              filter === "trashed"
-                ? "segmented-tab segmented-tab--active"
-                : "segmented-tab"
-            }
+            className={cn(
+              "inline-flex items-center gap-2 px-[14px] py-[6px] border border-transparent rounded-sm bg-transparent text-text-secondary text-[13px] font-medium cursor-pointer hover:text-text-primary",
+              filter === "trashed" &&
+                "bg-bg-elevated border-border-hairline text-text-primary",
+            )}
             onClick={() => {
               void setFilter("trashed");
             }}
@@ -150,71 +146,72 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
         </div>
       </div>
 
-      <div className="master-detail">
-        <div className="master-pane">
-          <div className="pane-header">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] border border-border-hairline rounded-sm bg-bg-elevated min-h-[380px]">
+        <div className="flex flex-col min-w-0 border-b border-border-hairline lg:border-b-0 lg:border-r">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-border-hairline bg-bg-surface font-mono text-[11px] tracking-[0.06em] uppercase text-text-secondary">
             <span>
               {filter === "active"
                 ? t("disciplines.list.headerActive")
                 : t("disciplines.list.headerTrashed")}
             </span>
-            <span className="count-mono">{items.length}</span>
+            <span className="font-mono text-[12px] tabular-nums text-text-muted">
+              {items.length}
+            </span>
           </div>
 
           {isLoading ? (
-            <div className="empty-state">
-              <p className="empty-state-description">
+            <div className="flex flex-col items-center justify-center text-center px-6 py-12 gap-2 flex-1 text-text-secondary">
+              <p className="m-0 text-[13px] text-text-muted max-w-[320px]">
                 {t("disciplines.loading")}
               </p>
             </div>
           ) : items.length === 0 ? (
-            <div className="empty-state">
-              <h2 className="empty-state-title">
+            <div className="flex flex-col items-center justify-center text-center px-6 py-12 gap-2 flex-1 text-text-secondary">
+              <h2 className="font-serif text-[18px] font-medium text-text-primary m-0">
                 {filter === "active"
                   ? t("disciplines.empty.activeTitle")
                   : t("disciplines.empty.trashedTitle")}
               </h2>
-              <p className="empty-state-description">
+              <p className="m-0 text-[13px] text-text-muted max-w-[320px]">
                 {filter === "active"
                   ? t("disciplines.empty.activeDescription")
                   : t("disciplines.empty.trashedDescription")}
               </p>
             </div>
           ) : (
-            <ul className="discipline-list">
+            <ul className="list-none m-0 p-0 flex flex-col">
               {items.map((item) => {
                 const isSelected = selectedDiscipline?.id === item.id;
                 return (
-                  <li key={item.id} className="discipline-row">
+                  <li
+                    key={item.id}
+                    className="border-b border-border-hairline"
+                  >
                     <button
                       type="button"
-                      className={
-                        isSelected
-                          ? "discipline-row-button discipline-row-button--selected"
-                          : "discipline-row-button"
-                      }
+                      className={cn(
+                        "flex items-center justify-between gap-3 w-full px-4 py-[14px] border-none border-l-[length:var(--bar-width)] border-l-transparent bg-transparent text-left cursor-pointer hover:bg-bg-primary",
+                        isSelected &&
+                          "bg-accent-structural-tint border-l-accent-structural",
+                      )}
                       aria-pressed={isSelected}
                       onClick={() => selectDiscipline(item.id)}
                     >
-                      <span className="discipline-row-main">
-                        <span className="discipline-row-name">{item.name}</span>
-                        <span className="discipline-row-meta">
+                      <span className="min-w-0 flex flex-col gap-[2px]">
+                        <span className="text-[15px] font-medium text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
+                          {item.name}
+                        </span>
+                        <span className="font-mono text-[11px] tabular-nums text-text-muted">
                           {item.status === "trashed"
                             ? `${t("disciplines.meta.trashedAt")}: ${formatTimestamp(item.trashedAt)}`
                             : item.id.slice(0, 8)}
                         </span>
                       </span>
-                      <span
-                        className={
-                          item.status === "active"
-                            ? "status-tag status-tag--active"
-                            : "status-tag status-tag--trashed"
-                        }
-                      >
+                      <StatusTag variant={item.status}>
                         {item.status === "active"
                           ? t("disciplines.status.active")
                           : t("disciplines.status.trashed")}
-                      </span>
+                      </StatusTag>
                     </button>
                   </li>
                 );
@@ -223,60 +220,57 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
           )}
         </div>
 
-        <aside className="detail-pane">
+        <aside className="flex flex-col min-w-0 border-l-[length:var(--bar-width)] border-l-accent-structural bg-bg-elevated">
           {selectedDiscipline ? (
-            <div className="detail-body">
+            <div className="px-[22px] py-6 flex flex-col gap-5 flex-1">
               <div>
-                <span
-                  className={
-                    selectedDiscipline.status === "active"
-                      ? "status-tag status-tag--active"
-                      : "status-tag status-tag--trashed"
-                  }
-                >
+                <StatusTag variant={selectedDiscipline.status}>
                   {selectedDiscipline.status === "active"
                     ? t("disciplines.status.active")
                     : t("disciplines.status.trashed")}
-                </span>
+                </StatusTag>
               </div>
 
-              <h2 className="detail-title">{selectedDiscipline.name}</h2>
+              <h2 className="font-serif text-[24px] font-medium leading-[1.25] m-0 text-text-primary break-words">
+                {selectedDiscipline.name}
+              </h2>
 
-              <div className="detail-meta-grid">
-                <div className="meta-item">
-                  <span className="meta-label">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 py-[14px] border-t border-b border-border-hairline">
+                <div className="flex flex-col gap-1 min-w-0">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
                     {t("disciplines.meta.status")}
                   </span>
-                  <span className="meta-value">
+                  <span className="font-mono text-[12px] tabular-nums text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
                     {selectedDiscipline.status === "active"
                       ? t("disciplines.status.active")
                       : t("disciplines.status.trashed")}
                   </span>
                 </div>
-                <div className="meta-item">
-                  <span className="meta-label">{t("disciplines.meta.id")}</span>
-                  <span className="meta-value">
+                <div className="flex flex-col gap-1 min-w-0">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
+                    {t("disciplines.meta.id")}
+                  </span>
+                  <span className="font-mono text-[12px] tabular-nums text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
                     {selectedDiscipline.id.slice(0, 8)}
                   </span>
                 </div>
                 {selectedDiscipline.status === "trashed" ? (
-                  <div className="meta-item">
-                    <span className="meta-label">
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
                       {t("disciplines.meta.trashedAt")}
                     </span>
-                    <span className="meta-value">
+                    <span className="font-mono text-[12px] tabular-nums text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
                       {formatTimestamp(selectedDiscipline.trashedAt)}
                     </span>
                   </div>
                 ) : null}
               </div>
 
-              <div className="detail-actions">
+              <div className="flex flex-wrap gap-[10px] mt-auto">
                 {selectedDiscipline.status === "active" ? (
                   <>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
+                    <Button
+                      variant="ghost"
                       disabled={isSubmitting}
                       onClick={() => {
                         clearErrors();
@@ -289,10 +283,9 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
                     >
                       <EditIcon size={15} />
                       <span>{t("disciplines.actions.rename")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger-outline"
+                    </Button>
+                    <Button
+                      variant="danger-outline"
                       disabled={isSubmitting}
                       onClick={() => {
                         clearErrors();
@@ -305,12 +298,11 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
                     >
                       <TrashIcon size={15} />
                       <span>{t("disciplines.actions.trash")}</span>
-                    </button>
+                    </Button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
+                  <Button
+                    variant="ghost"
                     disabled={isSubmitting}
                     onClick={() => {
                       void restoreDiscipline(selectedDiscipline.id);
@@ -318,16 +310,16 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
                   >
                     <RestoreIcon size={15} />
                     <span>{t("disciplines.actions.restore")}</span>
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
           ) : (
-            <div className="empty-state">
-              <h2 className="empty-state-title">
+            <div className="flex flex-col items-center justify-center text-center px-6 py-12 gap-2 flex-1 text-text-secondary">
+              <h2 className="font-serif text-[18px] font-medium text-text-primary m-0">
                 {t("disciplines.inspector.emptyTitle")}
               </h2>
-              <p className="empty-state-description">
+              <p className="m-0 text-[13px] text-text-muted max-w-[320px]">
                 {t("disciplines.inspector.emptyDescription")}
               </p>
             </div>
