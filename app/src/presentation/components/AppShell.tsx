@@ -1,7 +1,10 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { t } from "../i18n/t";
 import { cn } from "../lib/cn";
-import { ThemeMode } from "../stores/disciplines-store";
+import {
+  SIDEBAR_COLLAPSE_MEDIA_QUERY,
+  ThemeMode,
+} from "../stores/disciplines-store";
 import {
   BooksIcon,
   BrandMarkIcon,
@@ -28,27 +31,35 @@ export function AppShell({
   onSetSidebarCollapsed,
   children,
 }: AppShellProps) {
+  const onSetSidebarCollapsedRef = useRef(onSetSidebarCollapsed);
+
+  useEffect(() => {
+    onSetSidebarCollapsedRef.current = onSetSidebarCollapsed;
+  }, [onSetSidebarCollapsed]);
+
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
       return;
     }
 
-    const mediaQuery = window.matchMedia("(max-width: 1023px)");
-    onSetSidebarCollapsed(mediaQuery.matches);
+    const mediaQuery = window.matchMedia(SIDEBAR_COLLAPSE_MEDIA_QUERY);
 
     const handleChange = (event: MediaQueryListEvent) => {
-      onSetSidebarCollapsed(event.matches);
+      onSetSidebarCollapsedRef.current(event.matches);
     };
 
     mediaQuery.addEventListener("change", handleChange);
     return () => {
       mediaQuery.removeEventListener("change", handleChange);
     };
-  }, [onSetSidebarCollapsed]);
+  }, []);
 
   const themeLabel =
     theme === "light" ? t("theme.toDark") : t("theme.toLight");
@@ -82,9 +93,10 @@ export function AppShell({
         </button>
       </header>
 
-      <aside
+      <div
+        id="app-sidebar"
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 flex-col justify-between overflow-y-auto border-r border-border-hairline bg-bg-surface transition-[width] duration-[160ms] ease-[ease] motion-reduce:transition-none md:flex",
+          "sticky top-0 hidden h-dvh shrink-0 flex-col justify-between overflow-x-hidden overflow-y-auto border-r border-border-hairline bg-bg-surface transition-[width] duration-[160ms] ease-[ease] motion-reduce:transition-none md:flex",
           sidebarCollapsed
             ? "w-[var(--rail-width)] items-center px-[10px] py-4"
             : "w-[var(--sidebar-width)] px-4 py-5",
@@ -110,7 +122,7 @@ export function AppShell({
               </span>
               <span
                 className={cn(
-                  "font-serif text-[19px] font-medium tracking-[-0.01em] text-text-primary",
+                  "whitespace-nowrap font-serif text-[19px] font-medium tracking-[-0.01em] text-text-primary",
                   sidebarCollapsed && "hidden",
                 )}
               >
@@ -122,7 +134,7 @@ export function AppShell({
               className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-border-hairline bg-transparent p-0 text-text-secondary hover:border-border-strong hover:bg-bg-elevated hover:text-text-primary"
               onClick={onToggleSidebar}
               aria-expanded={!sidebarCollapsed}
-              aria-controls="app-sidebar-nav"
+              aria-controls="app-sidebar"
               aria-label={sidebarToggleLabel}
               title={sidebarToggleLabel}
             >
@@ -136,7 +148,7 @@ export function AppShell({
               "flex flex-col gap-1",
               sidebarCollapsed && "w-full items-center",
             )}
-            aria-label={t("app.name")}
+            aria-label={t("nav.primaryAria")}
           >
             <button
               type="button"
@@ -151,7 +163,9 @@ export function AppShell({
               title={t("nav.disciplines")}
             >
               <BooksIcon size={18} />
-              <span className={sidebarCollapsed ? "hidden" : undefined}>
+              <span
+                className={sidebarCollapsed ? "hidden" : "whitespace-nowrap"}
+              >
                 {t("nav.disciplines")}
               </span>
             </button>
@@ -170,18 +184,18 @@ export function AppShell({
             title={themeLabel}
           >
             <ThemeIcon size={16} />
-            <span className={sidebarCollapsed ? "hidden" : undefined}>
+            <span className={sidebarCollapsed ? "hidden" : "whitespace-nowrap"}>
               {themeLabel}
             </span>
           </button>
         </div>
-      </aside>
+      </div>
 
       <main className="flex min-w-0 flex-1 flex-col">{children}</main>
 
       <nav
         className="fixed right-0 bottom-0 left-0 z-40 flex h-[var(--mobile-nav-height)] items-center justify-around border-t border-border-hairline bg-bg-surface md:hidden"
-        aria-label={t("app.name")}
+        aria-label={t("nav.primaryAria")}
       >
         <button
           type="button"

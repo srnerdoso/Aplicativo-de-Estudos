@@ -12,6 +12,18 @@ import {
 
 export type ThemeMode = "light" | "dark";
 
+export const SIDEBAR_COLLAPSE_MEDIA_QUERY = "(max-width: 1023px)";
+
+export function resolveInitialSidebarCollapsed(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  return window.matchMedia(SIDEBAR_COLLAPSE_MEDIA_QUERY).matches;
+}
+
 export interface DisciplinesState {
   readonly items: readonly DisciplineDto[];
   readonly filter: LifecycleStatus;
@@ -70,7 +82,7 @@ export function createDisciplinesStore(
     bannerError: null,
     fieldError: null,
     theme: "light",
-    sidebarCollapsed: false,
+    sidebarCollapsed: resolveInitialSidebarCollapsed(),
 
     async loadDisciplines(status) {
       const requestSeq = ++loadSeq;
