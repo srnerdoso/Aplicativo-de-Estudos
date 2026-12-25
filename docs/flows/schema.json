@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://studyapp.local/schemas/flow-visualizer.schema.json",
+  "title": "StudyApp Module Flow Visualization",
+  "description": "Schema padronizado para dados de fluxo extraídos do código via GitNexus e renderizados pelo visualizador HTML standalone.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["module", "useCases"],
+  "properties": {
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "name", "summary"],
+      "properties": {
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Identificador kebab-case do módulo (usado no nome do arquivo)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Nome legível do módulo."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Resumo curto (1-2 frases) da responsabilidade do módulo."
+        },
+        "sourceRef": {
+          "type": "string",
+          "description": "Branch ou hash curto do commit de referência no código."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Data ISO (YYYY-MM-DD) da última extração via GitNexus."
+        }
+      }
+    },
+    "useCases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/useCase"
+      }
+    }
+  },
+  "$defs": {
+    "useCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "summary", "stages"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Identificador único da aba dentro do módulo."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Nome do Use Case de aplicação (ex.: CreateDiscipline)."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Objetivo do caso de uso em uma frase."
+        },
+        "entrypoint": {
+          "type": "string",
+          "description": "Caminho principal do símbolo/arquivo do caso de uso."
+        },
+        "stages": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input", "processing", "output", "exceptions"],
+          "properties": {
+            "input": { "$ref": "#/$defs/stage" },
+            "processing": { "$ref": "#/$defs/stage" },
+            "output": { "$ref": "#/$defs/stage" },
+            "exceptions": { "$ref": "#/$defs/stage" }
+          }
+        }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "steps"],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Resumo enxuto do que acontece neste estágio."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Passos curtos visíveis por padrão."
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/detailItem"
+          },
+          "description": "Detalhes técnicos recolhidos em <details> por padrão."
+        }
+      }
+    },
+    "detailItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "kind", "content"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Título curto exibido no <summary>."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["code", "payload", "rule", "ui_ipc"],
+          "description": "Categoria visual do detalhe recolhível."
+        },
+        "location": {
+          "type": "string",
+          "description": "Referência opcional arquivo:linha (ex.: app/src/application/CreateDiscipline.ts:18)."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Conteúdo técnico (texto, assinatura, JSON ou regra)."
+        }
+      }
+    }
+  }
+}
