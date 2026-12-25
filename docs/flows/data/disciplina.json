@@ -36,7 +36,7 @@
             {
               "label": "UI/IPC: preservação de rascunho no modal",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/components/DisciplineFormModal.tsx:53-102",
+              "location": "app/src/presentation/components/DisciplineFormModal.tsx:54-104",
               "content": "useFormDraft<DisciplineFormDraft> persiste o texto digitado por draftKey.\nO rascunho só é limpo (clearDraft) quando onSubmit retorna true; em erro ou cancelamento permanece salvo."
             }
           ]
@@ -60,13 +60,13 @@
               "label": "Commit em lote via IPC Tauri/Rust",
               "kind": "ui_ipc",
               "location": "app/src/infrastructure/knowledge/tauri-transaction-runner.ts:17-27",
-              "content": "await this.ipc.saveDisciplinesBatch(staged)\nInvoca command Rust save_disciplines_batch (app/src-tauri/src/commands/disciplines.rs:99-106)."
+              "content": "await this.ipc.saveDisciplinesBatch(staged)\nInvoca command Rust save_disciplines_batch (app/src-tauri/src/commands/disciplines.rs:101-108)."
             },
             {
               "label": "Invariante de unicidade ativa",
               "kind": "rule",
-              "location": "app/src/infrastructure/knowledge/tauri-discipline-repository.ts:87-134",
-              "content": "Verifica conflito case-insensitive/NFC apenas entre disciplinas com lifecycle_status = 'active'."
+              "location": "app/src/infrastructure/knowledge/tauri-discipline-repository.ts:87-136",
+              "content": "Verifica conflito case-insensitive/NFC apenas entre disciplinas ativas (status === \"active\" no overlay em memória; coluna SQL lifecycle_status = 'active' em app/src-tauri/src/db/discipline_store.rs:107)."
             }
           ]
         },
@@ -104,7 +104,7 @@
             {
               "label": "Mapeamento de erros na store",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/stores/disciplines-store.ts:144-154",
+              "location": "app/src/presentation/stores/disciplines-store.ts:145-156",
               "content": "EMPTY_NODE_NAME e DUPLICATE_DISCIPLINE_NAME -> fieldError (inline no input).\nDemais erros -> bannerError (ErrorBanner)."
             },
             {
@@ -140,7 +140,7 @@
             {
               "label": "UI/IPC: preservação de rascunho no rename",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/components/DisciplineFormModal.tsx:95-103",
+              "location": "app/src/presentation/components/DisciplineFormModal.tsx:94-104",
               "content": "Em falha de submissão ou cancelamento, o draft do novo nome permanece preservado em useFormDraft."
             }
           ]
@@ -163,7 +163,7 @@
             {
               "label": "Regra de domínio em Discipline.rename",
               "kind": "rule",
-              "location": "app/src/domain/knowledge/discipline.ts:62-75",
+              "location": "app/src/domain/knowledge/Discipline.ts:63-78",
               "content": "Apenas disciplinas em estado active podem ser renomeadas. Registra previousName e newName no evento discipline.renamed."
             }
           ]
@@ -196,13 +196,14 @@
             "EMPTY_NODE_NAME / INVALID_IDENTIFIER: entradas inválidas.",
             "DISCIPLINE_NOT_FOUND: registro inexistente no repositório.",
             "DISCIPLINE_NOT_ACTIVE: tentativa de renomear disciplina na lixeira.",
-            "DUPLICATE_DISCIPLINE_NAME: conflito com outra disciplina ativa."
+            "DUPLICATE_DISCIPLINE_NAME: conflito com outra disciplina ativa.",
+            "STORAGE_ERROR (ou erro IPC mapeado): falha no SQLite/Tauri limpa o staging e exibe banner."
           ],
           "details": [
             {
               "label": "Mapeamento fieldError vs bannerError",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/stores/disciplines-store.ts:181-192",
+              "location": "app/src/presentation/stores/disciplines-store.ts:184-195",
               "content": "EMPTY_NODE_NAME e DUPLICATE_DISCIPLINE_NAME -> fieldError.\nDISCIPLINE_NOT_FOUND, DISCIPLINE_NOT_ACTIVE e STORAGE_ERROR -> bannerError."
             }
           ]
@@ -286,13 +287,14 @@
             "INVALID_IDENTIFIER: disciplineId ou batchId vazio.",
             "DISCIPLINE_NOT_FOUND: disciplina não encontrada.",
             "INVALID_LIFECYCLE_TRANSITION: disciplina já está na lixeira.",
-            "INVALID_TRASH_TIMESTAMP: timestamp vazio retornado pelo Clock."
+            "INVALID_TRASH_TIMESTAMP: timestamp vazio retornado pelo Clock.",
+            "STORAGE_ERROR (ou erro IPC mapeado): falha no SQLite/Tauri limpa o staging e exibe banner."
           ],
           "details": [
             {
               "label": "Tratamento de erro na store",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/stores/disciplines-store.ts:212-217",
+              "location": "app/src/presentation/stores/disciplines-store.ts:214-220",
               "content": "Qualquer erro em trashDiscipline define isSubmitting: false e bannerError via mapDisciplineErrorToKey(error)."
             }
           ]
@@ -332,13 +334,13 @@
             {
               "label": "Validação de conflitos no lote",
               "kind": "rule",
-              "location": "app/src/application/knowledge/restore-discipline.ts:51-72",
+              "location": "app/src/application/knowledge/restore-discipline.ts:53-74",
               "content": "Usa seenNormalizedNames (Set) para evitar duplicidade interna no lote e existsActiveByNormalizedName para evitar colisão com disciplinas ativas."
             },
             {
               "label": "IPC Rust find_disciplines_by_trash_batch",
               "kind": "ui_ipc",
-              "location": "app/src-tauri/src/commands/disciplines.rs:76-82",
+              "location": "app/src-tauri/src/commands/disciplines.rs:78-85",
               "content": "Invoca discipline_store::find_disciplines_by_trash_batch(&conn, &batch_id) para carregar todo o lote."
             }
           ]
@@ -360,7 +362,7 @@
             {
               "label": "Retorno alvo do lote",
               "kind": "code",
-              "location": "app/src/application/knowledge/restore-discipline.ts:74-90",
+              "location": "app/src/application/knowledge/restore-discipline.ts:76-91",
               "content": "Acumula allEvents de todos os membros do lote e retorna toDisciplineDto(restoredTarget)."
             }
           ]
@@ -368,16 +370,18 @@
         "exceptions": {
           "summary": "Qualquer conflito de nome ou estado inválido reverte a restauração inteira do lote.",
           "steps": [
+            "INVALID_IDENTIFIER: disciplineId vazio ou só espaços (DisciplineId.create).",
             "DISCIPLINE_NOT_FOUND: alvo não localizado.",
             "DISCIPLINE_NOT_TRASHED: alvo não está na lixeira.",
             "DUPLICATE_DISCIPLINE_NAME: conflito dentro do próprio lote ou com disciplina ativa existente.",
-            "INVALID_LIFECYCLE_TRANSITION: transição inválida no agregado."
+            "INVALID_LIFECYCLE_TRANSITION: transição inválida no agregado.",
+            "STORAGE_ERROR (ou erro IPC mapeado): falha no SQLite/Tauri limpa o staging e exibe banner."
           ],
           "details": [
             {
               "label": "Tratamento de erro na store",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/stores/disciplines-store.ts:238-243",
+              "location": "app/src/presentation/stores/disciplines-store.ts:239-245",
               "content": "Define isSubmitting: false e bannerError via mapDisciplineErrorToKey(error)."
             }
           ]
@@ -416,7 +420,7 @@
             {
               "label": "IPC Tauri list_disciplines",
               "kind": "ui_ipc",
-              "location": "app/src/infrastructure/knowledge/tauri-discipline-ipc.ts:104-112",
+              "location": "app/src/infrastructure/knowledge/tauri-discipline-ipc.ts:106-114",
               "content": "await invoke<DisciplineRecord[]>(\"list_disciplines\", { status: status ?? null });"
             },
             {
@@ -438,7 +442,7 @@
             {
               "label": "Proteção contra respostas fora de ordem",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/stores/disciplines-store.ts:86-102",
+              "location": "app/src/presentation/stores/disciplines-store.ts:87-101",
               "content": "const requestSeq = ++loadSeq;\n...\nif (requestSeq !== loadSeq) return;"
             }
           ]
@@ -453,7 +457,7 @@
             {
               "label": "Mapeamento de erros na store",
               "kind": "ui_ipc",
-              "location": "app/src/presentation/stores/disciplines-store.ts:103-112",
+              "location": "app/src/presentation/stores/disciplines-store.ts:102-110",
               "content": "set({ isLoading: false, bannerError: mapDisciplineErrorToKey(error) });"
             },
             {
