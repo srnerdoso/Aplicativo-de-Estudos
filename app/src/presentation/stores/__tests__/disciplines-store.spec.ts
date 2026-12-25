@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DisciplineDto,
   DisciplineUseCases,
@@ -375,6 +375,10 @@ describe("createDisciplinesStore", () => {
     expect(store.getState().theme).toBe("light");
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("defaults sidebarCollapsed to false, toggles it, and sets it explicitly", () => {
     const store = createDisciplinesStore(createMockUseCases());
     expect(store.getState().sidebarCollapsed).toBe(false);
@@ -390,5 +394,35 @@ describe("createDisciplinesStore", () => {
 
     store.getState().setSidebarCollapsed(false);
     expect(store.getState().sidebarCollapsed).toBe(false);
+  });
+
+  it("initializes sidebarCollapsed to true when viewport matches collapse media query", () => {
+    const matchMedia = vi.fn().mockReturnValue({ matches: true });
+    vi.stubGlobal("window", { matchMedia });
+
+    const store = createDisciplinesStore(createMockUseCases());
+
+    expect(matchMedia).toHaveBeenCalledWith("(max-width: 1023px)");
+    expect(store.getState().sidebarCollapsed).toBe(true);
+  });
+
+  it("initializes sidebarCollapsed to false when viewport does not match collapse media query", () => {
+    const matchMedia = vi.fn().mockReturnValue({ matches: false });
+    vi.stubGlobal("window", { matchMedia });
+
+    const store = createDisciplinesStore(createMockUseCases());
+
+    expect(matchMedia).toHaveBeenCalledWith("(max-width: 1023px)");
+    expect(store.getState().sidebarCollapsed).toBe(false);
+  });
+
+  it("safely defaults sidebarCollapsed to false when window or matchMedia is unavailable", () => {
+    vi.stubGlobal("window", undefined);
+    const storeWithoutWindow = createDisciplinesStore(createMockUseCases());
+    expect(storeWithoutWindow.getState().sidebarCollapsed).toBe(false);
+
+    vi.stubGlobal("window", {});
+    const storeWithoutMatchMedia = createDisciplinesStore(createMockUseCases());
+    expect(storeWithoutMatchMedia.getState().sidebarCollapsed).toBe(false);
   });
 });

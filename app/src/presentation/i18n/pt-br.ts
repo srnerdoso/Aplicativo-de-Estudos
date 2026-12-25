@@ -1,5 +1,6 @@
 export const ptBr = {
   "app.name": "StudyApp",
+  "nav.primaryAria": "Navegação principal",
   "nav.disciplines": "Disciplinas",
   "theme.toDark": "Modo escuro",
   "theme.toLight": "Modo claro",
