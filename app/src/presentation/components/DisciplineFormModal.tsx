@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { TranslationKey } from "../i18n/pt-br";
 import { t } from "../i18n/t";
 import { CloseIcon, AlertIcon } from "./Icons";
@@ -25,10 +25,18 @@ export function DisciplineFormModal({
   onClearError,
 }: DisciplineFormModalProps) {
   const [name, setName] = useState(initialName);
+  const [prevKey, setPrevKey] = useState(`${mode}:${initialName}`);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const currentKey = `${mode}:${initialName}`;
+  if (prevKey !== currentKey) {
+    setPrevKey(currentKey);
+    setName(initialName);
+  }
 
   useEffect(() => {
-    setName(initialName);
-  }, [initialName, mode]);
+    inputRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -65,18 +73,18 @@ export function DisciplineFormModal({
   return (
     <div
       className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="discipline-form-title"
-      onClick={() => {
-        if (!isSubmitting) {
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !isSubmitting) {
           onClose();
         }
       }}
     >
       <div
         className="modal-card modal-card--structural"
-        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="discipline-form-title"
       >
         <div className="modal-header">
           <h2 id="discipline-form-title" className="modal-title">
@@ -111,9 +119,9 @@ export function DisciplineFormModal({
                 {t("disciplines.form.nameLabel")}
               </label>
               <input
+                ref={inputRef}
                 id="discipline-name-input"
                 type="text"
-                autoFocus
                 className={
                   fieldError
                     ? "field-input field-input--error"
