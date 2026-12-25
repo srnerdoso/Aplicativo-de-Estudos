@@ -330,6 +330,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
       {modal.kind === "create" ? (
         <DisciplineFormModal
           mode="create"
+          draftKey="discipline:create"
           isSubmitting={isSubmitting}
           fieldError={fieldError}
           bannerError={bannerError}
@@ -342,6 +343,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
       {modal.kind === "rename" ? (
         <DisciplineFormModal
           mode="rename"
+          draftKey={`discipline:rename:${modal.disciplineId}`}
           initialName={modal.name}
           isSubmitting={isSubmitting}
           fieldError={fieldError}
