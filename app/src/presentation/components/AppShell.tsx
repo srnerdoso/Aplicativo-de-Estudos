@@ -84,7 +84,7 @@ export function AppShell({
 
       <aside
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 flex-col justify-between overflow-y-auto border-r border-border-hairline bg-bg-surface transition-[width] duration-[160ms] ease motion-reduce:transition-none md:flex",
+          "sticky top-0 hidden h-dvh shrink-0 flex-col justify-between overflow-y-auto border-r border-border-hairline bg-bg-surface transition-[width] duration-[160ms] ease-[ease] motion-reduce:transition-none md:flex",
           sidebarCollapsed
             ? "w-[var(--rail-width)] items-center px-[10px] py-4"
             : "w-[var(--sidebar-width)] px-4 py-5",
@@ -141,7 +141,7 @@ export function AppShell({
             <button
               type="button"
               className={cn(
-                "relative flex w-full cursor-pointer items-center gap-[10px] rounded-sm border border-border-hairline border-l-[var(--bar-width)] border-l-accent-structural bg-bg-elevated text-left text-[14px] font-medium text-text-primary hover:bg-bg-elevated hover:text-text-primary",
+                "relative flex w-full cursor-pointer items-center gap-[10px] rounded-sm border border-border-hairline border-l-[length:var(--bar-width)] border-l-accent-structural bg-bg-elevated text-left text-[14px] font-medium text-text-primary hover:bg-bg-elevated hover:text-text-primary",
                 sidebarCollapsed
                   ? "justify-center p-[10px] pl-[7px]"
                   : "py-[10px] pr-3 pl-[9px]",
@@ -151,7 +151,7 @@ export function AppShell({
               title={t("nav.disciplines")}
             >
               <BooksIcon size={18} />
-              <span className={cn(sidebarCollapsed && "hidden")}>
+              <span className={sidebarCollapsed ? "hidden" : undefined}>
                 {t("nav.disciplines")}
               </span>
             </button>
@@ -170,7 +170,7 @@ export function AppShell({
             title={themeLabel}
           >
             <ThemeIcon size={16} />
-            <span className={cn(sidebarCollapsed && "hidden")}>
+            <span className={sidebarCollapsed ? "hidden" : undefined}>
               {themeLabel}
             </span>
           </button>
