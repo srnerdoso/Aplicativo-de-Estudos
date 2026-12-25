@@ -1,0 +1,470 @@
+{
+  "module": {
+    "slug": "disciplina",
+    "name": "Disciplinas",
+    "summary": "Gerencia o ciclo de vida completo das disciplinas raiz (criação, renomeação, envio para lixeira, restauração em lote e listagem por status), mantendo domínio puro, transações atômicas via Tauri/SQLite e eventos pós-commit.",
+    "sourceRef": "ae75263f",
+    "updatedAt": "2026-12-25"
+  },
+  "useCases": [
+    {
+      "id": "create-discipline",
+      "name": "CreateDiscipline",
+      "summary": "Cria uma nova disciplina ativa validando nome não vazio e unicidade normalizada (NFC + lowercase) antes de persistir e publicar o evento pós-commit.",
+      "entrypoint": "app/src/application/knowledge/create-discipline.ts:createDiscipline",
+      "stages": {
+        "input": {
+          "summary": "Recebe o nome bruto da disciplina e valida localmente antes de abrir transação.",
+          "steps": [
+            "UI coleta o nome em DisciplineFormModal (com rascunho preservado em erro/cancelamento via useFormDraft).",
+            "Store valida se o nome não está vazio (validateDisciplineName) antes de chamar o caso de uso.",
+            "createDiscipline converte input.name em NodeName e gera DisciplineId via IdGenerator."
+          ],
+          "details": [
+            {
+              "label": "Assinatura e contrato de entrada (TS)",
+              "kind": "code",
+              "location": "app/src/application/knowledge/create-discipline.ts:17-26",
+              "content": "export interface CreateDisciplineInput {\n  readonly name: string;\n}\n\nexport async function createDiscipline(\n  deps: CreateDisciplineDeps,\n  input: CreateDisciplineInput,\n): Promise<DisciplineDto>"
+            },
+            {
+              "label": "Normalização de NodeName",
+              "kind": "rule",
+              "location": "app/src/domain/knowledge/node-name.ts:3-24",
+              "content": "normalizeNodeName(raw) = raw.trim().normalize(\"NFC\").toLowerCase()\nRejeita string vazia/só espaços com EMPTY_NODE_NAME."
+            },
+            {
+              "label": "UI/IPC: preservação de rascunho no modal",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/components/DisciplineFormModal.tsx:53-102",
+              "content": "useFormDraft<DisciplineFormDraft> persiste o texto digitado por draftKey.\nO rascunho só é limpo (clearDraft) quando onSubmit retorna true; em erro ou cancelamento permanece salvo."
+            }
+          ]
+        },
+        "processing": {
+          "summary": "Executa checagem de unicidade e criação do agregado dentro de transação atômica.",
+          "steps": [
+            "TauriKnowledgeTransactionRunner abre contexto com TauriDisciplineRepository em staging.",
+            "Consulta existsActiveByNormalizedName(name.normalized) mesclando staged + SQLite.",
+            "Instancia Discipline.create(id, name) com estado inicial active e registra discipline.created.",
+            "Salva no staging do repositório e efetiva em lote via IPC save_disciplines_batch."
+          ],
+          "details": [
+            {
+              "label": "Fluxo transacional do Use Case",
+              "kind": "code",
+              "location": "app/src/application/knowledge/create-discipline.ts:28-46",
+              "content": "const exists = await context.disciplineRepository.existsActiveByNormalizedName(name.normalized);\nif (exists) throw new KnowledgeDomainError(\"DUPLICATE_DISCIPLINE_NAME\", ...);\nconst discipline = Discipline.create(id, name);\nawait context.disciplineRepository.save(discipline);"
+            },
+            {
+              "label": "Commit em lote via IPC Tauri/Rust",
+              "kind": "ui_ipc",
+              "location": "app/src/infrastructure/knowledge/tauri-transaction-runner.ts:17-27",
+              "content": "await this.ipc.saveDisciplinesBatch(staged)\nInvoca command Rust save_disciplines_batch (app/src-tauri/src/commands/disciplines.rs:99-106)."
+            },
+            {
+              "label": "Invariante de unicidade ativa",
+              "kind": "rule",
+              "location": "app/src/infrastructure/knowledge/tauri-discipline-repository.ts:87-134",
+              "content": "Verifica conflito case-insensitive/NFC apenas entre disciplinas com lifecycle_status = 'active'."
+            }
+          ]
+        },
+        "output": {
+          "summary": "Publica o evento de domínio após o commit e retorna o DisciplineDto atualizado.",
+          "steps": [
+            "Após commit bem-sucedido, publica discipline.created via eventBus.publishAll(events).",
+            "Retorna DisciplineDto (id, name, status: 'active', trashedAt: null, trashBatchId: null).",
+            "Store recarrega lista ativa, seleciona a disciplina criada e fecha o modal limpando o draft."
+          ],
+          "details": [
+            {
+              "label": "Payload do DisciplineDto",
+              "kind": "payload",
+              "location": "app/src/application/knowledge/discipline-dto.ts:3-20",
+              "content": "{\n  \"id\": \"uuid\",\n  \"name\": \"Direito Constitucional\",\n  \"status\": \"active\",\n  \"trashedAt\": null,\n  \"trashBatchId\": null\n}"
+            },
+            {
+              "label": "Evento pós-commit discipline.created",
+              "kind": "payload",
+              "location": "app/src/domain/knowledge/knowledge-events.ts:1-5",
+              "content": "{\n  \"type\": \"discipline.created\",\n  \"disciplineId\": \"uuid\",\n  \"name\": \"Direito Constitucional\"\n}"
+            }
+          ]
+        },
+        "exceptions": {
+          "summary": "Falhas de validação, duplicidade ou infraestrutura cancelam a transação sem publicar eventos.",
+          "steps": [
+            "EMPTY_NODE_NAME: nome vazio ou composto apenas por espaços.",
+            "INVALID_IDENTIFIER: id gerado vazio.",
+            "DUPLICATE_DISCIPLINE_NAME: já existe disciplina ativa com o mesmo nome normalizado.",
+            "STORAGE_ERROR (ou erro IPC mapeado): falha no SQLite/Tauri limpa o staging e exibe banner."
+          ],
+          "details": [
+            {
+              "label": "Mapeamento de erros na store",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/stores/disciplines-store.ts:144-154",
+              "content": "EMPTY_NODE_NAME e DUPLICATE_DISCIPLINE_NAME -> fieldError (inline no input).\nDemais erros -> bannerError (ErrorBanner)."
+            },
+            {
+              "label": "Códigos de erro de domínio",
+              "kind": "rule",
+              "location": "app/src/domain/knowledge/knowledge-errors.ts:1-10",
+              "content": "EMPTY_NODE_NAME | INVALID_IDENTIFIER | DUPLICATE_DISCIPLINE_NAME | INVALID_LIFECYCLE_TRANSITION | INVALID_TRASH_TIMESTAMP | DISCIPLINE_NOT_ACTIVE | DISCIPLINE_NOT_TRASHED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "rename-discipline",
+      "name": "RenameDiscipline",
+      "summary": "Renomeia uma disciplina ativa preservando sua identidade, validando unicidade excluindo o próprio ID e emitindo evento discipline.renamed após commit.",
+      "entrypoint": "app/src/application/knowledge/rename-discipline.ts:renameDiscipline",
+      "stages": {
+        "input": {
+          "summary": "Recebe o ID da disciplina e o novo nome bruto.",
+          "steps": [
+            "UI abre DisciplineFormModal em modo rename com draftKey por disciplina e nome inicial.",
+            "Store valida se o novo nome não está vazio via validateDisciplineName.",
+            "renameDiscipline constrói DisciplineId e NodeName antes de abrir a transação."
+          ],
+          "details": [
+            {
+              "label": "Assinatura e contrato de entrada (TS)",
+              "kind": "code",
+              "location": "app/src/application/knowledge/rename-discipline.ts:16-26",
+              "content": "export interface RenameDisciplineInput {\n  readonly disciplineId: string;\n  readonly name: string;\n}\n\nexport async function renameDiscipline(\n  deps: RenameDisciplineDeps,\n  input: RenameDisciplineInput,\n): Promise<DisciplineDto>"
+            },
+            {
+              "label": "UI/IPC: preservação de rascunho no rename",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/components/DisciplineFormModal.tsx:95-103",
+              "content": "Em falha de submissão ou cancelamento, o draft do novo nome permanece preservado em useFormDraft."
+            }
+          ]
+        },
+        "processing": {
+          "summary": "Carrega a disciplina, verifica estado active e unicidade ignorando o próprio ID.",
+          "steps": [
+            "Busca disciplina via disciplineRepository.findById(disciplineId).",
+            "Confirma que lifecycle é active (isActiveState).",
+            "Checa existsActiveByNormalizedName(newName.normalized, discipline.id).",
+            "Executa discipline.rename(newName), salva no staging e persiste em lote via IPC."
+          ],
+          "details": [
+            {
+              "label": "Guardas e mutação do agregado",
+              "kind": "code",
+              "location": "app/src/application/knowledge/rename-discipline.ts:29-59",
+              "content": "if (!discipline) throw new ApplicationError(\"DISCIPLINE_NOT_FOUND\", ...);\nif (!isActiveState(discipline.lifecycle)) throw new KnowledgeDomainError(\"DISCIPLINE_NOT_ACTIVE\", ...);\nconst exists = await context.disciplineRepository.existsActiveByNormalizedName(newName.normalized, discipline.id);\ndiscipline.rename(newName);"
+            },
+            {
+              "label": "Regra de domínio em Discipline.rename",
+              "kind": "rule",
+              "location": "app/src/domain/knowledge/discipline.ts:62-75",
+              "content": "Apenas disciplinas em estado active podem ser renomeadas. Registra previousName e newName no evento discipline.renamed."
+            }
+          ]
+        },
+        "output": {
+          "summary": "Publica discipline.renamed após commit e retorna o DTO atualizado.",
+          "steps": [
+            "eventBus.publishAll(events) dispara discipline.renamed pós-commit.",
+            "Retorna DisciplineDto com o novo name.",
+            "Store recarrega a lista no filtro atual, mantém a seleção e fecha o modal."
+          ],
+          "details": [
+            {
+              "label": "Evento pós-commit discipline.renamed",
+              "kind": "payload",
+              "location": "app/src/domain/knowledge/knowledge-events.ts:7-12",
+              "content": "{\n  \"type\": \"discipline.renamed\",\n  \"disciplineId\": \"uuid\",\n  \"previousName\": \"Nome Antigo\",\n  \"newName\": \"Nome Novo\"\n}"
+            },
+            {
+              "label": "Atualização de estado na store",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/stores/disciplines-store.ts:166-179",
+              "content": "const updated = await useCases.rename({ disciplineId, name: rawName });\nconst items = await useCases.list({ status: get().filter });"
+            }
+          ]
+        },
+        "exceptions": {
+          "summary": "Falhas abortam a transação e preservam o rascunho no modal.",
+          "steps": [
+            "EMPTY_NODE_NAME / INVALID_IDENTIFIER: entradas inválidas.",
+            "DISCIPLINE_NOT_FOUND: registro inexistente no repositório.",
+            "DISCIPLINE_NOT_ACTIVE: tentativa de renomear disciplina na lixeira.",
+            "DUPLICATE_DISCIPLINE_NAME: conflito com outra disciplina ativa."
+          ],
+          "details": [
+            {
+              "label": "Mapeamento fieldError vs bannerError",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/stores/disciplines-store.ts:181-192",
+              "content": "EMPTY_NODE_NAME e DUPLICATE_DISCIPLINE_NAME -> fieldError.\nDISCIPLINE_NOT_FOUND, DISCIPLINE_NOT_ACTIVE e STORAGE_ERROR -> bannerError."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "trash-discipline",
+      "name": "TrashDiscipline",
+      "summary": "Move uma disciplina ativa para a lixeira (soft delete reversível) atribuindo um TrashBatchId e timestamp ISO.",
+      "entrypoint": "app/src/application/knowledge/trash-discipline.ts:trashDiscipline",
+      "stages": {
+        "input": {
+          "summary": "Recebe disciplineId e prepara metadados de lote e data/hora.",
+          "steps": [
+            "Usuário confirma a ação no TrashDisciplineModal.",
+            "trashDiscipline valida disciplineId, gera TrashBatchId via IdGenerator e lê trashedAt via Clock.nowIso()."
+          ],
+          "details": [
+            {
+              "label": "Assinatura e contrato de entrada (TS)",
+              "kind": "code",
+              "location": "app/src/application/knowledge/trash-discipline.ts:19-30",
+              "content": "export interface TrashDisciplineInput {\n  readonly disciplineId: string;\n}\n\nconst disciplineId = DisciplineId.create(input.disciplineId);\nconst batchId = TrashBatchId.create(deps.idGenerator.nextId());\nconst trashedAt = deps.clock.nowIso();"
+            },
+            {
+              "label": "Modal de confirmação (UI)",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/components/TrashDisciplineModal.tsx:33-41",
+              "content": "Fecha apenas quando onConfirm() resolve true; em erro permanece aberto exibindo ErrorBanner."
+            }
+          ]
+        },
+        "processing": {
+          "summary": "Transiciona o ciclo de vida de active para trashed dentro da transação.",
+          "steps": [
+            "Busca disciplina por ID via disciplineRepository.findById(disciplineId).",
+            "Executa discipline.moveToTrash(batchId, trashedAt).",
+            "Salva no staging e efetiva no SQLite via save_disciplines_batch."
+          ],
+          "details": [
+            {
+              "label": "Transição de estado do ciclo de vida",
+              "kind": "rule",
+              "location": "app/src/domain/knowledge/lifecycle-state.ts:47-58",
+              "content": "transitionToTrashed exige status === 'active' e trashedAt não vazio; caso contrário lança INVALID_LIFECYCLE_TRANSITION ou INVALID_TRASH_TIMESTAMP."
+            },
+            {
+              "label": "Persistência no Use Case",
+              "kind": "code",
+              "location": "app/src/application/knowledge/trash-discipline.ts:32-47",
+              "content": "discipline.moveToTrash(batchId, trashedAt);\nawait context.disciplineRepository.save(discipline);\nreturn { dto: toDisciplineDto(discipline), events: discipline.pullDomainEvents() };"
+            }
+          ]
+        },
+        "output": {
+          "summary": "Publica discipline.trashed após commit e retorna o DTO com status trashed.",
+          "steps": [
+            "eventBus.publishAll(events) emite discipline.trashed com batchId e trashedAt.",
+            "Retorna DisciplineDto com status: 'trashed', trashedAt e trashBatchId preenchidos.",
+            "Store recarrega a lista do filtro atual e fecha o modal."
+          ],
+          "details": [
+            {
+              "label": "Evento pós-commit discipline.trashed",
+              "kind": "payload",
+              "location": "app/src/domain/knowledge/knowledge-events.ts:14-19",
+              "content": "{\n  \"type\": \"discipline.trashed\",\n  \"disciplineId\": \"uuid\",\n  \"batchId\": \"batch-uuid\",\n  \"trashedAt\": \"2026-12-25T12:00:00.000Z\"\n}"
+            },
+            {
+              "label": "Payload do DisciplineDto (trashed)",
+              "kind": "payload",
+              "location": "app/src/application/knowledge/discipline-dto.ts:11-20",
+              "content": "{\n  \"id\": \"uuid\",\n  \"name\": \"Direito Constitucional\",\n  \"status\": \"trashed\",\n  \"trashedAt\": \"2026-12-25T12:00:00.000Z\",\n  \"trashBatchId\": \"batch-uuid\"\n}"
+            }
+          ]
+        },
+        "exceptions": {
+          "summary": "Bloqueia envio inválido ou disciplina inexistente sem emitir eventos.",
+          "steps": [
+            "INVALID_IDENTIFIER: disciplineId ou batchId vazio.",
+            "DISCIPLINE_NOT_FOUND: disciplina não encontrada.",
+            "INVALID_LIFECYCLE_TRANSITION: disciplina já está na lixeira.",
+            "INVALID_TRASH_TIMESTAMP: timestamp vazio retornado pelo Clock."
+          ],
+          "details": [
+            {
+              "label": "Tratamento de erro na store",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/stores/disciplines-store.ts:212-217",
+              "content": "Qualquer erro em trashDiscipline define isSubmitting: false e bannerError via mapDisciplineErrorToKey(error)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "restore-discipline",
+      "name": "RestoreDiscipline",
+      "summary": "Restaura atomicamente todas as disciplinas do mesmo lote de lixeira (trashBatchId) após validar ausência de conflitos de nome.",
+      "entrypoint": "app/src/application/knowledge/restore-discipline.ts:restoreDiscipline",
+      "stages": {
+        "input": {
+          "summary": "Recebe o disciplineId do item alvo na lixeira.",
+          "steps": [
+            "UI aciona restoreDiscipline(disciplineId) na aba da lixeira.",
+            "restoreDiscipline converte o valor em DisciplineId."
+          ],
+          "details": [
+            {
+              "label": "Assinatura e contrato de entrada (TS)",
+              "kind": "code",
+              "location": "app/src/application/knowledge/restore-discipline.ts:17-25",
+              "content": "export interface RestoreDisciplineInput {\n  readonly disciplineId: string;\n}\n\nexport async function restoreDiscipline(\n  deps: RestoreDisciplineDeps,\n  input: RestoreDisciplineInput,\n): Promise<DisciplineDto>"
+            }
+          ]
+        },
+        "processing": {
+          "summary": "Reúne todos os membros do mesmo trashBatchId, valida unicidade e restaura em transação única.",
+          "steps": [
+            "Carrega disciplina alvo e confirma lifecycle trashed (isTrashedState).",
+            "Busca todos os membros do lote via findByTrashBatchId(target.lifecycle.batchId).",
+            "Valida que não há nomes normalizados duplicados dentro do lote nem conflito com disciplinas ativas.",
+            "Restaura cada disciplina (discipline.restore()), salva no staging e efetiva em lote via IPC."
+          ],
+          "details": [
+            {
+              "label": "Validação de conflitos no lote",
+              "kind": "rule",
+              "location": "app/src/application/knowledge/restore-discipline.ts:51-72",
+              "content": "Usa seenNormalizedNames (Set) para evitar duplicidade interna no lote e existsActiveByNormalizedName para evitar colisão com disciplinas ativas."
+            },
+            {
+              "label": "IPC Rust find_disciplines_by_trash_batch",
+              "kind": "ui_ipc",
+              "location": "app/src-tauri/src/commands/disciplines.rs:76-82",
+              "content": "Invoca discipline_store::find_disciplines_by_trash_batch(&conn, &batch_id) para carregar todo o lote."
+            }
+          ]
+        },
+        "output": {
+          "summary": "Publica um evento discipline.restored para cada item do lote e retorna o DTO do alvo.",
+          "steps": [
+            "eventBus.publishAll(events) publica discipline.restored para cada disciplina restaurada.",
+            "Retorna DisciplineDto do item alvo com status: 'active' e campos de lixeira nulos.",
+            "Store recarrega a lista do filtro atual."
+          ],
+          "details": [
+            {
+              "label": "Evento pós-commit discipline.restored",
+              "kind": "payload",
+              "location": "app/src/domain/knowledge/knowledge-events.ts:21-25",
+              "content": "{\n  \"type\": \"discipline.restored\",\n  \"disciplineId\": \"uuid\",\n  \"batchId\": \"batch-uuid\"\n}"
+            },
+            {
+              "label": "Retorno alvo do lote",
+              "kind": "code",
+              "location": "app/src/application/knowledge/restore-discipline.ts:74-90",
+              "content": "Acumula allEvents de todos os membros do lote e retorna toDisciplineDto(restoredTarget)."
+            }
+          ]
+        },
+        "exceptions": {
+          "summary": "Qualquer conflito de nome ou estado inválido reverte a restauração inteira do lote.",
+          "steps": [
+            "DISCIPLINE_NOT_FOUND: alvo não localizado.",
+            "DISCIPLINE_NOT_TRASHED: alvo não está na lixeira.",
+            "DUPLICATE_DISCIPLINE_NAME: conflito dentro do próprio lote ou com disciplina ativa existente.",
+            "INVALID_LIFECYCLE_TRANSITION: transição inválida no agregado."
+          ],
+          "details": [
+            {
+              "label": "Tratamento de erro na store",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/stores/disciplines-store.ts:238-243",
+              "content": "Define isSubmitting: false e bannerError via mapDisciplineErrorToKey(error)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "list-disciplines",
+      "name": "ListDisciplines",
+      "summary": "Consulta disciplinas filtradas por status de ciclo de vida (active por padrão ou trashed) e projeta para DisciplineDto.",
+      "entrypoint": "app/src/application/knowledge/list-disciplines.ts:listDisciplines",
+      "stages": {
+        "input": {
+          "summary": "Recebe status opcional (padrão 'active').",
+          "steps": [
+            "DisciplinesPage chama loadDisciplines() na montagem ou setFilter(status) ao trocar de aba.",
+            "listDisciplines assume status = input.status ?? 'active'."
+          ],
+          "details": [
+            {
+              "label": "Assinatura e contrato de entrada (TS)",
+              "kind": "code",
+              "location": "app/src/application/knowledge/list-disciplines.ts:11-22",
+              "content": "export interface ListDisciplinesInput {\n  readonly status?: LifecycleStatus;\n}\n\nexport async function listDisciplines(\n  deps: ListDisciplinesDeps,\n  input: ListDisciplinesInput = {},\n): Promise<readonly DisciplineDto[]>"
+            }
+          ]
+        },
+        "processing": {
+          "summary": "Consulta o repositório por lifecycle via IPC Tauri/Rust sem abrir transação de escrita.",
+          "steps": [
+            "Chama disciplineRepository.listByLifecycle(status).",
+            "TauriDisciplineRepository invoca list_disciplines no backend Rust.",
+            "Rehidrata cada registro em Discipline e projeta com toDisciplineDto."
+          ],
+          "details": [
+            {
+              "label": "IPC Tauri list_disciplines",
+              "kind": "ui_ipc",
+              "location": "app/src/infrastructure/knowledge/tauri-discipline-ipc.ts:104-112",
+              "content": "await invoke<DisciplineRecord[]>(\"list_disciplines\", { status: status ?? null });"
+            },
+            {
+              "label": "Command Rust list_disciplines",
+              "kind": "code",
+              "location": "app/src-tauri/src/commands/disciplines.rs:20-26",
+              "content": "discipline_store::list_disciplines(&conn, status.as_deref())"
+            }
+          ]
+        },
+        "output": {
+          "summary": "Retorna lista imutável de DisciplineDto e atualiza a store com proteção contra race conditions.",
+          "steps": [
+            "Retorna readonly DisciplineDto[].",
+            "Store compara requestSeq com loadSeq para descartar respostas obsoletas.",
+            "Atualiza items, filter e mantém/seleciona o primeiro item disponível."
+          ],
+          "details": [
+            {
+              "label": "Proteção contra respostas fora de ordem",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/stores/disciplines-store.ts:86-102",
+              "content": "const requestSeq = ++loadSeq;\n...\nif (requestSeq !== loadSeq) return;"
+            }
+          ]
+        },
+        "exceptions": {
+          "summary": "Erros de leitura IPC/SQLite são mapeados e exibidos no banner da página.",
+          "steps": [
+            "mapIpcError converte erros desconhecidos em InfrastructureError('STORAGE_ERROR').",
+            "Store define isLoading: false e bannerError via mapDisciplineErrorToKey(error)."
+          ],
+          "details": [
+            {
+              "label": "Mapeamento de erros na store",
+              "kind": "ui_ipc",
+              "location": "app/src/presentation/stores/disciplines-store.ts:103-112",
+              "content": "set({ isLoading: false, bannerError: mapDisciplineErrorToKey(error) });"
+            },
+            {
+              "label": "Normalização de erro IPC",
+              "kind": "code",
+              "location": "app/src/infrastructure/knowledge/tauri-discipline-ipc.ts:71-100",
+              "content": "mapIpcError preserva KnowledgeDomainError/ApplicationError conhecidos e encapsula falhas inesperadas em InfrastructureError(\"STORAGE_ERROR\", ...)."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
