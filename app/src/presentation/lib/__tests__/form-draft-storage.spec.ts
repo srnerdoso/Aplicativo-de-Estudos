@@ -104,6 +104,32 @@ describe("form-draft-storage", () => {
     expect(writeFormDraft("auth:form", { profile: { refresh_token: "rt-123" } }, { storage })).toBe(
       false,
     );
+
+    // Prefixed and suffixed sensitive keys
+    expect(containsSensitiveField({ geminiApiKey: "sk-gem" })).toBe(true);
+    expect(containsSensitiveField({ gemini_api_key: "sk-gem" })).toBe(true);
+    expect(containsSensitiveField({ syncPassphrase: "p" })).toBe(true);
+    expect(containsSensitiveField({ e2eePassphrase: "p" })).toBe(true);
+    expect(containsSensitiveField({ newPassword: "pw" })).toBe(true);
+    expect(containsSensitiveField({ bearerToken: "bt" })).toBe(true);
+    expect(containsSensitiveField({ googleAccessToken: "gt" })).toBe(true);
+    expect(containsSensitiveField({ apiSecret: "sec" })).toBe(true);
+    expect(containsSensitiveField({ rsaPrivateKey: "pk" })).toBe(true);
+
+    // Benign token-like keys are allowed
+    expect(containsSensitiveField({ maxTokens: 1024 })).toBe(false);
+    expect(containsSensitiveField({ tokenizer: "bpe" })).toBe(false);
+    expect(writeFormDraft("settings:ai", { maxTokens: 1024 }, { storage })).toBe(true);
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles circular references safely without throwing", () => {
+    const storage = createMemoryStorage();
+    const circular: Record<string, unknown> = { name: "Loop" };
+    circular.self = circular;
+
+    expect(containsSensitiveField(circular)).toBe(false);
+    expect(writeFormDraft("discipline:circular", circular, { storage })).toBe(false);
     expect(storage.setItem).not.toHaveBeenCalled();
   });
 
@@ -137,12 +163,14 @@ describe("form-draft-storage", () => {
     expect(() => clearFormDraft("discipline:create", { storage: throwingStorage })).not.toThrow();
   });
 
-  it("clears corrupt JSON, ignores version mismatches, and rejects invalid shapes", () => {
+  it("clears corrupt JSON, ignores non-envelopes, version mismatches, and invalid shapes", () => {
     const corruptKey = `${DRAFT_STORAGE_KEY_PREFIX}corrupt`;
+    const nonEnvelopeKey = `${DRAFT_STORAGE_KEY_PREFIX}non-envelope`;
     const mismatchKey = `${DRAFT_STORAGE_KEY_PREFIX}mismatch`;
     const invalidKey = `${DRAFT_STORAGE_KEY_PREFIX}invalid`;
     const storage = createMemoryStorage({
       [corruptKey]: "{not-valid-json",
+      [nonEnvelopeKey]: "{}",
       [mismatchKey]: JSON.stringify({ version: DRAFT_STORAGE_VERSION + 1, data: { name: "Old" } }),
       [invalidKey]: JSON.stringify({ version: DRAFT_STORAGE_VERSION, data: { name: 42 } }),
     });
@@ -150,6 +178,7 @@ describe("form-draft-storage", () => {
     expect(readFormDraft("corrupt", { storage, validate: isNameDraft })).toBeNull();
     expect(storage.removeItem).toHaveBeenCalledWith(corruptKey);
 
+    expect(readFormDraft("non-envelope", { storage, validate: isNameDraft })).toBeNull();
     expect(readFormDraft("mismatch", { storage, validate: isNameDraft })).toBeNull();
     expect(readFormDraft("invalid", { storage, validate: isNameDraft })).toBeNull();
   });
@@ -189,6 +218,17 @@ describe("form-draft-storage", () => {
       storage,
     });
     expect(reopened).toEqual({ value: { name: "Edited Draft" }, isDraftRestored: true });
+
+    // Editing an already-restored draft preserves isDraftRestored
+    const editedRestored = updateDraftState({
+      draftKey: "discipline:rename:1",
+      initialValue: initial,
+      nextValue: { name: "Edited Draft 2" },
+      currentIsRestored: reopened.isDraftRestored,
+      isEqual,
+      storage,
+    });
+    expect(editedRestored).toEqual({ value: { name: "Edited Draft 2" }, isDraftRestored: true });
 
     // Reverting to initial value clears storage so reopen does not show restored banner
     const reverted = updateDraftState({

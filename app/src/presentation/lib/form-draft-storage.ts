@@ -12,32 +12,30 @@ interface DraftEnvelope<T> {
   readonly data: T;
 }
 
-const SENSITIVE_KEY_TOKENS = new Set([
+const SENSITIVE_KEY_SUBSTRINGS = [
   "apikey",
-  "token",
-  "accesstoken",
-  "refreshtoken",
-  "idtoken",
   "secret",
-  "clientsecret",
   "password",
   "passwd",
   "passphrase",
   "credential",
-  "credentials",
   "authorization",
   "privatekey",
   "sessionid",
   "cookie",
   "authheader",
-]);
+] as const;
 
 function normalizeKey(key: string): string {
   return key.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 function isSensitiveKeyName(key: string): boolean {
-  return SENSITIVE_KEY_TOKENS.has(normalizeKey(key));
+  const normalized = normalizeKey(key);
+  if (normalized === "token" || normalized.endsWith("token")) {
+    return true;
+  }
+  return SENSITIVE_KEY_SUBSTRINGS.some((token) => normalized.includes(token));
 }
 
 export function containsSensitiveField(value: unknown, seen = new WeakSet<object>()): boolean {

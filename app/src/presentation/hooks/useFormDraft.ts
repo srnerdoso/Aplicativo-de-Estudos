@@ -4,7 +4,7 @@ import {
   createInitialDraftState,
   discardDraftState,
   type DraftStorageAdapter,
-  updateDraftState,
+  writeFormDraft,
 } from "../lib/form-draft-storage";
 
 export interface UseFormDraftOptions<T> {
@@ -44,16 +44,17 @@ export function useFormDraft<T>({
 
   const setValue = useCallback(
     (next: T) => {
-      setState((current) =>
-        updateDraftState({
-          draftKey,
-          initialValue,
-          nextValue: next,
-          currentIsRestored: current.isDraftRestored,
-          isEqual,
-          storage,
-        }),
-      );
+      if (isEqual(next, initialValue)) {
+        clearFormDraft(draftKey, { storage });
+        setState({ value: next, isDraftRestored: false });
+        return;
+      }
+
+      writeFormDraft(draftKey, next, { storage });
+      setState((current) => ({
+        value: next,
+        isDraftRestored: current.isDraftRestored,
+      }));
     },
     [draftKey, initialValue, isEqual, storage],
   );

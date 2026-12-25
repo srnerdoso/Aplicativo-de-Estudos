@@ -149,7 +149,7 @@ export function DisciplineFormModal({
                 <span>{t("disciplines.form.draftRestored")}</span>
                 <button
                   type="button"
-                  className="bg-transparent border-0 p-0 text-[12px] font-medium text-accent-structural underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                  className="bg-transparent border-0 p-0 text-[12px] font-medium text-text-secondary hover:text-text-primary underline underline-offset-2 cursor-pointer disabled:opacity-50"
                   disabled={isSubmitting}
                   onClick={() => {
                     discardDraft();
