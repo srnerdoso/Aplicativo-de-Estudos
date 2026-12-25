@@ -5,14 +5,15 @@ description: Gera e atualiza visualizações HTML standalone de fluxos de módul
 
 # StudyApp Flow Visualizer (`docs/flows/`)
 
-Esta skill gera visualizações HTML interativas e standalone (sem servidor, abre via `file://`) com **1 aba por Use Case de aplicação** e **4 estágios clicáveis** (`Entrada` → `Processamento` → `Saída` → `Exceções`).
+Esta skill gera visualizações HTML interativas e standalone (sem servidor, abre via `file://`) com **1 aba por Use Case de aplicação**, alternância **`Grafo` | `Lista`**, e **4 estágios** (`Entrada` → `Processamento` → `Saída` → `Exceções`).
 
 ## Princípios
 
 1. **Código via GitNexus é a fonte da verdade:** extraia o fluxo real do código em `app/src/` (e `app/src-tauri/` se houver IPC), sem copiar textos longos de `docs/StudyApp/`.
 2. **Arquivo único de dados por módulo:** edite apenas `docs/flows/data/<modulo>.json` seguindo `docs/flows/schema.json`.
-3. **Progressive Disclosure:** mantenha `summary` e `steps` curtos e diretos (uma informação por vez); coloque `arquivo:linha`, payloads, invariantes e detalhes de UI/IPC em `details[]` (recolhidos por padrão).
-4. **Isolamento:** nunca altere `docs/StudyApp/` ao gerar fluxos HTML.
+3. **Progressive Disclosure:** mantenha `summary`, `steps` e os cards do grafo curtos e diretos; coloque `arquivo:linha`, payloads, invariantes e detalhes de UI/IPC em `details[]` (recolhíveis no inspetor lateral).
+4. **Grafo direcionado (recomendado):** preencha `graph: { nodes, edges }` em cada Use Case ligando o caminho feliz (`kind: "flow"`) e ramificando exceções (`kind: "exception"`) a partir do nó exato onde ocorrem. Se `graph` for omitido, o template deriva um grafo automaticamente a partir de `stages`.
+5. **Isolamento:** nunca altere `docs/StudyApp/` ao gerar fluxos HTML.
 
 ## Fluxo de Execução
 
@@ -22,7 +23,7 @@ Esta skill gera visualizações HTML interativas e standalone (sem servidor, abr
 2. **Escreva ou atualize `docs/flows/data/<modulo>.json`:**
    - Respeite `docs/flows/schema.json`:
      - `module`: `slug` (kebab-case), `name`, `summary`, `sourceRef` (branch ou commit curto), `updatedAt` (`YYYY-MM-DD`).
-     - `useCases[]`: 1 item por Use Case de aplicação, com `stages.input`, `stages.processing`, `stages.output` e `stages.exceptions`.
+     - `useCases[]`: 1 item por Use Case de aplicação, com `stages` (`input`, `processing`, `output`, `exceptions`) e `graph` (`nodes[]` com `id`, `code`, `title`, `summary`, `stage`, `details[]`; `edges[]` com `from`, `to`, `kind`: `"flow" | "exception"`).
      - Em cada `detail`: `kind` ∈ `code` | `payload` | `rule` | `ui_ipc`, com `location` (`caminho/arquivo.ts:linha`) quando aplicável.
 3. **Gere o HTML standalone:**
    ```powershell
