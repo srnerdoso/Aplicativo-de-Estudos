@@ -143,7 +143,6 @@ export function AppShell({
           </div>
 
           <nav
-            id="app-sidebar-nav"
             className={cn(
               "flex flex-col gap-1",
               sidebarCollapsed && "w-full items-center",

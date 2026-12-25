@@ -4,6 +4,7 @@ import {
   createInitialDraftState,
   discardDraftState,
   type DraftStorageAdapter,
+  syncDraftInitialValue,
   writeFormDraft,
 } from "../lib/form-draft-storage";
 
@@ -34,11 +35,18 @@ export function useFormDraft<T>({
     createInitialDraftState({ draftKey, initialValue, validate, isEqual, storage }),
   );
   const [prevKey, setPrevKey] = useState(draftKey);
+  const [prevInitialValue, setPrevInitialValue] = useState(initialValue);
 
   if (prevKey !== draftKey) {
     setPrevKey(draftKey);
+    setPrevInitialValue(initialValue);
     setState(
       createInitialDraftState({ draftKey, initialValue, validate, isEqual, storage }),
+    );
+  } else if (!isEqual(prevInitialValue, initialValue)) {
+    setPrevInitialValue(initialValue);
+    setState((current) =>
+      syncDraftInitialValue(current, prevInitialValue, initialValue, isEqual),
     );
   }
 
