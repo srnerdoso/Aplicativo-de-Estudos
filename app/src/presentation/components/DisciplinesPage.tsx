@@ -190,7 +190,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
                     <button
                       type="button"
                       className={cn(
-                        "flex items-center justify-between gap-3 w-full px-4 py-[14px] border-none border-l-[length:var(--bar-width)] border-l-transparent bg-transparent text-left cursor-pointer hover:bg-bg-primary",
+                        "flex items-center justify-between gap-3 w-full px-4 py-[14px] border-0 border-l-[length:var(--bar-width)] border-l-transparent bg-transparent text-left cursor-pointer hover:bg-bg-primary",
                         isSelected &&
                           "bg-accent-structural-tint border-l-accent-structural",
                       )}
