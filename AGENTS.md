@@ -29,12 +29,14 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 3. **Segregação SQLite:** 14 tabelas primárias sincronizam; 3 derivadas (`RN-21`) são locais.
 4. **Imutabilidade de Simulados:** `QuestionSnapshot` congelado na `Attempt`; revisões append-only em `answer_revisions`.
 5. **Segurança e IA:** `AntiSpoilerPolicy` (`AI-03`), `StagedOperation` (`AI-05`) e segredos no OS Keyring (`SEC-01`).
+6. **Dependências da Stack:** verifique `app/package.json` e `app/src-tauri/Cargo.toml` antes de codificar; proibido fallback silencioso para dependências oficiais ausentes (pare e peça aprovação ao Coordinator/usuário).
 
 ---
 
 ## 4. Contexto Sob Demanda
 
 * **Código (`app/src/**`, `app/src-tauri/**`):** `.agents/rules/architecture-and-ddd.md` e `.agents/rules/testing.md` *(carregadas via glob)*.
+* **Dependências e Stack / Fallbacks:** `.agents/rules/dependencies-and-stack.md` *(sob demanda)*.
 * **Git / Branches / PRs / PR Artifacts:** `.agents/rules/git-workflow.md` *(sob demanda)*.
 * **Documentação Markdown / Wikilinks / Mermaid:** `.agents/rules/documentation-conventions.md` *(sob demanda)*.
 * **Skills:** `studyapp-spec-navigator` (specs/BCs/matrizes) • `studyapp-domain-builder` (TDD) • `studyapp-docs-auditor` (auditoria de `docs/StudyApp/`).
