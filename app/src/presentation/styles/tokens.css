@@ -1,4 +1,40 @@
+@import "tailwindcss";
+
 /* Swiss Editorial Design Tokens — Light (Papel Técnico) & Dark (Grafite de Bancada) */
+
+@theme inline {
+  --color-bg-primary: var(--bg-primary);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-elevated: var(--bg-elevated);
+
+  --color-border-hairline: var(--border-hairline);
+  --color-border-strong: var(--border-strong);
+
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+
+  --color-accent-structural: var(--accent-structural);
+  --color-accent-structural-tint: var(--accent-structural-tint);
+  --color-accent-focal: var(--accent-focal);
+  --color-accent-focal-hover: var(--accent-focal-hover);
+  --color-accent-focal-tint: var(--accent-focal-tint);
+  --color-accent-focal-text: var(--accent-focal-text);
+
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-text: var(--danger-text);
+  --color-success: var(--success);
+
+  --color-backdrop: var(--backdrop);
+
+  --font-serif: var(--font-serif);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-sm: var(--radius-sm);
+}
 
 :root {
   color-scheme: light;
@@ -87,34 +123,36 @@
   --backdrop: rgba(10, 11, 10, 0.68);
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 
-html,
-body,
-#root {
-  margin: 0;
-  padding: 0;
-  min-height: 100%;
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-}
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
 
-button,
-input {
-  font: inherit;
-  color: inherit;
-}
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
 
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--accent-structural);
-  outline-offset: 2px;
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--accent-structural);
+    outline-offset: 2px;
+  }
 }
