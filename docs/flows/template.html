@@ -7,6 +7,7 @@
   <style>
     :root {
       --bg-canvas: #0d1117;
+      --bg-canvas-dark: #090d13;
       --bg-surface: #161b22;
       --bg-elevated: #21262d;
       --border-default: #30363d;
@@ -31,57 +32,78 @@
       background: var(--bg-canvas);
       color: var(--text-primary);
       font-family: var(--font-sans);
-      line-height: 1.55;
+      line-height: 1.5;
       min-height: 100vh;
     }
 
-    .page {
-      max-width: 1040px;
-      margin: 0 auto;
-      padding: 28px 20px 64px;
-    }
-
-    /* Header */
+    /* Header Bar */
     .header {
+      background: var(--bg-surface);
       border-bottom: 1px solid var(--border-default);
-      padding-bottom: 18px;
-      margin-bottom: 20px;
-    }
-
-    .header-top {
+      padding: 16px 28px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 6px;
+      gap: 14px;
     }
 
     .title {
-      font-size: 1.5rem;
+      font-size: 1.25rem;
       font-weight: 600;
       letter-spacing: -0.01em;
     }
 
-    .meta-badges {
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 0.82rem;
+      margin-top: 2px;
+    }
+
+    .header-controls {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      align-items: center;
+      gap: 10px;
     }
 
     .badge {
       font-family: var(--font-mono);
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       color: var(--text-secondary);
-      background: var(--bg-surface);
-      border: 1px solid var(--border-default);
+      background: rgba(139, 148, 158, 0.12);
+      border: 1px solid rgba(139, 148, 158, 0.35);
       border-radius: 999px;
       padding: 2px 10px;
     }
 
-    .subtitle {
+    .view-toggle {
+      display: inline-flex;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 4px;
+    }
+
+    .toggle-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
       color: var(--text-secondary);
-      font-size: 0.94rem;
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .toggle-btn.active {
+      background: rgba(88, 166, 255, 0.16);
+      border-color: rgba(88, 166, 255, 0.5);
+      color: var(--accent-blue);
+      font-weight: 600;
     }
 
     /* Use Case Tabs */
@@ -89,24 +111,22 @@
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+      padding: 10px 28px;
+      background: var(--bg-canvas);
       border-bottom: 1px solid var(--border-default);
-      margin-bottom: 22px;
     }
 
     .tab-btn {
       appearance: none;
       background: transparent;
       border: 1px solid transparent;
-      border-bottom: 2px solid transparent;
       color: var(--text-secondary);
       cursor: pointer;
       font-family: var(--font-sans);
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       font-weight: 500;
-      padding: 10px 14px;
-      margin-bottom: -1px;
-      border-radius: 6px 6px 0 0;
-      transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+      padding: 7px 14px;
+      border-radius: 6px;
     }
 
     .tab-btn:hover {
@@ -117,180 +137,185 @@
     .tab-btn.active {
       color: var(--text-primary);
       font-weight: 600;
-      border-bottom-color: var(--accent-blue);
       background: var(--bg-surface);
+      border-color: rgba(88, 166, 255, 0.65);
     }
 
-    /* Use Case Banner */
-    .uc-header {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius);
-      padding: 16px 18px;
-      margin-bottom: 18px;
+    /* Main Workspace */
+    .workspace {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
     }
 
-    .uc-title-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 4px;
-    }
-
-    .uc-name {
-      font-size: 1.15rem;
-      font-weight: 600;
-    }
-
-    .uc-entry {
-      font-family: var(--font-mono);
-      font-size: 0.78rem;
-      color: var(--accent-blue);
-    }
-
-    .uc-summary {
-      color: var(--text-secondary);
-      font-size: 0.92rem;
-    }
-
-    /* 4-Stage Pipeline */
-    .pipeline {
+    /* Graph Split Layout */
+    .graph-layout {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-      margin-bottom: 18px;
+      grid-template-columns: minmax(0, 1fr) 420px;
+      gap: 18px;
+      align-items: start;
     }
 
-    @media (max-width: 720px) {
-      .pipeline {
-        grid-template-columns: repeat(2, 1fr);
+    @media (max-width: 1040px) {
+      .graph-layout {
+        grid-template-columns: 1fr;
       }
     }
 
-    .stage-btn {
-      appearance: none;
-      text-align: left;
-      background: var(--bg-surface);
+    .graph-pane {
+      background: var(--bg-canvas-dark);
       border: 1px solid var(--border-default);
-      border-radius: var(--radius);
-      padding: 12px 14px;
-      cursor: pointer;
-      color: var(--text-primary);
-      transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+      border-radius: 10px;
+      overflow: hidden;
     }
 
-    .stage-btn:hover {
+    .graph-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-muted);
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .stage-pill {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      border-radius: 999px;
+      padding: 2px 10px;
+      border: 1px solid;
+    }
+
+    .pill-input { color: var(--accent-blue); background: rgba(88, 166, 255, 0.14); border-color: rgba(88, 166, 255, 0.45); }
+    .pill-processing { color: var(--accent-purple); background: rgba(188, 140, 255, 0.14); border-color: rgba(188, 140, 255, 0.45); }
+    .pill-output { color: var(--accent-green); background: rgba(63, 185, 80, 0.14); border-color: rgba(63, 185, 80, 0.45); }
+    .pill-exceptions { color: var(--accent-red); background: rgba(248, 81, 73, 0.14); border-color: rgba(248, 81, 73, 0.45); }
+
+    .graph-hint {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .graph-scroll {
+      overflow: auto;
+      padding: 20px;
+    }
+
+    .graph-stage {
+      position: relative;
+      min-height: 420px;
+    }
+
+    .graph-edges {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .graph-node {
+      position: absolute;
+      width: 248px;
+      background: var(--bg-surface);
+      border: 1px solid var(--node-border, var(--border-default));
+      border-radius: 8px;
+      padding: 12px 14px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .graph-node:hover {
       background: var(--bg-elevated);
     }
 
-    .stage-btn.active {
-      background: var(--accent-blue-bg);
-      border-color: var(--stage-accent, var(--accent-blue));
+    .graph-node.selected {
+      background: var(--bg-elevated);
+      border-width: 2px;
+      border-color: var(--node-accent, var(--accent-blue));
+      box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.12);
     }
 
-    .stage-step-num {
-      display: block;
+    .graph-node[data-stage="input"] { --node-accent: var(--accent-blue); --node-border: rgba(88, 166, 255, 0.45); }
+    .graph-node[data-stage="processing"] { --node-accent: var(--accent-purple); --node-border: rgba(188, 140, 255, 0.45); }
+    .graph-node[data-stage="output"] { --node-accent: var(--accent-green); --node-border: rgba(63, 185, 80, 0.45); }
+    .graph-node[data-stage="exceptions"] { --node-accent: var(--accent-red); --node-border: rgba(248, 81, 73, 0.45); }
+
+    .node-head {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .node-code {
       font-family: var(--font-mono);
       font-size: 0.72rem;
-      color: var(--text-secondary);
-      margin-bottom: 2px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      font-weight: 700;
+      color: var(--node-accent);
     }
 
-    .stage-label {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.95rem;
+    .node-title {
+      font-size: 0.85rem;
       font-weight: 600;
+      word-break: break-word;
     }
 
-    .stage-count {
-      font-family: var(--font-mono);
+    .node-summary {
       font-size: 0.75rem;
       color: var(--text-secondary);
-      background: var(--bg-canvas);
-      border: 1px solid var(--border-default);
-      border-radius: 999px;
-      padding: 1px 7px;
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
 
-    .stage-btn[data-stage="input"] { --stage-accent: var(--accent-blue); }
-    .stage-btn[data-stage="processing"] { --stage-accent: var(--accent-purple); }
-    .stage-btn[data-stage="output"] { --stage-accent: var(--accent-green); }
-    .stage-btn[data-stage="exceptions"] { --stage-accent: var(--accent-red); }
-
-    /* Active Stage Panel */
-    .stage-panel {
+    /* Inspector Pane */
+    .inspector-pane {
       background: var(--bg-surface);
       border: 1px solid var(--border-default);
-      border-radius: var(--radius);
+      border-radius: 10px;
       padding: 20px;
-      animation: fadeIn 0.18s ease;
+      position: sticky;
+      top: 16px;
     }
 
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(3px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .stage-panel-title {
-      font-size: 1.05rem;
+    .inspector-title {
+      font-size: 1.15rem;
       font-weight: 600;
-      margin-bottom: 6px;
+      margin: 12px 0 6px;
     }
 
-    .stage-panel-summary {
+    .inspector-summary {
       color: var(--text-secondary);
-      font-size: 0.93rem;
+      font-size: 0.88rem;
       margin-bottom: 16px;
     }
 
-    .steps-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 18px;
+    .divider {
+      height: 1px;
+      background: var(--border-muted);
+      margin: 14px 0;
     }
 
-    .step-item {
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
-      background: var(--bg-canvas);
-      border: 1px solid var(--border-muted);
-      border-radius: 6px;
-      padding: 10px 12px;
-      font-size: 0.92rem;
-    }
-
-    .step-index {
+    .section-label {
       font-family: var(--font-mono);
-      font-size: 0.78rem;
-      color: var(--accent-blue);
-      min-width: 22px;
-      padding-top: 2px;
-    }
-
-    .empty-state {
-      color: var(--text-secondary);
-      font-size: 0.9rem;
-      font-style: italic;
-      padding: 8px 0 14px;
-    }
-
-    /* Progressive Disclosure Details */
-    .details-section-title {
-      font-size: 0.78rem;
-      font-family: var(--font-mono);
+      font-size: 0.72rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-secondary);
-      margin-bottom: 8px;
+      margin-bottom: 10px;
     }
 
     .details-stack {
@@ -315,16 +340,13 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 0.88rem;
+      font-size: 0.84rem;
       font-weight: 500;
       user-select: none;
     }
 
     summary::-webkit-details-marker { display: none; }
-
-    summary:hover {
-      background: var(--bg-elevated);
-    }
+    summary:hover { background: var(--bg-elevated); }
 
     .summary-left {
       display: flex;
@@ -334,7 +356,7 @@
 
     .kind-pill {
       font-family: var(--font-mono);
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       padding: 1px 7px;
       border-radius: 999px;
       border: 1px solid var(--border-default);
@@ -348,29 +370,30 @@
 
     .detail-location {
       font-family: var(--font-mono);
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       color: var(--text-secondary);
+      width: 100%;
     }
 
     .detail-body {
       border-top: 1px solid var(--border-muted);
-      padding: 12px;
+      padding: 10px 12px;
       background: var(--code-bg);
     }
 
     .detail-body pre {
       font-family: var(--font-mono);
-      font-size: 0.82rem;
+      font-size: 0.78rem;
       white-space: pre-wrap;
       word-break: break-word;
       color: var(--text-primary);
     }
 
-    /* Footer Navigation */
-    .stage-nav {
+    .nav-row {
       display: flex;
       justify-content: space-between;
-      margin-top: 18px;
+      gap: 8px;
+      margin-top: 16px;
       padding-top: 14px;
       border-top: 1px solid var(--border-muted);
     }
@@ -381,33 +404,141 @@
       border: 1px solid var(--border-default);
       color: var(--text-primary);
       border-radius: 6px;
-      padding: 7px 14px;
-      font-size: 0.85rem;
+      padding: 7px 12px;
+      font-size: 0.8rem;
       cursor: pointer;
     }
 
-    .nav-btn:hover:not(:disabled) {
-      border-color: var(--accent-blue);
+    .nav-btn:hover:not(:disabled) { border-color: var(--accent-blue); }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* List View (preserved) */
+    .list-wrap { max-width: 980px; margin: 0 auto; }
+
+    .uc-header {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      margin-bottom: 16px;
     }
 
-    .nav-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
+    .uc-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 4px;
+    }
+
+    .uc-entry {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--accent-blue);
+    }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 720px) {
+      .pipeline { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stage-btn {
+      appearance: none;
+      text-align: left;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      cursor: pointer;
+      color: var(--text-primary);
+    }
+
+    .stage-btn.active {
+      background: var(--accent-blue-bg);
+      border-color: var(--stage-accent, var(--accent-blue));
+    }
+
+    .stage-btn[data-stage="input"] { --stage-accent: var(--accent-blue); }
+    .stage-btn[data-stage="processing"] { --stage-accent: var(--accent-purple); }
+    .stage-btn[data-stage="output"] { --stage-accent: var(--accent-green); }
+    .stage-btn[data-stage="exceptions"] { --stage-accent: var(--accent-red); }
+
+    .stage-step-num {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    .stage-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    .stage-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .steps-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 14px 0 18px;
+    }
+
+    .step-item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-muted);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+    }
+
+    .step-index {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--accent-blue);
+      min-width: 22px;
+    }
+
+    .empty-state {
+      color: var(--text-secondary);
+      font-size: 0.86rem;
+      font-style: italic;
     }
   </style>
 </head>
 <body>
-  <main class="page" id="app"></main>
+  <div id="app"></div>
 
   <script type="application/json" id="flow-data">/*__FLOW_DATA__*/</script>
   <script>
     (function () {
       const STAGE_ORDER = [
-        { key: "input", num: "01", label: "Entrada" },
-        { key: "processing", num: "02", label: "Processamento" },
-        { key: "output", num: "03", label: "Saída" },
-        { key: "exceptions", num: "04", label: "Exceções" }
+        { key: "input", num: "01", label: "Entrada", color: "#58a6ff" },
+        { key: "processing", num: "02", label: "Processamento", color: "#bc8cff" },
+        { key: "output", num: "03", label: "Saída", color: "#3fb950" },
+        { key: "exceptions", num: "04", label: "Exceções", color: "#f85149" }
       ];
+
+      const STAGE_MAP = Object.fromEntries(STAGE_ORDER.map((s) => [s.key, s]));
 
       const KIND_LABELS = {
         code: "código",
@@ -425,63 +556,262 @@
           .replace(/'/g, "&#39;");
       }
 
+      function deriveGraphFromStages(uc) {
+        if (uc.graph && Array.isArray(uc.graph.nodes) && uc.graph.nodes.length > 0) {
+          return uc.graph;
+        }
+        const nodes = [];
+        const edges = [];
+        let stepNum = 1;
+        let lastHappyId = null;
+
+        for (const stageKey of ["input", "processing", "output"]) {
+          const st = uc.stages[stageKey];
+          const steps = st.steps && st.steps.length > 0 ? st.steps : [st.summary];
+          steps.forEach((stepText, idx) => {
+            const id = `${stageKey}-${idx + 1}`;
+            const firstToken = stepText.split(/[\s(:.,]/)[0];
+            const title = firstToken && firstToken.length >= 3 ? firstToken : STAGE_MAP[stageKey].label;
+            nodes.push({
+              id,
+              code: String(stepNum++).padStart(2, "0"),
+              title,
+              summary: stepText,
+              stage: stageKey,
+              details: idx === 0 ? st.details || [] : []
+            });
+            if (lastHappyId) {
+              edges.push({ from: lastHappyId, to: id, kind: "flow" });
+            }
+            lastHappyId = id;
+          });
+        }
+
+        const exStage = uc.stages.exceptions;
+        const exSteps = exStage.steps || [];
+        const happyNodes = nodes.filter((n) => n.stage !== "exceptions");
+        exSteps.forEach((exText, idx) => {
+          const id = `exception-${idx + 1}`;
+          const firstToken = exText.split(/[\s(:.,]/)[0];
+          const title = firstToken && firstToken.length >= 3 ? firstToken : `Exceção ${idx + 1}`;
+          nodes.push({
+            id,
+            code: `E${idx + 1}`,
+            title,
+            summary: exText,
+            stage: "exceptions",
+            details: idx === 0 ? exStage.details || [] : []
+          });
+          const anchor = happyNodes[Math.min(idx, happyNodes.length - 1)];
+          if (anchor) {
+            edges.push({ from: anchor.id, to: id, kind: "exception" });
+          }
+        });
+
+        return { nodes, edges };
+      }
+
+      function computeLayout(graph) {
+        const NODE_W = 248;
+        const NODE_H = 104;
+        const GAP_X = 52;
+        const GAP_Y = 48;
+
+        const positions = {};
+        const happyNodes = graph.nodes.filter((n) => n.stage !== "exceptions");
+        const exceptionNodes = graph.nodes.filter((n) => n.stage === "exceptions");
+
+        // Place first 2 input nodes side-by-side when applicable, then flow vertically
+        let row = 0;
+        let col = 0;
+        happyNodes.forEach((node, idx) => {
+          if (idx === 0) {
+            col = 0;
+            row = 0;
+          } else if (idx === 1 && happyNodes[0].stage === "input" && node.stage === "input") {
+            col = 1;
+            row = 0;
+          } else {
+            col = happyNodes.length > 1 && happyNodes[0].stage === "input" && happyNodes[1].stage === "input" ? 1 : 0;
+            row += 1;
+          }
+          positions[node.id] = {
+            x: 20 + col * (NODE_W + GAP_X),
+            y: 16 + row * (NODE_H + GAP_Y)
+          };
+        });
+
+        const usedExRows = new Set();
+        const exCol = (happyNodes.length > 1 && happyNodes[0].stage === "input" && happyNodes[1].stage === "input" ? 2 : 1);
+        exceptionNodes.forEach((exNode) => {
+          const incoming = graph.edges.find((e) => e.to === exNode.id);
+          const sourcePos = incoming && positions[incoming.from] ? positions[incoming.from] : { y: 16 };
+          let y = sourcePos.y;
+          while (usedExRows.has(y)) {
+            y += NODE_H + GAP_Y;
+          }
+          usedExRows.add(y);
+          positions[exNode.id] = {
+            x: 20 + exCol * (NODE_W + GAP_X),
+            y
+          };
+        });
+
+        let maxX = 0;
+        let maxY = 0;
+        Object.values(positions).forEach((p) => {
+          maxX = Math.max(maxX, p.x + NODE_W + 24);
+          maxY = Math.max(maxY, p.y + NODE_H + 24);
+        });
+
+        return { positions, width: maxX, height: maxY, nodeW: NODE_W, nodeH: NODE_H };
+      }
+
       const raw = document.getElementById("flow-data").textContent.trim();
       let data;
       try {
         data = JSON.parse(raw);
       } catch (err) {
         document.getElementById("app").innerHTML =
-          '<p style="color:#f85149">Erro ao carregar dados do fluxo. Gere este arquivo com <code>node docs/flows/build-flow.mjs &lt;modulo&gt;</code>.</p>';
+          '<p style="color:#f85149;padding:24px">Erro ao carregar dados do fluxo. Gere este arquivo com <code>node docs/flows/build-flow.mjs &lt;modulo&gt;</code>.</p>';
         return;
       }
 
       document.title = `StudyApp — Fluxo: ${data.module.name}`;
 
+      let viewMode = "graph";
       let activeUcIndex = 0;
       let activeStageKey = "input";
+      let selectedNodeId = null;
 
-      function render() {
-        const uc = data.useCases[activeUcIndex];
-        const stage = uc.stages[activeStageKey];
-        const stageMeta = STAGE_ORDER.find((s) => s.key === activeStageKey);
-        const stagePos = STAGE_ORDER.findIndex((s) => s.key === activeStageKey);
-
-        const badges = [];
-        if (data.module.sourceRef) {
-          badges.push(`<span class="badge">ref: ${escapeHtml(data.module.sourceRef)}</span>`);
+      function renderDetails(details) {
+        if (!details || details.length === 0) {
+          return '<p class="empty-state">Nenhum detalhe técnico adicional para este item.</p>';
         }
-        if (data.module.updatedAt) {
-          badges.push(`<span class="badge">atualizado: ${escapeHtml(data.module.updatedAt)}</span>`);
-        }
-        badges.push(`<span class="badge">${data.useCases.length} casos de uso</span>`);
+        return `
+          <div class="details-stack">
+            ${details
+              .map(
+                (d, idx) => `
+                  <details ${idx === 0 ? "open" : ""}>
+                    <summary>
+                      <span class="summary-left">
+                        <span class="kind-pill kind-${escapeHtml(d.kind)}">${escapeHtml(KIND_LABELS[d.kind] || d.kind)}</span>
+                        <span>${escapeHtml(d.label)}</span>
+                      </span>
+                      ${d.location ? `<span class="detail-location">${escapeHtml(d.location)}</span>` : ""}
+                    </summary>
+                    <div class="detail-body"><pre>${escapeHtml(d.content)}</pre></div>
+                  </details>`
+              )
+              .join("")}
+          </div>`;
+      }
 
-        const tabsHtml = data.useCases
-          .map(
-            (item, idx) => `
-              <button
-                type="button"
-                class="tab-btn ${idx === activeUcIndex ? "active" : ""}"
-                data-uc-index="${idx}"
-                role="tab"
-                aria-selected="${idx === activeUcIndex}"
-              >${escapeHtml(item.name)}</button>`
-          )
+      function renderGraphView(uc) {
+        const graph = deriveGraphFromStages(uc);
+        if (!selectedNodeId || !graph.nodes.some((n) => n.id === selectedNodeId)) {
+          selectedNodeId = graph.nodes[0].id;
+        }
+        const layout = computeLayout(graph);
+        const selectedIdx = graph.nodes.findIndex((n) => n.id === selectedNodeId);
+        const selectedNode = graph.nodes[selectedIdx];
+        const stageInfo = STAGE_MAP[selectedNode.stage];
+
+        const edgesSvg = graph.edges
+          .map((edge) => {
+            const p1 = layout.positions[edge.from];
+            const p2 = layout.positions[edge.to];
+            if (!p1 || !p2) return "";
+            const isEx = edge.kind === "exception";
+            const targetNode = graph.nodes.find((n) => n.id === edge.to);
+            const stroke = isEx ? "#f85149" : (STAGE_MAP[targetNode?.stage]?.color || "#58a6ff");
+
+            let x1, y1, x2, y2;
+            if (Math.abs(p1.y - p2.y) < 10) {
+              x1 = p1.x + layout.nodeW;
+              y1 = p1.y + layout.nodeH / 2;
+              x2 = p2.x;
+              y2 = p2.y + layout.nodeH / 2;
+            } else {
+              x1 = p1.x + layout.nodeW / 2;
+              y1 = p1.y + layout.nodeH;
+              x2 = p2.x + layout.nodeW / 2;
+              y2 = p2.y;
+            }
+
+            const dash = isEx ? 'stroke-dasharray="5 4"' : "";
+            return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-opacity="0.75" stroke-width="1.6" ${dash} />`;
+          })
           .join("");
 
+        const nodesHtml = graph.nodes
+          .map((node) => {
+            const pos = layout.positions[node.id];
+            const isSelected = node.id === selectedNodeId;
+            return `
+              <button
+                type="button"
+                class="graph-node ${isSelected ? "selected" : ""}"
+                data-node-id="${escapeHtml(node.id)}"
+                data-stage="${escapeHtml(node.stage)}"
+                style="left:${pos.x}px;top:${pos.y}px;min-height:${layout.nodeH}px;"
+              >
+                <div class="node-head">
+                  <span class="node-code">${escapeHtml(node.code)}</span>
+                  <span class="node-title">${escapeHtml(node.title)}</span>
+                </div>
+                <div class="node-summary">${escapeHtml(node.summary)}</div>
+              </button>`;
+          })
+          .join("");
+
+        return `
+          <div class="graph-layout">
+            <section class="graph-pane">
+              <div class="graph-toolbar">
+                <div class="legend">
+                  <span class="stage-pill pill-input">01 Entrada</span>
+                  <span class="stage-pill pill-processing">02 Processamento</span>
+                  <span class="stage-pill pill-output">03 Saída</span>
+                  <span class="stage-pill pill-exceptions">04 Exceções</span>
+                </div>
+                <span class="graph-hint">Clique em um nó para abrir no inspetor</span>
+              </div>
+              <div class="graph-scroll">
+                <div class="graph-stage" style="width:${layout.width}px;height:${layout.height}px;">
+                  <svg class="graph-edges" width="${layout.width}" height="${layout.height}">${edgesSvg}</svg>
+                  ${nodesHtml}
+                </div>
+              </div>
+            </section>
+
+            <aside class="inspector-pane">
+              <span class="stage-pill pill-${escapeHtml(selectedNode.stage)}">${stageInfo.num} · ${stageInfo.label.toUpperCase()} (NÓ SELECIONADO)</span>
+              <h2 class="inspector-title">${escapeHtml(selectedNode.title)}</h2>
+              <p class="inspector-summary">${escapeHtml(selectedNode.summary)}</p>
+              <div class="divider"></div>
+              <div class="section-label">Detalhes técnicos (recolhíveis)</div>
+              ${renderDetails(selectedNode.details)}
+              <div class="nav-row">
+                <button type="button" class="nav-btn" id="prev-node" ${selectedIdx === 0 ? "disabled" : ""}>← Nó anterior</button>
+                <button type="button" class="nav-btn" id="next-node" ${selectedIdx === graph.nodes.length - 1 ? "disabled" : ""}>Próximo nó →</button>
+              </div>
+            </aside>
+          </div>`;
+      }
+
+      function renderListView(uc) {
+        const stage = uc.stages[activeStageKey];
+        const stageMeta = STAGE_MAP[activeStageKey];
+        const stagePos = STAGE_ORDER.findIndex((s) => s.key === activeStageKey);
+
         const pipelineHtml = STAGE_ORDER.map((s) => {
-          const st = uc.stages[s.key];
-          const count = (st.steps || []).length;
+          const count = (uc.stages[s.key].steps || []).length;
           return `
-            <button
-              type="button"
-              class="stage-btn ${s.key === activeStageKey ? "active" : ""}"
-              data-stage="${s.key}"
-            >
+            <button type="button" class="stage-btn ${s.key === activeStageKey ? "active" : ""}" data-stage="${s.key}">
               <span class="stage-step-num">${s.num}</span>
-              <span class="stage-label">
-                <span>${s.label}</span>
-                <span class="stage-count">${count}</span>
-              </span>
+              <span class="stage-label"><span>${s.label}</span><span class="badge">${count}</span></span>
             </button>`;
         }).join("");
 
@@ -498,89 +828,132 @@
                 .join("")}</ol>`
             : `<p class="empty-state">Nenhum passo registrado para este estágio.</p>`;
 
-        const detailsHtml =
-          stage.details && stage.details.length > 0
-            ? `
-              <div class="details-section-title">Detalhes técnicos (clique para expandir)</div>
-              <div class="details-stack">
-                ${stage.details
-                  .map(
-                    (d) => `
-                      <details>
-                        <summary>
-                          <span class="summary-left">
-                            <span class="kind-pill kind-${escapeHtml(d.kind)}">${escapeHtml(KIND_LABELS[d.kind] || d.kind)}</span>
-                            <span>${escapeHtml(d.label)}</span>
-                          </span>
-                          ${d.location ? `<span class="detail-location">${escapeHtml(d.location)}</span>` : ""}
-                        </summary>
-                        <div class="detail-body"><pre>${escapeHtml(d.content)}</pre></div>
-                      </details>`
-                  )
-                  .join("")}
-              </div>`
-            : "";
+        return `
+          <div class="list-wrap">
+            <section class="uc-header">
+              <div class="uc-title-row">
+                <h2>${escapeHtml(uc.name)}</h2>
+                ${uc.entrypoint ? `<span class="uc-entry">${escapeHtml(uc.entrypoint)}</span>` : ""}
+              </div>
+              <p class="subtitle">${escapeHtml(uc.summary)}</p>
+            </section>
+            <section class="pipeline">${pipelineHtml}</section>
+            <section class="stage-panel">
+              <h3>${stageMeta.num} · ${stageMeta.label}</h3>
+              <p class="subtitle" style="margin-top:4px">${escapeHtml(stage.summary)}</p>
+              ${stepsHtml}
+              <div class="section-label">Detalhes técnicos (clique para expandir)</div>
+              ${renderDetails(stage.details)}
+              <div class="nav-row">
+                <button type="button" class="nav-btn" id="prev-stage" ${stagePos === 0 ? "disabled" : ""}>← Estágio anterior</button>
+                <button type="button" class="nav-btn" id="next-stage" ${stagePos === STAGE_ORDER.length - 1 ? "disabled" : ""}>Próximo estágio →</button>
+              </div>
+            </section>
+          </div>`;
+      }
+
+      function render() {
+        const uc = data.useCases[activeUcIndex];
+        const badges = [];
+        if (data.module.sourceRef) badges.push(`<span class="badge">ref: ${escapeHtml(data.module.sourceRef)}</span>`);
+        if (data.module.updatedAt) badges.push(`<span class="badge">${escapeHtml(data.module.updatedAt)}</span>`);
+        badges.push(`<span class="badge">${data.useCases.length} casos de uso</span>`);
+
+        const tabsHtml = data.useCases
+          .map(
+            (item, idx) => `
+              <button type="button" class="tab-btn ${idx === activeUcIndex ? "active" : ""}" data-uc-index="${idx}">
+                ${escapeHtml(item.name)}
+              </button>`
+          )
+          .join("");
 
         document.getElementById("app").innerHTML = `
           <header class="header">
-            <div class="header-top">
-              <h1 class="title">${escapeHtml(data.module.name)}</h1>
-              <div class="meta-badges">${badges.join("")}</div>
+            <div>
+              <h1 class="title">${escapeHtml(data.module.name)} — Fluxo do Módulo</h1>
+              <p class="subtitle">${escapeHtml(data.module.summary)}</p>
             </div>
-            <p class="subtitle">${escapeHtml(data.module.summary)}</p>
+            <div class="header-controls">
+              ${badges.join("")}
+              <div class="view-toggle" role="group" aria-label="Modo de visualização">
+                <button type="button" class="toggle-btn ${viewMode === "graph" ? "active" : ""}" data-view="graph">Grafo</button>
+                <button type="button" class="toggle-btn ${viewMode === "list" ? "active" : ""}" data-view="list">Lista</button>
+              </div>
+            </div>
           </header>
-
-          <nav class="tabs" role="tablist" aria-label="Casos de uso">${tabsHtml}</nav>
-
-          <section class="uc-header">
-            <div class="uc-title-row">
-              <h2 class="uc-name">${escapeHtml(uc.name)}</h2>
-              ${uc.entrypoint ? `<span class="uc-entry">${escapeHtml(uc.entrypoint)}</span>` : ""}
-            </div>
-            <p class="uc-summary">${escapeHtml(uc.summary)}</p>
-          </section>
-
-          <section class="pipeline" aria-label="Estágios do fluxo">${pipelineHtml}</section>
-
-          <section class="stage-panel">
-            <h3 class="stage-panel-title">${stageMeta.num} · ${stageMeta.label}</h3>
-            <p class="stage-panel-summary">${escapeHtml(stage.summary)}</p>
-            ${stepsHtml}
-            ${detailsHtml}
-            <div class="stage-nav">
-              <button type="button" class="nav-btn" id="prev-stage" ${stagePos === 0 ? "disabled" : ""}>← Estágio anterior</button>
-              <button type="button" class="nav-btn" id="next-stage" ${stagePos === STAGE_ORDER.length - 1 ? "disabled" : ""}>Próximo estágio →</button>
-            </div>
-          </section>
+          <nav class="tabs" role="tablist">${tabsHtml}</nav>
+          <main class="workspace">
+            ${viewMode === "graph" ? renderGraphView(uc) : renderListView(uc)}
+          </main>
         `;
+
+        document.querySelectorAll("[data-view]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            viewMode = btn.dataset.view;
+            render();
+          });
+        });
 
         document.querySelectorAll("[data-uc-index]").forEach((btn) => {
           btn.addEventListener("click", () => {
             activeUcIndex = Number(btn.dataset.ucIndex);
             activeStageKey = "input";
+            selectedNodeId = null;
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-node-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            selectedNodeId = btn.dataset.nodeId;
             render();
           });
         });
 
         document.querySelectorAll("[data-stage]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            activeStageKey = btn.dataset.stage;
-            render();
-          });
+          if (btn.classList.contains("stage-btn")) {
+            btn.addEventListener("click", () => {
+              activeStageKey = btn.dataset.stage;
+              render();
+            });
+          }
         });
 
-        const prevBtn = document.getElementById("prev-stage");
-        const nextBtn = document.getElementById("next-stage");
-        if (prevBtn) {
-          prevBtn.addEventListener("click", () => {
+        const graph = deriveGraphFromStages(uc);
+        const selectedIdx = graph.nodes.findIndex((n) => n.id === selectedNodeId);
+        const prevNode = document.getElementById("prev-node");
+        const nextNode = document.getElementById("next-node");
+        if (prevNode) {
+          prevNode.addEventListener("click", () => {
+            if (selectedIdx > 0) {
+              selectedNodeId = graph.nodes[selectedIdx - 1].id;
+              render();
+            }
+          });
+        }
+        if (nextNode) {
+          nextNode.addEventListener("click", () => {
+            if (selectedIdx < graph.nodes.length - 1) {
+              selectedNodeId = graph.nodes[selectedIdx + 1].id;
+              render();
+            }
+          });
+        }
+
+        const stagePos = STAGE_ORDER.findIndex((s) => s.key === activeStageKey);
+        const prevStage = document.getElementById("prev-stage");
+        const nextStage = document.getElementById("next-stage");
+        if (prevStage) {
+          prevStage.addEventListener("click", () => {
             if (stagePos > 0) {
               activeStageKey = STAGE_ORDER[stagePos - 1].key;
               render();
             }
           });
         }
-        if (nextBtn) {
-          nextBtn.addEventListener("click", () => {
+        if (nextStage) {
+          nextStage.addEventListener("click", () => {
             if (stagePos < STAGE_ORDER.length - 1) {
               activeStageKey = STAGE_ORDER[stagePos + 1].key;
               render();

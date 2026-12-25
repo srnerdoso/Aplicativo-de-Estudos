@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://studyapp.local/schemas/flow-visualizer.schema.json",
   "title": "StudyApp Module Flow Visualization",
-  "description": "Schema padronizado para dados de fluxo extraídos do código via GitNexus e renderizados pelo visualizador HTML standalone.",
+  "description": "Schema padronizado para dados de fluxo extraídos do código via GitNexus e renderizados pelo visualizador HTML standalone (modo Grafo + modo Lista).",
   "type": "object",
   "additionalProperties": false,
   "required": ["module", "useCases"],
@@ -80,7 +80,77 @@
             "output": { "$ref": "#/$defs/stage" },
             "exceptions": { "$ref": "#/$defs/stage" }
           }
+        },
+        "graph": {
+          "$ref": "#/$defs/graph",
+          "description": "Opcional. Grafo direcionado (nós e arestas) para renderização visual; quando omitido, é derivado automaticamente de stages."
         }
+      }
+    },
+    "graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodes", "edges"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/graphNode" }
+        },
+        "edges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/graphEdge" }
+        }
+      }
+    },
+    "graphNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "code", "title", "summary", "stage"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Identificador único do nó dentro do Use Case."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Código curto exibido no card (ex.: 01, 02, E1)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Nome do símbolo/etapa (ex.: DisciplineFormModal)."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Descrição curta exibida no nó e no inspetor."
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["input", "processing", "output", "exceptions"]
+        },
+        "details": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/detailItem" }
+        }
+      }
+    },
+    "graphEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["flow", "exception"],
+          "default": "flow"
+        },
+        "label": { "type": "string" }
       }
     },
     "stage": {
