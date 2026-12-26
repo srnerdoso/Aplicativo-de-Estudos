@@ -14,6 +14,7 @@ Esta skill gera visualizações HTML interativas e standalone (sem servidor, abr
 3. **Progressive Disclosure:** mantenha `summary`, `steps` e os cards do grafo curtos e diretos; coloque `arquivo:linha`, payloads, invariantes e detalhes de UI/IPC em `details[]` (recolhíveis no inspetor lateral).
 4. **Grafo direcionado (recomendado):** preencha `graph: { nodes, edges }` em cada Use Case ligando o caminho feliz (`kind: "flow"`) e ramificando exceções (`kind: "exception"`) a partir do nó exato onde ocorrem. Se `graph` for omitido, o template deriva um grafo automaticamente a partir de `stages`.
 5. **Isolamento:** nunca altere `docs/StudyApp/` ao gerar fluxos HTML.
+6. **Fronteira com `docs/specs/`:** `docs/specs/<modulo>/<operacao>.md` (`studyapp-feature-spec`) guarda o **contrato vivo desejado** por operação (antes/memória); `docs/flows/<modulo>.html` guarda o **mapa visual do código real** (pós-implementação via GitNexus).
 
 ## Fluxo de Execução
 

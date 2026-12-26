@@ -14,9 +14,10 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 
 ## 2. Protocolo Operacional
 
-1. **Spec-First:** Nunca adivinhe regras ou schemas; use `studyapp-spec-navigator` e leia `docs/StudyApp/` antes de planejar ou codificar.
+1. **Spec-First:** Nunca adivinhe regras ou schemas; use `studyapp-spec-navigator` e leia `docs/StudyApp/` antes de planejar ou codificar. Para alinhar uma operação específica (nova, evolução ou memória de módulo existente), use `studyapp-feature-spec` para gerar a spec viva em `docs/specs/<modulo>/<operacao>.md` antes de chamar `writing-plans`.
 2. **91 Invariantes:** Valide todos os invariantes aplicáveis (`K..Y`) em qualquer mutação de domínio.
 3. **TDD e Evidência:** Escreva testes puros de domínio antes de implementar (`studyapp-domain-builder`) e confirme a saída real dos testes/auditorias antes de concluir.
+4. **Fronteira de Artefatos:** `docs/StudyApp/` (base formal/SRS) → `docs/specs/` (contrato vivo por operação, atualizado no mesmo PR se regra mudar) → `writing-plans` (plano TDD temporário, descartado após merge) → `docs/flows/` (mapa visual do código real pós-implementação).
 
 ---
 
@@ -39,7 +40,7 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 * **Dependências e Stack / Fallbacks:** `.agents/rules/dependencies-and-stack.md` *(sob demanda)*.
 * **Git / Branches / PRs / PR Artifacts:** `.agents/rules/git-workflow.md` *(sob demanda)*.
 * **Documentação Markdown / Wikilinks / Mermaid:** `.agents/rules/documentation-conventions.md` *(sob demanda)*.
-* **Skills:** `studyapp-spec-navigator` (specs/BCs/matrizes) • `studyapp-domain-builder` (TDD) • `studyapp-docs-auditor` (auditoria de `docs/StudyApp/`).
+* **Skills:** `studyapp-spec-navigator` (specs formais/BCs/matrizes) • `studyapp-feature-spec` (specs vivas por operação em `docs/specs/`) • `studyapp-domain-builder` (TDD) • `studyapp-docs-auditor` (auditoria de `docs/StudyApp/`) • `studyapp-flow-visualizer` (mapas HTML em `docs/flows/`).
 
 ---
 

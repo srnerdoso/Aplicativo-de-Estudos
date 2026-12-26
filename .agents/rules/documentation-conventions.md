@@ -52,3 +52,5 @@ powershell -ExecutionPolicy Bypass -File .agents/skills/studyapp-docs-auditor/sc
 ```
 
 Critério: exit code `0` (0 pipes desescapados, 0 wikilinks quebrados, contagens formais íntegras).
+
+*(Nota: `docs/specs/<modulo>/<operacao>.md` segue `kebab-case` e tabelas válidas, mas fica fora de `docs/StudyApp/` e **não** é auditado pelo `verify-docs.ps1`.)*

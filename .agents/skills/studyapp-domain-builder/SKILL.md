@@ -19,8 +19,9 @@ Procedimento operacional e ciclo **TDD (Test-Driven Development)** obrigatório 
 ```
 
 ### Fase 1: Especificação e Invariantes
-1. Identifique o Bounded Context (`BC-01`..`BC-08`) e leia os documentos relevantes usando `studyapp-spec-navigator`.
-2. Liste os **Invariantes de Domínio** aplicáveis, o Caso de Uso (`UC-xx`) e a Decisão formal (`D..DY`).
+1. Se existir `docs/specs/<modulo>/<operacao>.md`, leia-o **primeiro** como contrato validado da operação (gerado via `studyapp-feature-spec`).
+2. Identifique o Bounded Context (`BC-01`..`BC-08`) e consulte `studyapp-spec-navigator` como apoio ou quando ainda não houver spec da operação em `docs/specs/`.
+3. Liste os **Invariantes de Domínio** aplicáveis, o Caso de Uso (`UC-xx`) e a Decisão formal (`D..DY`).
 
 ### Fase 2: RED — Testes Unitários de Domínio Puro
 1. Verifique se já existe um arquivo de teste dono para o módulo antes de criar um novo; se não existir, crie em `app/src/domain/<context>/__tests__/<aggregate>.spec.ts`.
@@ -64,3 +65,4 @@ Para templates completos em TypeScript (`AggregateRoot`, `Simulation`, `simulati
 - [ ] **Transação atômica:** Escritas estão dentro de `unitOfWork.executeTransaction()`?
 - [ ] **Pós-commit:** Eventos só são enviados ao `eventBus` **após** conclusão bem-sucedida da transação?
 - [ ] **Velocidade:** Testes unitários de domínio rodam em menos de 1 segundo?
+- [ ] **Spec sincronizada:** Se alguma regra de negócio mudou durante a implementação, `docs/specs/<modulo>/<operacao>.md` foi atualizada no mesmo PR?
