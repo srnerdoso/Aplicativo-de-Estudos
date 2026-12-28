@@ -56,15 +56,15 @@ updated_at: 2026-12-26
 ### Negativos
 - [x] **TN-01:** Nome vazio (`""`) ou somente espaços (`"   "`) → erro `EMPTY_NODE_NAME` (inline na UI).
 - [x] **TN-02:** Nome duplicado *case-insensitive* entre ativas (ASCII e Unicode com acento, ex.: `História` × `HISTÓRIA`) → erro `DUPLICATE_DISCIPLINE_NAME` (inline na UI).
-- [ ] **TN-03:** Nome duplicado em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitado como `DUPLICATE_DISCIPLINE_NAME` tanto em TS quanto em Rust.
-- [ ] **TN-04:** Nome composto apenas por caracteres invisíveis (`\u200B`, `\u2800`), contendo caracteres de controle (`\n`, `\t`) ou excedendo 120 caracteres → rejeitado com erro de validação inline.
-- [ ] **TN-05:** Nome com espaços internos múltiplos (`"Direito   Civil"`) → colapsado para `"Direito Civil"` e tratado como duplicado se `"Direito Civil"` já estiver ativa.
+- [x] **TN-03:** Nome duplicado em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitado como `DUPLICATE_DISCIPLINE_NAME` tanto em TS quanto em Rust.
+- [x] **TN-04:** Nome composto apenas por caracteres invisíveis (`\u200B`, `\u2800`), contendo caracteres de controle (`\n`, `\t`) ou excedendo 120 caracteres → rejeitado com erro de validação inline.
+- [x] **TN-05:** Nome com espaços internos múltiplos (`"Direito   Civil"`) → colapsado para `"Direito Civil"` e tratado como duplicado se `"Direito Civil"` já estiver ativa.
 - [x] **TN-06:** `IdGenerator` retornando identificador vazio/branco → erro `INVALID_IDENTIFIER`.
 
 ### Violações
 - [x] **TV-01:** Falha no `save` / transação → rollback completo sem escrita parcial e zero eventos publicados no `InProcessEventBus`.
 - [x] **TV-02:** *Double-submit* rápido na UI enquanto `isSubmitting` é verdadeiro → segunda submissão ignorada sem criar duplicata.
-- [ ] **TV-03:** Falha no `list()` após `create()` já commitado → modal fecha, rascunho é limpo e banner de erro de recarga é exibido na página.
+- [x] **TV-03:** Falha no `list()` após `create()` já commitado → modal fecha, rascunho é limpo e banner de erro de recarga é exibido na página.
 - [x] **TV-04:** Metadados de sync (`RN-21`) na criação → `sync_revision` e `sync_content_hash` preenchidos, `updated_at` gravado e `sync_base_revision` nulo.
 
 ## 7. Critérios de Aceitação
@@ -72,11 +72,11 @@ updated_at: 2026-12-26
 - [x] **Aplicação e atomicidade:** unicidade *case-insensitive* garantida apenas entre disciplinas ativas (permitindo nome igual a item na lixeira), persistência sob `TransactionRunner` e publicação de `discipline.created` somente pós-`commit()` (zero eventos em rollback)
 - [x] **Persistência SQLite e IPC:** tabela `disciplines` fiel ao DDL com metadados de sync iniciais (`sync_revision`, `sync_base_revision = NULL`, `sync_content_hash`, `updated_at`), unicidade *case-insensitive* (índice parcial ASCII + checagem Unicode em Rust), retorno tipado sem `panic!` e testes em arquivo SQLite temporário real
 - [x] **UI, i18n e rascunho:** modal acessível (foco inicial, `Escape`/backdrop, bloqueio de *double-submit* via `isSubmitting`), validação inline para nome vazio/duplicado, 100% em i18n PT-BR (sem strings hardcoded nem IDs de spec), recarga da lista ativa selecionando o item criado e preservação/restauração/descarte de rascunho via `useFormDraft`
-- [ ] **Sanitização e limite de `NodeName` (TS e Rust):** limite máximo de 120 caracteres, colapso de espaços internos múltiplos e rejeição de caracteres invisíveis/de controle
-- [ ] **Paridade Unicode `NFC` no Rust:** normalização `NFC` aplicada na verificação transacional de unicidade em `discipline_store.rs`
-- [ ] **Resiliência pós-commit na UI:** falha no `list()` após `create()` fecha o modal, limpa o rascunho e exibe banner de erro de recarga na página
-- [ ] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
-- [ ] Sem alterações fora do escopo da operação Criar Disciplina
+- [x] **Sanitização e limite de `NodeName` (TS e Rust):** limite máximo de 120 caracteres, colapso de espaços internos múltiplos e rejeição de caracteres invisíveis/de controle
+- [x] **Paridade Unicode `NFC` no Rust:** normalização `NFC` aplicada na verificação transacional de unicidade em `discipline_store.rs`
+- [x] **Resiliência pós-commit na UI:** falha no `list()` após `create()` fecha o modal, limpa o rascunho e exibe banner de erro de recarga na página
+- [x] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
+- [x] Sem alterações fora do escopo da operação Criar Disciplina
 
 ## 8. Decisões da Entrevista
 - **Q1 (Escopo de campos na criação):** Incluir apenas os campos da spec ou adicionar extras sugeridos pelo Figma (código visual, cor, ícone, descrição)? → **Decisão:** Manter estritamente os campos das specs (`id`, `name`, `lifecycle` e metadados de `sync`), sem campos extras, evitando *scope creep* e mantendo o recorte enxuto.
