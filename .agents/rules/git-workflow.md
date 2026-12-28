@@ -90,3 +90,29 @@ As branches `main` e `dev` são **protegidas contra push direto**. Toda integra�
 * **Estratégia de Merge:**
   * Branch de trabalho → `dev`: **Squash and merge** (e deletar a branch após o merge).
   * `dev` → `main`: **Merge commit** (preserva histórico de releases).
+
+---
+
+## 6. Higiene de Worktrees e Artefatos de Build (Swarm / Tauri / pnpm)
+
+Para evitar acúmulo de dezenas de GB em `target/` duplicados e worktrees órfãos durante ciclos de Swarm:
+
+* **`CARGO_TARGET_DIR` compartilhado (Rust/Tauri, sem symlink):**
+  * Configure `CARGO_TARGET_DIR` no ambiente local da máquina apontando para um diretório compartilhado **fora das worktrees**:
+    * **Windows (PowerShell):** `[Environment]::SetEnvironmentVariable("CARGO_TARGET_DIR", "$env:LOCALAPPDATA\studyapp-cargo-target", "User")` (reabra o terminal após definir).
+    * **Linux / macOS:** `export CARGO_TARGET_DIR="$HOME/.cache/studyapp-cargo-target"` no perfil do shell.
+  * **Nunca** hardcode caminhos absolutos de máquina local em arquivos versionados (ex.: `.cargo/config.toml`), para não interferir no CI (`.github/workflows/quality-gates.yml`, que faz cache de `app/src-tauri -> target`).
+  * **Swarm paralelo:** o Cargo aplica *file lock* no diretório `target` compartilhado — builds concorrentes são serializados com segurança, sem corromper artefatos. Caso a serialização vire gargalo no futuro, considere adotar `sccache` como alternativa opcional.
+* **Isolamento de `node_modules` com `pnpm` (sem symlink/junction):**
+  * **Proibido** criar symlink ou junction de `node_modules` entre a árvore principal e worktrees (risco de contaminar dependências da árvore principal e quebrar resolução `realpath` no Vite, Vitest e TypeScript).
+  * Use `pnpm install --prefer-offline` em cada worktree para reaproveitar os hardlinks do store global do `pnpm` com isolamento seguro.
+* **Checklist de encerramento de worktrees (obrigatório após PR/integração):**
+  1. Encerrar (`kill`) todos os workers do Swarm cuja tarefa foi concluída/integrada.
+  2. Executar `git worktree prune` na árvore principal para limpar referências órfãs.
+  3. Quando não houver workers ativos, remover eventuais pastas `target/` remanescentes em worktrees antigos (PowerShell):
+     ```powershell
+     Get-ChildItem "$env:USERPROFILE\.gemini\antigravity\worktrees" -Directory -ErrorAction SilentlyContinue |
+       ForEach-Object { Join-Path $_.FullName "app\src-tauri\target" } |
+       Where-Object { Test-Path $_ } |
+       Remove-Item -Recurse -Force
+     ```
