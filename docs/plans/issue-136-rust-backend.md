@@ -36,14 +36,13 @@ Estado verificado em `app/src-tauri/Cargo.toml` e `app/src-tauri/Cargo.lock`:
 |---|---|---|
 | `jiff = "0.2"` | **Presente** em `Cargo.toml` (já importada em `discipline_store.rs`) | **Reutilizar.** `jiff::Timestamp` cobre parsing de ISO-8601 com timezone (`Z` ou `±HH:MM`). **Não adicionar `chrono` nem `time`.** |
 | `tempfile = "3.27"` | **Presente** em `[dev-dependencies]` | **Reutilizar** nos testes em arquivo SQLite temporário real. |
-| `unicode-normalization` | **Ausente** em `Cargo.toml` e `Cargo.lock` | **Aprovação obrigatória antes de codificar.** Adicionar em `[dependencies]` após auditoria de versão estável e advisories de segurança. **Proibido fallback silencioso** (tabela manual de NFC ou uso implícito de crates transitivas). |
-| `unicode-general-category` | **Ausente** em `Cargo.toml` e `Cargo.lock` | **Decisão explícita necessária (sem fallback silencioso):** ver opções abaixo. |
+| `unicode-normalization` | **Ausente** em `Cargo.toml` e `Cargo.lock` | **Aprovada (Opção A).** Adicionar em `[dependencies]` após auditoria de versão estável e advisories de segurança. **Proibido fallback silencioso** (tabela manual de NFC ou uso implícito de crates transitivas). |
+| `unicode-general-category` | **Ausente** em `Cargo.toml` e `Cargo.lock` | **Aprovada (Opção A).** Adicionar em `[dependencies]` após auditoria de versão estável e advisories de segurança, usando `GeneralCategory::Format` para cobrir 100% da categoria `Cf`. |
 
 > **Nota sobre `Cargo.lock`:** `icu_normalizer 2.4.0` e `icu_properties` existem apenas como dependências *transitivas* (não são dependências diretas de `study-app` e não devem ser consumidas diretamente sem declaração explícita no manifesto).
 
-### Opções para detecção de caracteres Unicode `Cf` (a aprovar pelo Coordinator/usuário antes do GREEN)
-- **Opção A (recomendada):** Adicionar `unicode-normalization` (para `.nfc()`) **e** `unicode-general-category` (para `GeneralCategory::Format`, cobrindo 100% da categoria `Cf` sem tabela manual acoplada a versão Unicode), após auditoria de versão estável/segurança.
-- **Opção B (somente se aprovada explicitamente para evitar segunda crate):** Adicionar apenas `unicode-normalization` e implementar `is_invisible_or_format(c: char) -> bool` cobrindo explicitamente os ranges `Cf` (espelhando `\p{Cf}` no TS: `\u{00AD}`, `\u{0600}..=\u{0605}`, `\u{061C}`, `\u{06DD}`, `\u{070F}`, `\u{0890}..=\u{0891}`, `\u{08E2}`, `\u{180E}`, `\u{200B}..=\u{200F}`, `\u{202A}..=\u{202E}`, `\u{2060}..=\u{206F}`, `\u{FEFF}`, `\u{FFF9}..=\u{FFFB}`, `\u{110BD}`, `\u{110CD}`, `\u{13430}..=\u{1343F}`, `\u{1BCA0}..=\u{1BCA3}`, `\u{1D173}..=\u{1D17A}`, `\u{E0001}`, `\u{E0020}..=\u{E007F}`) mais `\u{2800}`.
+### Decisão aprovada para detecção de caracteres Unicode `Cf`
+- **Opção A (aprovada pelo usuário):** Adicionar `unicode-normalization` (para `.nfc()`) **e** `unicode-general-category` (para `GeneralCategory::Format`, cobrindo 100% da categoria `Cf` + `\u{2800}` sem tabela manual acoplada a versão Unicode), após auditoria de versão estável/segurança.
 
 ---
 
@@ -51,7 +50,7 @@ Estado verificado em `app/src-tauri/Cargo.toml` e `app/src-tauri/Cargo.lock`:
 
 | Arquivo | Tipo de alteração | Resumo |
 |---|---|---|
-| `app/src-tauri/Cargo.toml` | Editar (após aprovação) | Adicionar `unicode-normalization` (e `unicode-general-category`, se Opção A). Atualizar `Cargo.lock` via Cargo. |
+| `app/src-tauri/Cargo.toml` | Editar | Adicionar `unicode-normalization` e `unicode-general-category` (Opção A aprovada). Atualizar `Cargo.lock` via Cargo. |
 | `app/src-tauri/src/error.rs` | Editar | Adicionar constantes `INVALID_NODE_NAME` e `NODE_NAME_TOO_LONG` em `codes` e construtores `AppError::invalid_node_name` e `AppError::node_name_too_long`. |
 | `app/src-tauri/src/db/discipline_store.rs` | Editar | Atualizar `validate_name`, `normalize_name`, `validate_trash_timestamp`, `validate_status`, `list_disciplines`, `rename_discipline`, `restore_discipline` e adicionar testes TDD. |
 | `app/src-tauri/src/commands/disciplines.rs` | Sem alterações | Já delega integralmente para `discipline_store` retornando `Result<..., AppError>`. |
@@ -124,7 +123,7 @@ fn normalize_name(name: &str) -> String {
 
 ## 4. Passos TDD (RED → GREEN)
 
-> **Pré-requisito de execução:** Antes de iniciar o passo GREEN, confirmar aprovação explícita do Coordinator/usuário para as dependências Cargo da Seção 2.
+> **Dependências aprovadas:** `unicode-normalization` e `unicode-general-category` já estão aprovadas pelo usuário (Seção 2); auditar versão estável e advisories antes de adicionar ao `Cargo.toml`.
 
 ### Fase 1 — RED (Escrever testes que falham)
 Adicionar os testes abaixo no módulo `#[cfg(test)] mod tests` de `app/src-tauri/src/db/discipline_store.rs` (todos usando `open_temp_db()` com arquivo SQLite temporário real, em inglês e sem IDs de spec):
