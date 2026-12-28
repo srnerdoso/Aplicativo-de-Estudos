@@ -4,6 +4,8 @@ use std::fmt;
 pub mod codes {
     pub const INVALID_IDENTIFIER: &str = "INVALID_IDENTIFIER";
     pub const EMPTY_NODE_NAME: &str = "EMPTY_NODE_NAME";
+    pub const INVALID_NODE_NAME: &str = "INVALID_NODE_NAME";
+    pub const NODE_NAME_TOO_LONG: &str = "NODE_NAME_TOO_LONG";
     pub const DUPLICATE_DISCIPLINE_NAME: &str = "DUPLICATE_DISCIPLINE_NAME";
     pub const DISCIPLINE_NOT_FOUND: &str = "DISCIPLINE_NOT_FOUND";
     pub const DISCIPLINE_NOT_ACTIVE: &str = "DISCIPLINE_NOT_ACTIVE";
@@ -33,6 +35,14 @@ impl AppError {
 
     pub fn empty_node_name(message: impl Into<String>) -> Self {
         Self::new(codes::EMPTY_NODE_NAME, message)
+    }
+
+    pub fn invalid_node_name(message: impl Into<String>) -> Self {
+        Self::new(codes::INVALID_NODE_NAME, message)
+    }
+
+    pub fn node_name_too_long(message: impl Into<String>) -> Self {
+        Self::new(codes::NODE_NAME_TOO_LONG, message)
     }
 
     pub fn duplicate_discipline_name(message: impl Into<String>) -> Self {
