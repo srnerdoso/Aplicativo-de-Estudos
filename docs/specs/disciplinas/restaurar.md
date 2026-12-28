@@ -51,30 +51,30 @@ updated_at: 2026-12-27
 ### Positivos
 - [x] **TP-01:** Restaurar disciplina única na lixeira (sem conflito) → volta para `active` com `trashedAt: null` e `trashBatchId: null` e emite `discipline.restored` pós-`commit()`.
 - [x] **TP-02:** Restaurar lote com múltiplos membros no mesmo `TrashBatchId` (`K-06`) → restaura todos atomicamente e emite `discipline.restored` para cada membro pós-`commit()`, sem alterar itens de outros lotes.
-- [ ] **TP-03:** Fluxo de UI ao restaurar → clique direto em **Restaurar** (sem modal) mantém o usuário na aba `Lixeira` (recarregando a lista e selecionando o próximo item) e exibe feedback discreto com atalho **"Ver em Ativas"** que navega para `Ativas` selecionando a disciplina restaurada.
+- [x] **TP-03:** Fluxo de UI ao restaurar → clique direto em **Restaurar** (sem modal) mantém o usuário na aba `Lixeira` (recarregando a lista e selecionando o próximo item) e exibe feedback discreto com atalho **"Ver em Ativas"** que navega para `Ativas` selecionando a disciplina restaurada.
 
 ### Negativos
-- [ ] **TN-01:** `disciplineId` vazio ou inexistente → erro `INVALID_IDENTIFIER` / `DISCIPLINE_NOT_FOUND` (aplicação `[x]`; Rust `[ ]`).
-- [ ] **TN-02:** Tentar restaurar disciplina que já está em `active` → erro `DISCIPLINE_NOT_TRASHED` (aplicação/UI `[x]`; Rust `[ ]`; domínio `INVALID_LIFECYCLE_TRANSITION` `[x]`).
-- [ ] **TN-03:** Conflito de nome *case-insensitive*, acento ou `NFC` vs. `NFD` com disciplina ativa existente (`K-04`) → erro `DUPLICATE_DISCIPLINE_NAME` com rollback integral do lote e zero eventos publicados (TS/Rust sem `NFC` `[x]`; paridade `NFC` e rollback de lote no Rust `[ ]`).
-- [ ] **TN-04:** Conflito de nome duplicado *intra-lote* (dois membros no mesmo `TrashBatchId` com mesmo nome normalizado) → erro `DUPLICATE_DISCIPLINE_NAME` com rollback integral e zero eventos publicados (TS e Rust `[ ]`).
+- [x] **TN-01:** `disciplineId` vazio ou inexistente → erro `INVALID_IDENTIFIER` / `DISCIPLINE_NOT_FOUND` (aplicação `[x]`; Rust `[x]`).
+- [x] **TN-02:** Tentar restaurar disciplina que já está em `active` → erro `DISCIPLINE_NOT_TRASHED` (aplicação/UI `[x]`; Rust `[x]`; domínio `INVALID_LIFECYCLE_TRANSITION` `[x]`).
+- [x] **TN-03:** Conflito de nome *case-insensitive*, acento ou `NFC` vs. `NFD` com disciplina ativa existente (`K-04`) → erro `DUPLICATE_DISCIPLINE_NAME` com rollback integral do lote e zero eventos publicados (TS/Rust sem `NFC` `[x]`; paridade `NFC` e rollback de lote no Rust `[x]`).
+- [x] **TN-04:** Conflito de nome duplicado *intra-lote* (dois membros no mesmo `TrashBatchId` com mesmo nome normalizado) → erro `DUPLICATE_DISCIPLINE_NAME` com rollback integral e zero eventos publicados (TS e Rust `[x]`).
 
 ### Violações
 - [x] **TV-01:** Falha de persistência durante restauração de lote em `restoreDiscipline` → rollback integral sem restauração parcial e zero eventos publicados; no sucesso, publicação de `discipline.restored` estritamente pós-`commit()`.
-- [ ] **TV-02:** Rotação de metadados de sync (`RN-21`) no `restore_discipline` em Rust → `sync_base_revision` recebe a `sync_revision` anterior, gera nova `sync_revision`, recalcula `sync_content_hash` e atualiza `updated_at`.
-- [ ] **TV-03:** *Double-submit* rápido no botão **Restaurar** enquanto `isSubmitting` é verdadeiro → segundo clique bloqueado sem chamadas duplicadas.
-- [ ] **TV-04:** Falha no `list()` após `restore()` já commitado → permanece na aba `Lixeira` e banner de erro de recarga é exibido na página.
+- [x] **TV-02:** Rotação de metadados de sync (`RN-21`) no `restore_discipline` em Rust → `sync_base_revision` recebe a `sync_revision` anterior, gera nova `sync_revision`, recalcula `sync_content_hash` e atualiza `updated_at`.
+- [x] **TV-03:** *Double-submit* rápido no botão **Restaurar** enquanto `isSubmitting` é verdadeiro → segundo clique bloqueado sem chamadas duplicadas.
+- [x] **TV-04:** Falha no `list()` após `restore()` já commitado → permanece na aba `Lixeira` e banner de erro de recarga é exibido na página.
 
 ## 7. Critérios de Aceitação
 - [x] **Domínio puro:** `Discipline.restore()` exige estado `trashed`, limpa `trashedAt` e `trashBatchId`, transiciona para `active` e acumula `discipline.restored` sem dependências de framework/I/O
 - [x] **Aplicação e atomicidade de lote:** `restoreDiscipline` carrega membros do mesmo `TrashBatchId`, valida conflitos de nome ativo e intra-lote antes da escrita, executa via `TransactionRunner` e publica `discipline.restored` pós-`commit()`
 - [x] **Persistência SQLite e IPC:** `restore_discipline` em Rust executa em transação `IMMEDIATE`, restaura o lote validando conflitos de nome ativo, rotaciona metadados de sync (`RN-21`) e retorna erro tipado sem `panic!` em testes com arquivo SQLite temporário real
 - [x] **Ação direta e i18n na UI:** botão **Restaurar** no inspetor da lixeira dispara restauração sem modal de confirmação, bloqueia durante envio (`isSubmitting`), exibe erros semânticos no banner e mantém textos 100% em PT-BR
-- [ ] **Feedback discreto e atalho na UI:** após `restore()` concluir, permanecer na aba `Lixeira`, recarregar a lista e exibir aviso discreto com atalho **"Ver em Ativas"** que alterna para a aba `Ativas` selecionando a disciplina restaurada
-- [ ] **Resiliência pós-commit na UI:** em falha de `list()` após `restore()` commitado, permanecer na aba `Lixeira` e exibir banner de erro de recarga na página
-- [ ] **Paridade Unicode `NFC` no Rust:** `normalize_name` em `discipline_store.rs` aplicar normalização `NFC` para detectar conflitos equivalentes ao restaurar
-- [ ] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
-- [ ] Sem alterações fora do escopo da operação Restaurar
+- [x] **Feedback discreto e atalho na UI:** após `restore()` concluir, permanecer na aba `Lixeira`, recarregar a lista e exibir aviso discreto com atalho **"Ver em Ativas"** que alterna para a aba `Ativas` selecionando a disciplina restaurada
+- [x] **Resiliência pós-commit na UI:** em falha de `list()` após `restore()` commitado, permanecer na aba `Lixeira` e exibir banner de erro de recarga na página
+- [x] **Paridade Unicode `NFC` no Rust:** `normalize_name` em `discipline_store.rs` aplicar normalização `NFC` para detectar conflitos equivalentes ao restaurar
+- [x] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
+- [x] Sem alterações fora do escopo da operação Restaurar
 
 ## 8. Decisões da Entrevista
 - **Q1 (Conflito de nome ao restaurar):** Quando a disciplina ou algum membro do lote colide com o nome de uma disciplina ativa (`K-04`), bloquear ou auto-renomear? → **Decisão:** Manter bloqueio estrito com rollback integral do lote e erro `DUPLICATE_DISCIPLINE_NAME` (o usuário resolve o conflito antes de restaurar).

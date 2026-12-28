@@ -54,22 +54,22 @@ updated_at: 2026-12-27
 ### Positivos
 - [x] **TP-01:** Renomear disciplina ativa para novo nome válido → persiste nome sanitizado, emite `discipline.renamed` pós-commit e mantém disciplina selecionada na UI.
 - [x] **TP-02:** Alteração apenas de caixa na própria disciplina (`"Calculus"` → `"calculus"`) → permitida sem colisão consigo mesma e emite `discipline.renamed`.
-- [ ] **TP-03:** Renomear disciplina ativa para o mesmo nome de outra disciplina na lixeira (`trashed`) → permitido (`K-04` vale apenas entre ativas).
-- [ ] **TP-04:** Enviar exatamente o mesmo nome após sanitização (`"Física"` → `"  Física  "`) → no-op sem escrita no banco, sem rotação de `sync_revision`, sem evento emitido; na UI, botão *"Salvar alterações"* fica desabilitado.
+- [x] **TP-03:** Renomear disciplina ativa para o mesmo nome de outra disciplina na lixeira (`trashed`) → permitido (`K-04` vale apenas entre ativas).
+- [x] **TP-04:** Enviar exatamente o mesmo nome após sanitização (`"Física"` → `"  Física  "`) → no-op sem escrita no banco, sem rotação de `sync_revision`, sem evento emitido; na UI, botão *"Salvar alterações"* fica desabilitado.
 - [x] **TP-05:** Fechar e reabrir modal de renomeação da mesma disciplina com alteração pendente → rascunho (`discipline:rename:<id>`) restaurado e limpo após renomeação bem-sucedida.
 
 ### Negativos
 - [x] **TN-01:** Nome vazio (`""`) ou somente espaços (`"   "`) → erro `EMPTY_NODE_NAME` (inline na UI).
 - [x] **TN-02:** Colisão *case-insensitive* com outra disciplina ativa (ex.: `"Algebra"` × `"algebra"`) → erro `DUPLICATE_DISCIPLINE_NAME` (inline na UI).
-- [ ] **TN-03:** Colisão em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitada como `DUPLICATE_DISCIPLINE_NAME` em TS e Rust.
-- [ ] **TN-04:** Nome com caracteres invisíveis (`\u200B`, `\u2800`), controle (`\n`, `\t`), acima de 120 caracteres ou espaços internos múltiplos colidindo após colapso → rejeitado com erro de validação/duplicidade inline.
+- [x] **TN-03:** Colisão em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitada como `DUPLICATE_DISCIPLINE_NAME` em TS e Rust.
+- [x] **TN-04:** Nome com caracteres invisíveis (`\u200B`, `\u2800`), controle (`\n`, `\t`), acima de 120 caracteres ou espaços internos múltiplos colidindo após colapso → rejeitado com erro de validação/duplicidade inline.
 - [x] **TN-05:** `disciplineId` inexistente ou vazio → erro `DISCIPLINE_NOT_FOUND` / `INVALID_IDENTIFIER`.
-- [ ] **TN-06:** Tentar renomear disciplina em estado `trashed` → erro `DISCIPLINE_NOT_ACTIVE` validado em domínio (`[x]`), aplicação e Rust (`[ ]`).
+- [x] **TN-06:** Tentar renomear disciplina em estado `trashed` → erro `DISCIPLINE_NOT_ACTIVE` validado em domínio (`[x]`), aplicação e Rust (`[x]`).
 
 ### Violações
-- [ ] **TV-01:** Falha no `save` / transação durante renomeação → rollback completo sem escrita parcial e zero eventos `discipline.renamed` publicados no `InProcessEventBus`.
-- [ ] **TV-02:** *Double-submit* rápido na UI enquanto `isSubmitting` é verdadeiro → segunda submissão ignorada.
-- [ ] **TV-03:** Falha no `list()` após `rename()` já commitado → modal fecha, rascunho é limpo e banner de erro de recarga é exibido na página.
+- [x] **TV-01:** Falha no `save` / transação durante renomeação → rollback completo sem escrita parcial e zero eventos `discipline.renamed` publicados no `InProcessEventBus`.
+- [x] **TV-02:** *Double-submit* rápido na UI enquanto `isSubmitting` é verdadeiro → segunda submissão ignorada.
+- [x] **TV-03:** Falha no `list()` após `rename()` já commitado → modal fecha, rascunho é limpo e banner de erro de recarga é exibido na página.
 - [x] **TV-04:** Rotação de metadados de sync (`RN-21`) na renomeação → `sync_base_revision` recebe a `sync_revision` anterior, gera nova `sync_revision`, recalcula `sync_content_hash` e atualiza `updated_at`.
 
 ## 7. Critérios de Aceitação
@@ -77,12 +77,12 @@ updated_at: 2026-12-27
 - [x] **Aplicação e atomicidade:** unicidade *case-insensitive* excluindo a própria disciplina (permitindo mudança apenas de caixa), persistência via `TransactionRunner` e publicação de `discipline.renamed` somente pós-`commit()`
 - [x] **Persistência SQLite e IPC:** `rename_discipline` em Rust valida ID/nome/estado ativo, rotaciona `sync_base_revision` → `sync_revision`, atualiza `sync_content_hash`/`updated_at` e retorna erro tipado sem `panic!` em testes com arquivo SQLite temporário real
 - [x] **UI, i18n e rascunho por disciplina:** modal acessível pré-preenchido com o nome atual, rascunho isolado por disciplina (`discipline:rename:<id>`), validação inline para nome vazio/duplicado, 100% em i18n PT-BR e manutenção da seleção após renomear
-- [ ] **No-op sem escrita espúria:** renomear para o mesmo nome exato após sanitização retorna sem gravar no banco, sem rotacionar `sync_revision` e sem emitir evento, com botão *"Salvar alterações"* desabilitado na UI enquanto não houver mudança
-- [ ] **Sanitização e limite de `NodeName` (TS e Rust):** limite máximo de 120 caracteres, colapso de espaços internos múltiplos e rejeição de caracteres invisíveis/de controle
-- [ ] **Paridade Unicode `NFC` no Rust:** normalização `NFC` aplicada na verificação transacional de unicidade em `discipline_store.rs`
-- [ ] **Resiliência pós-commit na UI:** falha no `list()` após `rename()` fecha o modal, limpa o rascunho e exibe banner de erro de recarga na página
-- [ ] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
-- [ ] Sem alterações fora do escopo da operação Renomear Disciplina
+- [x] **No-op sem escrita espúria:** renomear para o mesmo nome exato após sanitização retorna sem gravar no banco, sem rotacionar `sync_revision` e sem emitir evento, com botão *"Salvar alterações"* desabilitado na UI enquanto não houver mudança
+- [x] **Sanitização e limite de `NodeName` (TS e Rust):** limite máximo de 120 caracteres, colapso de espaços internos múltiplos e rejeição de caracteres invisíveis/de controle
+- [x] **Paridade Unicode `NFC` no Rust:** normalização `NFC` aplicada na verificação transacional de unicidade em `discipline_store.rs`
+- [x] **Resiliência pós-commit na UI:** falha no `list()` após `rename()` fecha o modal, limpa o rascunho e exibe banner de erro de recarga na página
+- [x] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
+- [x] Sem alterações fora do escopo da operação Renomear Disciplina
 
 ## 8. Decisões da Entrevista
 - **Q1 (No-op com mesmo nome exato):** O que fazer quando o novo nome sanitizado é exatamente igual ao nome atual? → **Decisão:** Tratar como *no-op* no domínio/aplicação/Rust (sem escrita no banco, sem nova `sync_revision` e sem emitir `discipline.renamed`) e desabilitar o botão *"Salvar alterações"* na UI enquanto o nome sanitizado não mudar; alterações apenas de caixa (`"Física"` → `"física"`) continuam sendo permitidas como mudança real.

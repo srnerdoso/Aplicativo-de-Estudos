@@ -53,31 +53,31 @@ updated_at: 2026-12-27
 ### Positivos
 - [x] **TP-01:** Mover disciplina ativa para a lixeira → persiste `status: "trashed"`, `trashedAt` e `trashBatchId`, emite `discipline.trashed`, remove da lista ativa e atualiza `selectedId` na UI.
 - [x] **TP-02:** Reuso de nome após envio à lixeira (`K-04`) → criar nova disciplina ativa com o mesmo nome *case-insensitive* de uma disciplina `trashed` é permitido.
-- [ ] **TP-03:** Coexistência na lixeira com mesmo nome → mover disciplina ativa cujo nome já existe em outra disciplina `trashed` (ID distinto) é permitido, com `trashBatchId` e `trashedAt` próprios.
-- [ ] **TP-04:** Limpeza de rascunho órfão → mover para a lixeira uma disciplina que tinha rascunho salvo em `discipline:rename:<id>` remove esse rascunho após commit.
+- [x] **TP-03:** Coexistência na lixeira com mesmo nome → mover disciplina ativa cujo nome já existe em outra disciplina `trashed` (ID distinto) é permitido, com `trashBatchId` e `trashedAt` próprios.
+- [x] **TP-04:** Limpeza de rascunho órfão → mover para a lixeira uma disciplina que tinha rascunho salvo em `discipline:rename:<id>` remove esse rascunho após commit.
 
 ### Negativos
 - [x] **TN-01:** `disciplineId` vazio ou inexistente → erro `INVALID_IDENTIFIER` / `DISCIPLINE_NOT_FOUND`.
-- [ ] **TN-02:** Tentar mover para a lixeira uma disciplina cujo mesmo `disciplineId` já está em `trashed` → erro `INVALID_LIFECYCLE_TRANSITION`, preservando `trashedAt` e `trashBatchId` originais, sem escrita e sem evento (domínio `[x]`; aplicação e Rust `[ ]`).
-- [ ] **TN-03:** `trashedAt` vazio, só espaços ou fora de formato ISO-8601 válido → erro `INVALID_TRASH_TIMESTAMP` em domínio (vazio `[x]`, formato inválido `[ ]`) e Rust (`[ ]`).
+- [x] **TN-02:** Tentar mover para a lixeira uma disciplina cujo mesmo `disciplineId` já está em `trashed` → erro `INVALID_LIFECYCLE_TRANSITION`, preservando `trashedAt` e `trashBatchId` originais, sem escrita e sem evento (domínio `[x]`; aplicação e Rust `[x]`).
+- [x] **TN-03:** `trashedAt` vazio, só espaços ou fora de formato ISO-8601 válido → erro `INVALID_TRASH_TIMESTAMP` em domínio (vazio `[x]`, formato inválido `[x]`) e Rust (`[x]`).
 - [x] **TN-04:** `TrashBatchId` vazio ou só espaços → erro `INVALID_IDENTIFIER`.
 
 ### Violações
-- [ ] **TV-01:** Falha no `save` / transação durante `trashDiscipline` → rollback integral sem escrita parcial e zero eventos publicados; no sucesso, publicação de `discipline.trashed` estritamente pós-`commit()`.
-- [ ] **TV-02:** Rotação de metadados de sync (`RN-21`) no `trash_discipline` em Rust → `sync_base_revision` recebe a `sync_revision` anterior, gera nova `sync_revision`, recalcula `sync_content_hash` e atualiza `updated_at`.
-- [ ] **TV-03:** *Double-submit* rápido no `TrashDisciplineModal` enquanto `isSubmitting` é verdadeiro → segunda confirmação ignorada e fechamento por `Escape`/backdrop bloqueado durante envio.
-- [ ] **TV-04:** Falha no `list()` após `trash()` já commitado → modal fecha, rascunho `discipline:rename:<id>` é limpo e banner de erro de recarga é exibido na página.
+- [x] **TV-01:** Falha no `save` / transação durante `trashDiscipline` → rollback integral sem escrita parcial e zero eventos publicados; no sucesso, publicação de `discipline.trashed` estritamente pós-`commit()`.
+- [x] **TV-02:** Rotação de metadados de sync (`RN-21`) no `trash_discipline` em Rust → `sync_base_revision` recebe a `sync_revision` anterior, gera nova `sync_revision`, recalcula `sync_content_hash` e atualiza `updated_at`.
+- [x] **TV-03:** *Double-submit* rápido no `TrashDisciplineModal` enquanto `isSubmitting` é verdadeiro → segunda confirmação ignorada e fechamento por `Escape`/backdrop bloqueado durante envio.
+- [x] **TV-04:** Falha no `list()` após `trash()` já commitado → modal fecha, rascunho `discipline:rename:<id>` é limpo e banner de erro de recarga é exibido na página.
 
 ## 7. Critérios de Aceitação
 - [x] **Domínio puro:** `Discipline.moveToTrash(batchId, trashedAt)` exige estado `active`, valida `TrashBatchId` e `trashedAt`, transiciona para `trashed` e acumula `discipline.trashed` sem dependências de framework/I/O
 - [x] **Aplicação e atomicidade:** `trashDiscipline` gera `TrashBatchId` e `trashedAt` via portas (`IdGenerator`/`Clock`), persiste via `TransactionRunner` e publica `discipline.trashed` pós-`commit()`
 - [x] **Persistência SQLite e IPC:** `trash_discipline` em Rust executa em transação `IMMEDIATE`, exige estado `active`, rotaciona metadados de sync (`RN-21`), libera o nome entre ativas e retorna erro tipado sem `panic!` em testes com arquivo SQLite temporário real
 - [x] **Modal de confirmação e i18n:** `TrashDisciplineModal` exibe nome da disciplina, aviso de retenção de 30 dias, callout informando que questões vinculadas não são apagadas, bloqueio durante envio e textos 100% em PT-BR
-- [ ] **Validação ISO-8601 de `trashedAt` (TS e Rust):** rejeitar timestamps não parseáveis como ISO-8601 válido com `INVALID_TRASH_TIMESTAMP`
-- [ ] **Limpeza de rascunho órfão:** remover `discipline:rename:<id>` do `localStorage` ao confirmar envio à lixeira
-- [ ] **Resiliência pós-commit na UI:** falha no `list()` após `trash()` fecha o modal, limpa eventual rascunho e exibe banner de erro de recarga na página
-- [ ] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
-- [ ] Sem alterações fora do escopo da operação Mover para a Lixeira
+- [x] **Validação ISO-8601 de `trashedAt` (TS e Rust):** rejeitar timestamps não parseáveis como ISO-8601 válido com `INVALID_TRASH_TIMESTAMP`
+- [x] **Limpeza de rascunho órfão:** remover `discipline:rename:<id>` do `localStorage` ao confirmar envio à lixeira
+- [x] **Resiliência pós-commit na UI:** falha no `list()` após `trash()` fecha o modal, limpa eventual rascunho e exibe banner de erro de recarga na página
+- [x] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
+- [x] Sem alterações fora do escopo da operação Mover para a Lixeira
 
 ## 8. Decisões da Entrevista
 - **Q1 (Disciplina já na lixeira):** Como responder ao tentar mover para a lixeira um `disciplineId` que já está em `trashed`? → **Decisão:** Manter o erro estrito `INVALID_LIFECYCLE_TRANSITION` (preservando `trashedAt` e `trashBatchId` originais sem escrita). A checagem é estritamente por `disciplineId` — disciplinas distintas com o mesmo nome podem coexistir na lixeira.

@@ -53,29 +53,29 @@ updated_at: 2026-12-27
 - [x] **TP-01:** Listar disciplinas sem informar `status` (default `"active"`) → retorna apenas disciplinas `active` e auto-seleciona o 1º item na store.
 - [x] **TP-02:** Listar disciplinas na lixeira (`status: "trashed"`) → retorna apenas `trashed` com `trashedAt` e `trashBatchId` preenchidos.
 - [x] **TP-03:** Listagem vazia em Ativas ou Lixeira → retorna `[]`, `selectedId: null` e exibe estado vazio contextual da aba.
-- [ ] **TP-04:** Ordenação PT-BR em Ativas (`Álgebra`, `Biologia`, `Ética`, `Física`, `Zootecnia`) e ordenação `trashedAt DESC` com desempate PT-BR na Lixeira, além do cálculo de dias restantes de retenção (30 dias) via `Clock`.
+- [x] **TP-04:** Ordenação PT-BR em Ativas (`Álgebra`, `Biologia`, `Ética`, `Física`, `Zootecnia`) e ordenação `trashedAt DESC` com desempate PT-BR na Lixeira, além do cálculo de dias restantes de retenção (30 dias) via `Clock`.
 - [x] **TP-05:** Preservação da seleção (`selectedId`) ao recarregar lista quando o item continua presente, e fallback para o 1º item (ou `null`) quando ausente.
 
 ### Negativos
-- [ ] **TN-01:** Filtro `status` inválido enviado ao comando/repositório Rust (ex.: `"deleted"`, `""`) → rejeitado com erro semântico `INVALID_LIFECYCLE_TRANSITION` (não retorna `[]` silenciosamente).
-- [ ] **TN-02:** Falha de leitura (`STORAGE_ERROR`) na UI com lista vazia → encerra `isLoading`, exibe estado de erro com ação **"Tentar novamente"** e não exibe o estado vazio *"Nenhuma disciplina cadastrada"*.
+- [x] **TN-01:** Filtro `status` inválido enviado ao comando/repositório Rust (ex.: `"deleted"`, `""`) → rejeitado com erro semântico `INVALID_LIFECYCLE_TRANSITION` (não retorna `[]` silenciosamente).
+- [x] **TN-02:** Falha de leitura (`STORAGE_ERROR`) na UI com lista vazia → encerra `isLoading`, exibe estado de erro com ação **"Tentar novamente"** e não exibe o estado vazio *"Nenhuma disciplina cadastrada"*.
 - [x] **TN-03:** Troca de aba (`setFilter`) cujo carregamento falha → limpa `items` da aba anterior imediatamente, evitando vazamento de itens errados na aba selecionada.
 
 ### Violações
 - [x] **TV-01:** *Race condition* em troca rápida de abas (`Ativas` → `Lixeira`, resposta antiga chegando por último) → resposta obsoleta descartada via `loadSeq`, preservando estado da última aba solicitada.
-- [ ] **TV-02:** Leitura pura sem efeitos colaterais → `listDisciplines` não publica eventos no `InProcessEventBus` e não altera `sync_revision` nem `updated_at` no SQLite.
-- [ ] **TV-03:** Registro `trashed` corrompido no banco (sem `trashed_at` ou `trash_batch_id`) → bloqueado na reidratação do domínio com erro semântico em vez de renderizar item inválido silencioso.
+- [x] **TV-02:** Leitura pura sem efeitos colaterais → `listDisciplines` não publica eventos no `InProcessEventBus` e não altera `sync_revision` nem `updated_at` no SQLite.
+- [x] **TV-03:** Registro `trashed` corrompido no banco (sem `trashed_at` ou `trash_batch_id`) → bloqueado na reidratação do domínio com erro semântico em vez de renderizar item inválido silencioso.
 
 ## 7. Critérios de Aceitação
 - [x] **Aplicação e filtro por ciclo de vida:** `listDisciplines` retorna `DisciplineDto[]` filtrado por `"active"` (default) ou `"trashed"`, sem abrir transação nem emitir eventos
 - [x] **Persistência SQLite e IPC:** comando tipado `list_disciplines` lê da tabela `disciplines` sem `panic!` e adaptador TS reidrata entidades válidas (mesclando registros *staged* quando presentes)
 - [x] **UI Master-Detail, abas e concorrência:** abas segmentadas (*Ativas* / *Lixeira*), contador, layout responsivo *Master-Detail* com auto-seleção/preservação de seleção, 100% em i18n PT-BR, proteção contra *race condition* (`loadSeq`) e limpeza imediata ao trocar de aba
-- [ ] **Ordenação PT-BR e Lixeira recente:** Ativas ordenadas com `Intl.Collator("pt-BR")` + `id`; Lixeira ordenada por `trashedAt DESC` + `pt-BR` + `id`
-- [ ] **Tempo restante de retenção na Lixeira:** exibição clara de dias restantes (base 30 dias, calculado com `Clock` injetável) para itens `trashed`
-- [ ] **Validação estrita de filtro no Rust:** `list_disciplines` rejeita qualquer `status` diferente de `"active"` ou `"trashed"` com erro semântico
-- [ ] **Estado de erro dedicado na UI:** falha de carregamento com lista vazia exibe ação **"Tentar novamente"** sem mascarar o erro com o estado vazio de lista zerada
-- [ ] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
-- [ ] Sem alterações fora do escopo da operação Listar Disciplinas
+- [x] **Ordenação PT-BR e Lixeira recente:** Ativas ordenadas com `Intl.Collator("pt-BR")` + `id`; Lixeira ordenada por `trashedAt DESC` + `pt-BR` + `id`
+- [x] **Tempo restante de retenção na Lixeira:** exibição clara de dias restantes (base 30 dias, calculado com `Clock` injetável) para itens `trashed`
+- [x] **Validação estrita de filtro no Rust:** `list_disciplines` rejeita qualquer `status` diferente de `"active"` ou `"trashed"` com erro semântico
+- [x] **Estado de erro dedicado na UI:** falha de carregamento com lista vazia exibe ação **"Tentar novamente"** sem mascarar o erro com o estado vazio de lista zerada
+- [x] Todos os casos `TP`, `TN` e `TV` cobertos por testes automatizados (sem citar IDs da spec no código ou nos testes)
+- [x] Sem alterações fora do escopo da operação Listar Disciplinas
 
 ## 8. Decisões da Entrevista
 - **Q1 (Escopo da visualização):** Exibir contadores de assuntos/questões/materiais ou códigos visuais mostrados no Figma? → **Decisão:** Manter apenas os dados existentes das specs (`name`, `status`, `id` abreviado e `trashedAt` na lixeira) em tela isolada *Master-Detail*, sem campos ou contadores fictícios.
