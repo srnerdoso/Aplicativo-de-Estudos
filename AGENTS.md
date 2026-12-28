@@ -38,7 +38,7 @@ Diretrizes essenciais (*always-on*) para agentes de IA e engenheiros no reposit�
 
 * **Código (`app/src/**`, `app/src-tauri/**`):** `.agents/rules/architecture-and-ddd.md` e `.agents/rules/testing.md` *(carregadas via glob)*.
 * **Dependências e Stack / Fallbacks:** `.agents/rules/dependencies-and-stack.md` *(sob demanda)*.
-* **Git / Branches / PRs / PR Artifacts:** `.agents/rules/git-workflow.md` *(sob demanda)*.
+* **Git / Branches / PRs / PR Artifacts / Higiene de Worktrees (`CARGO_TARGET_DIR`):** `.agents/rules/git-workflow.md` *(sob demanda)*.
 * **Documentação Markdown / Wikilinks / Mermaid:** `.agents/rules/documentation-conventions.md` *(sob demanda)*.
 * **Skills:** `studyapp-spec-navigator` (specs formais/BCs/matrizes) • `studyapp-feature-spec` (specs vivas por operação em `docs/specs/`) • `studyapp-domain-builder` (TDD) • `studyapp-docs-auditor` (auditoria de `docs/StudyApp/`) • `studyapp-flow-visualizer` (mapas HTML em `docs/flows/`).
 
