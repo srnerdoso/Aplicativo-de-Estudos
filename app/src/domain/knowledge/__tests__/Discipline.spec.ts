@@ -9,6 +9,7 @@ import {
   createTrashedState,
   isActiveState,
   isTrashedState,
+  normalizeNodeName,
 } from "../index";
 
 describe("Discipline value objects", () => {
@@ -55,6 +56,97 @@ describe("Discipline value objects", () => {
       expect(error).toBeInstanceOf(KnowledgeDomainError);
       expect((error as KnowledgeDomainError).code).toBe("EMPTY_NODE_NAME");
     }
+  });
+
+  it("rejects control and invisible format characters before trimming", () => {
+    const disallowedSamples = [
+      "\n",
+      "\t",
+      "\r",
+      "\u0000",
+      "\u007F",
+      "\u0085",
+      "\u200B",
+      "\u200E",
+      "\u202A",
+      "\u2060",
+      "\uFEFF",
+      "\u2800",
+      "  \tMath  ",
+      "Bio\u200Blogy",
+      "Physics\n",
+      "History\u2800",
+    ];
+
+    for (const sample of disallowedSamples) {
+      try {
+        NodeName.create(sample);
+        expect.fail(
+          `Expected disallowed node name ${JSON.stringify(sample)} to throw`,
+        );
+      } catch (error) {
+        expect(error).toBeInstanceOf(KnowledgeDomainError);
+        expect((error as KnowledgeDomainError).code).toBe("INVALID_NODE_NAME");
+      }
+    }
+  });
+
+  it("normalizes to NFC and collapses multiple internal whitespace characters", () => {
+    const spaced = NodeName.create("  Direito   Civil  ");
+    expect(spaced.value).toBe("Direito Civil");
+    expect(spaced.normalized).toBe("direito civil");
+
+    const nfc = NodeName.create("Matemática");
+    const nfd = NodeName.create("Matema\u0301tica");
+    expect(nfd.value).toBe(nfc.value);
+    expect(nfd.equalsIgnoreCase(nfc)).toBe(true);
+
+    const accented = NodeName.create("História");
+    const unaccented = NodeName.create("Historia");
+    expect(accented.equalsIgnoreCase(unaccented)).toBe(false);
+  });
+
+  it("rejects empty or whitespace-only names after sanitization", () => {
+    for (const emptySample of ["", "   "]) {
+      try {
+        NodeName.create(emptySample);
+        expect.fail(
+          `Expected empty node name ${JSON.stringify(emptySample)} to throw`,
+        );
+      } catch (error) {
+        expect(error).toBeInstanceOf(KnowledgeDomainError);
+        expect((error as KnowledgeDomainError).code).toBe("EMPTY_NODE_NAME");
+      }
+    }
+  });
+
+  it("enforces maximum length of 120 Unicode code points", () => {
+    expect(NodeName.create("a".repeat(120)).value).toHaveLength(120);
+    expect(NodeName.create(`${"a".repeat(119)}📚`).value).toBe(
+      `${"a".repeat(119)}📚`,
+    );
+    expect([...NodeName.create("e\u0301".repeat(120)).value]).toHaveLength(
+      120,
+    );
+    expect(NodeName.create(`   ${"a".repeat(59)}   ${"b".repeat(60)}   `).value).toBe(
+      `${"a".repeat(59)} ${"b".repeat(60)}`,
+    );
+
+    for (const tooLong of ["a".repeat(121), `${"a".repeat(120)}📚`]) {
+      try {
+        NodeName.create(tooLong);
+        expect.fail("Expected node name exceeding 120 code points to throw");
+      } catch (error) {
+        expect(error).toBeInstanceOf(KnowledgeDomainError);
+        expect((error as KnowledgeDomainError).code).toBe("NODE_NAME_TOO_LONG");
+      }
+    }
+  });
+
+  it("normalizeNodeName collapses internal whitespace and normalizes NFC", () => {
+    expect(normalizeNodeName("  Matema\u0301tica   Aplicada  ")).toBe(
+      "matemática aplicada",
+    );
   });
 });
 
@@ -114,6 +206,29 @@ describe("Discipline aggregate", () => {
       previousName: "Math",
       newName: "Discrete Math",
     });
+  });
+
+  it("treats renaming to the exact same sanitized name as a no-op", () => {
+    const discipline = Discipline.create(
+      DisciplineId.create("disc-1"),
+      NodeName.create("Math"),
+    );
+    discipline.pullDomainEvents();
+
+    discipline.rename(NodeName.create("  Math  "));
+    expect(discipline.name.value).toBe("Math");
+    expect(discipline.pullDomainEvents()).toEqual([]);
+
+    discipline.rename(NodeName.create("math"));
+    expect(discipline.name.value).toBe("math");
+    expect(discipline.pullDomainEvents()).toEqual([
+      {
+        type: "discipline.renamed",
+        disciplineId: "disc-1",
+        previousName: "Math",
+        newName: "math",
+      },
+    ]);
   });
 
   it("rejects renaming a trashed discipline", () => {
@@ -198,27 +313,54 @@ describe("Discipline aggregate", () => {
     }
   });
 
-  it("rejects empty or whitespace-only trash timestamps", () => {
+  it("accepts valid ISO-8601 trash timestamps with timezone", () => {
     const batchId = TrashBatchId.create("batch-1");
+    const validTimestamps: ReadonlyArray<readonly [string, string]> = [
+      ["2026-12-23T12:00:00Z", "2026-12-23T12:00:00Z"],
+      ["2026-12-23T12:00:00.123Z", "2026-12-23T12:00:00.123Z"],
+      [
+        "2026-12-23T12:00:00.123456789+00:00",
+        "2026-12-23T12:00:00.123456789+00:00",
+      ],
+      ["2026-12-23T09:00:00-03:00", "2026-12-23T09:00:00-03:00"],
+      ["  2026-12-23T12:00:00Z  ", "2026-12-23T12:00:00Z"],
+    ];
 
-    try {
-      createTrashedState("", batchId);
-      expect.fail("Expected empty trashedAt to throw");
-    } catch (error) {
-      expect(error).toBeInstanceOf(KnowledgeDomainError);
-      expect((error as KnowledgeDomainError).code).toBe(
-        "INVALID_TRASH_TIMESTAMP",
-      );
+    for (const [input, expected] of validTimestamps) {
+      const state = createTrashedState(input, batchId);
+      expect(state.trashedAt).toBe(expected);
+      expect(state.batchId.equals(batchId)).toBe(true);
     }
+  });
 
-    try {
-      createTrashedState("   ", batchId);
-      expect.fail("Expected whitespace-only trashedAt to throw");
-    } catch (error) {
-      expect(error).toBeInstanceOf(KnowledgeDomainError);
-      expect((error as KnowledgeDomainError).code).toBe(
-        "INVALID_TRASH_TIMESTAMP",
-      );
+  it("rejects malformed, timezone-less, or calendar-invalid trash timestamps", () => {
+    const batchId = TrashBatchId.create("batch-1");
+    const invalidTimestamps = [
+      "",
+      "   ",
+      "not-a-date",
+      "2026-12-23",
+      "2026-12-23T12:00:00",
+      "2026-12-23T12:00:00z",
+      "2026-02-30T12:00:00Z",
+      "2026-13-01T00:00:00Z",
+      "2026-12-23T25:00:00Z",
+      "2026-12-23T12:00:00+24:00",
+      "2026-12-23T12:00:00+03:60",
+    ];
+
+    for (const timestamp of invalidTimestamps) {
+      try {
+        createTrashedState(timestamp, batchId);
+        expect.fail(
+          `Expected invalid trashedAt ${JSON.stringify(timestamp)} to throw`,
+        );
+      } catch (error) {
+        expect(error).toBeInstanceOf(KnowledgeDomainError);
+        expect((error as KnowledgeDomainError).code).toBe(
+          "INVALID_TRASH_TIMESTAMP",
+        );
+      }
     }
   });
 });

@@ -1,7 +1,11 @@
 import { KnowledgeDomainError } from "./knowledge-errors";
 
+export const MAX_NODE_NAME_LENGTH = 120;
+
+const DISALLOWED_NODE_NAME_CHARS = /[\p{Cc}\p{Cf}\u2800]/u;
+
 export function normalizeNodeName(raw: string): string {
-  return raw.trim().normalize("NFC").toLowerCase();
+  return raw.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase();
 }
 
 export class NodeName {
@@ -14,14 +18,26 @@ export class NodeName {
   }
 
   public static create(raw: string): NodeName {
-    const trimmed = raw.trim();
-    if (trimmed.length === 0) {
+    if (DISALLOWED_NODE_NAME_CHARS.test(raw)) {
+      throw new KnowledgeDomainError(
+        "INVALID_NODE_NAME",
+        "Node name cannot contain control or invisible format characters.",
+      );
+    }
+    const sanitized = raw.trim().normalize("NFC").replace(/\s+/g, " ");
+    if (sanitized.length === 0) {
       throw new KnowledgeDomainError(
         "EMPTY_NODE_NAME",
         "Node name cannot be empty.",
       );
     }
-    return new NodeName(trimmed);
+    if ([...sanitized].length > MAX_NODE_NAME_LENGTH) {
+      throw new KnowledgeDomainError(
+        "NODE_NAME_TOO_LONG",
+        `Node name cannot exceed ${MAX_NODE_NAME_LENGTH} characters.`,
+      );
+    }
+    return new NodeName(sanitized);
   }
 
   public equalsIgnoreCase(other: NodeName): boolean {
