@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { t } from "../i18n/t";
 import { cn } from "../lib/cn";
-import { DisciplinesStore } from "../stores/disciplines-store";
+import {
+  resolveDisciplinesListViewState,
+  shouldShowLoadErrorBanner,
+} from "../lib/disciplines-view-state";
+import {
+  DISCIPLINE_CREATE_DRAFT_KEY,
+  DisciplinesStore,
+  getDisciplineRenameDraftKey,
+} from "../stores/disciplines-store";
 import { DisciplineFormModal } from "./DisciplineFormModal";
 import {
   EditIcon,
@@ -44,6 +52,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
   const selectedId = store((state) => state.selectedId);
   const isLoading = store((state) => state.isLoading);
   const isSubmitting = store((state) => state.isSubmitting);
+  const loadError = store((state) => state.loadError);
   const bannerError = store((state) => state.bannerError);
   const fieldError = store((state) => state.fieldError);
 
@@ -55,6 +64,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
   const trashDiscipline = store((state) => state.trashDiscipline);
   const restoreDiscipline = store((state) => state.restoreDiscipline);
   const clearErrors = store((state) => state.clearErrors);
+  const clearLoadError = store((state) => state.clearLoadError);
   const clearFieldError = store((state) => state.clearFieldError);
   const clearBannerError = store((state) => state.clearBannerError);
 
@@ -66,6 +76,18 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
 
   const selectedDiscipline =
     items.find((item) => item.id === selectedId) ?? null;
+
+  const listViewState = resolveDisciplinesListViewState({
+    isLoading,
+    itemCount: items.length,
+    loadError,
+  });
+
+  const showLoadErrorBanner = shouldShowLoadErrorBanner({
+    isLoading,
+    itemCount: items.length,
+    loadError,
+  });
 
   const closeModal = useCallback(() => {
     clearFieldError();
@@ -103,6 +125,14 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
         <ErrorBanner
           message={t(bannerError)}
           onDismiss={clearBannerError}
+          dismissAriaLabel={t("disciplines.error.dismiss")}
+        />
+      ) : null}
+
+      {showLoadErrorBanner && loadError ? (
+        <ErrorBanner
+          message={t(loadError)}
+          onDismiss={clearLoadError}
           dismissAriaLabel={t("disciplines.error.dismiss")}
         />
       ) : null}
@@ -159,13 +189,33 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
             </span>
           </div>
 
-          {isLoading ? (
+          {listViewState === "loading" ? (
             <div className="flex flex-col items-center justify-center text-center px-6 py-12 gap-2 flex-1 text-text-secondary">
               <p className="m-0 text-[13px] text-text-muted max-w-[320px]">
                 {t("disciplines.loading")}
               </p>
             </div>
-          ) : items.length === 0 ? (
+          ) : listViewState === "error" && loadError !== null ? (
+            <div
+              className="flex flex-col items-center justify-center text-center px-6 py-12 gap-3 flex-1 text-text-secondary"
+              role="alert"
+            >
+              <h2 className="font-serif text-[18px] font-medium text-text-primary m-0">
+                {t("disciplines.loadError.title")}
+              </h2>
+              <p className="m-0 text-[13px] text-text-muted max-w-[320px]">
+                {t(loadError)}
+              </p>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  void loadDisciplines();
+                }}
+              >
+                {t("disciplines.loadError.retry")}
+              </Button>
+            </div>
+          ) : listViewState === "empty" ? (
             <div className="flex flex-col items-center justify-center text-center px-6 py-12 gap-2 flex-1 text-text-secondary">
               <h2 className="font-serif text-[18px] font-medium text-text-primary m-0">
                 {filter === "active"
@@ -330,7 +380,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
       {modal.kind === "create" ? (
         <DisciplineFormModal
           mode="create"
-          draftKey="discipline:create"
+          draftKey={DISCIPLINE_CREATE_DRAFT_KEY}
           isSubmitting={isSubmitting}
           fieldError={fieldError}
           bannerError={bannerError}
@@ -343,7 +393,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
       {modal.kind === "rename" ? (
         <DisciplineFormModal
           mode="rename"
-          draftKey={`discipline:rename:${modal.disciplineId}`}
+          draftKey={getDisciplineRenameDraftKey(modal.disciplineId)}
           initialName={modal.name}
           isSubmitting={isSubmitting}
           fieldError={fieldError}
