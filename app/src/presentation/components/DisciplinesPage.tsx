@@ -104,6 +104,10 @@ export function DisciplinesPage({
 
   const selectedDiscipline =
     items.find((item) => item.id === selectedId) ?? null;
+  const selectedRetention =
+    selectedDiscipline?.status === "trashed"
+      ? calculateTrashRetention(selectedDiscipline.trashedAt, clock)
+      : null;
 
   const listViewState = resolveDisciplinesListViewState({
     isLoading,
@@ -397,31 +401,23 @@ export function DisciplinesPage({
                         {formatTimestamp(selectedDiscipline.trashedAt)}
                       </span>
                     </div>
-                    {(() => {
-                      const selectedRetention = calculateTrashRetention(
-                        selectedDiscipline.trashedAt,
-                        clock,
-                      );
-                      return (
-                        <div className="flex flex-col gap-1 min-w-0">
-                          <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
-                            {t("disciplines.meta.retention")}
-                          </span>
-                          <span
-                            className={cn(
-                              "font-mono text-[12px] tabular-nums overflow-hidden text-ellipsis whitespace-nowrap",
-                              selectedRetention?.status === "expired"
-                                ? "text-danger"
-                                : "text-text-primary",
-                            )}
-                          >
-                            {selectedRetention
-                              ? formatTrashRetentionLabel(selectedRetention)
-                              : t("disciplines.meta.none")}
-                          </span>
-                        </div>
-                      );
-                    })()}
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
+                        {t("disciplines.meta.retention")}
+                      </span>
+                      <span
+                        className={cn(
+                          "font-mono text-[12px] tabular-nums overflow-hidden text-ellipsis whitespace-nowrap",
+                          selectedRetention?.status === "expired"
+                            ? "text-danger"
+                            : "text-text-primary",
+                        )}
+                      >
+                        {selectedRetention
+                          ? formatTrashRetentionLabel(selectedRetention)
+                          : t("disciplines.meta.none")}
+                      </span>
+                    </div>
                   </>
                 ) : null}
               </div>

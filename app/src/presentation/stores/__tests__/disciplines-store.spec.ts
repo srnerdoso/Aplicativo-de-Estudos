@@ -1129,6 +1129,7 @@ describe("createDisciplinesStore", () => {
     expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
 
     await store.getState().viewRestoredInActive();
+    expect(store.getState().filter).toBe("active");
     expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
   });
 

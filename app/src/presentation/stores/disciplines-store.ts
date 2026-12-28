@@ -125,10 +125,17 @@ export function createDisciplinesStore(
 
     async function runLoad(
       targetFilter: LifecycleStatus,
-      preferredSelectedId?: string,
+      options?: {
+        readonly preferredSelectedId?: string;
+        readonly initialPatch?: Partial<DisciplinesState>;
+      },
     ): Promise<void> {
       const requestSeq = ++loadSeq;
-      set({ isLoading: true, loadError: null });
+      set({
+        ...options?.initialPatch,
+        isLoading: true,
+        loadError: null,
+      });
       try {
         const items = await useCases.list({ status: targetFilter });
         if (requestSeq !== loadSeq) {
@@ -139,7 +146,7 @@ export function createDisciplinesStore(
           filter: targetFilter,
           selectedId: pickSelectedId(
             items,
-            preferredSelectedId ?? state.selectedId,
+            options?.preferredSelectedId ?? state.selectedId,
           ),
           isLoading: false,
           loadError: null,
@@ -350,16 +357,16 @@ export function createDisciplinesStore(
         }
 
         const targetId = feedback.disciplineId;
-        set({
-          restoreFeedback: null,
-          items: [],
-          filter: "active",
-          selectedId: null,
-          fieldError: null,
-          loadError: null,
-          isLoading: true,
+        await runLoad("active", {
+          preferredSelectedId: targetId,
+          initialPatch: {
+            restoreFeedback: null,
+            items: [],
+            filter: "active",
+            selectedId: null,
+            fieldError: null,
+          },
         });
-        await runLoad("active", targetId);
       },
 
       clearErrors() {
