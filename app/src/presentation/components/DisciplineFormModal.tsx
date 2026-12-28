@@ -3,6 +3,7 @@ import { useFormDraft } from "../hooks/useFormDraft";
 import { TranslationKey } from "../i18n/pt-br";
 import { t } from "../i18n/t";
 import { cn } from "../lib/cn";
+import { isRenameNoOp } from "../lib/discipline-rename";
 import { CloseIcon } from "./Icons";
 import { Button } from "./ui/Button";
 import { ErrorBanner } from "./ui/ErrorBanner";
@@ -81,6 +82,7 @@ export function DisciplineFormModal({
   }, [isSubmitting, onClose]);
 
   const trimmedEmpty = name.trim().length === 0;
+  const renameNoOp = isRenameNoOp(mode, name, initialName);
   const title =
     mode === "create"
       ? t("disciplines.form.createTitle")
@@ -93,7 +95,7 @@ export function DisciplineFormModal({
 
   const handleFormSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (trimmedEmpty || isSubmitting) {
+    if (trimmedEmpty || renameNoOp || isSubmitting) {
       return;
     }
     const ok = await onSubmit(name);
@@ -216,7 +218,7 @@ export function DisciplineFormModal({
             <Button
               type="submit"
               variant="focal"
-              disabled={trimmedEmpty || isSubmitting}
+              disabled={trimmedEmpty || renameNoOp || isSubmitting}
             >
               {submitLabel}
             </Button>

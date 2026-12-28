@@ -30,6 +30,11 @@ export function resolveInitialSidebarCollapsed(): boolean {
   return window.matchMedia(SIDEBAR_COLLAPSE_MEDIA_QUERY).matches;
 }
 
+export interface RestoreFeedback {
+  readonly disciplineId: string;
+  readonly disciplineName: string;
+}
+
 export interface DisciplinesState {
   readonly items: readonly DisciplineDto[];
   readonly filter: LifecycleStatus;
@@ -39,6 +44,7 @@ export interface DisciplinesState {
   readonly loadError: TranslationKey | null;
   readonly bannerError: TranslationKey | null;
   readonly fieldError: TranslationKey | null;
+  readonly restoreFeedback: RestoreFeedback | null;
   readonly theme: ThemeMode;
   readonly sidebarCollapsed: boolean;
 
@@ -52,6 +58,8 @@ export interface DisciplinesState {
   ) => Promise<boolean>;
   readonly trashDiscipline: (disciplineId: string) => Promise<boolean>;
   readonly restoreDiscipline: (disciplineId: string) => Promise<boolean>;
+  readonly dismissRestoreFeedback: () => void;
+  readonly viewRestoredInActive: () => Promise<void>;
   readonly clearErrors: () => void;
   readonly clearLoadError: () => void;
   readonly clearFieldError: () => void;
@@ -115,6 +123,49 @@ export function createDisciplinesStore(
       }
     }
 
+    async function runLoad(
+      targetFilter: LifecycleStatus,
+      options?: {
+        readonly preferredSelectedId?: string;
+        readonly initialPatch?: Partial<DisciplinesState>;
+      },
+    ): Promise<void> {
+      const requestSeq = ++loadSeq;
+      set({
+        ...options?.initialPatch,
+        isLoading: true,
+        loadError: null,
+      });
+      try {
+        const items = await useCases.list({ status: targetFilter });
+        if (requestSeq !== loadSeq) {
+          return;
+        }
+        set((state) => ({
+          items,
+          filter: targetFilter,
+          selectedId: pickSelectedId(
+            items,
+            options?.preferredSelectedId ?? state.selectedId,
+          ),
+          isLoading: false,
+          loadError: null,
+          bannerError:
+            state.bannerError === "errors.RELOAD_AFTER_MUTATION"
+              ? null
+              : state.bannerError,
+        }));
+      } catch (error) {
+        if (requestSeq !== loadSeq) {
+          return;
+        }
+        set({
+          isLoading: false,
+          loadError: mapDisciplineErrorToKey(error),
+        });
+      }
+    }
+
     return {
       items: [],
       filter: "active",
@@ -124,48 +175,24 @@ export function createDisciplinesStore(
       loadError: null,
       bannerError: null,
       fieldError: null,
+      restoreFeedback: null,
       theme: "light",
       sidebarCollapsed: resolveInitialSidebarCollapsed(),
 
       async loadDisciplines(status) {
-        const requestSeq = ++loadSeq;
-        const targetFilter = status ?? get().filter;
-        set({ isLoading: true, loadError: null });
-        try {
-          const items = await useCases.list({ status: targetFilter });
-          if (requestSeq !== loadSeq) {
-            return;
-          }
-          set((state) => ({
-            items,
-            filter: targetFilter,
-            selectedId: pickSelectedId(items, state.selectedId),
-            isLoading: false,
-            loadError: null,
-            bannerError:
-              state.bannerError === "errors.RELOAD_AFTER_MUTATION"
-                ? null
-                : state.bannerError,
-          }));
-        } catch (error) {
-          if (requestSeq !== loadSeq) {
-            return;
-          }
-          set({
-            isLoading: false,
-            loadError: mapDisciplineErrorToKey(error),
-          });
-        }
+        await runLoad(status ?? get().filter);
       },
 
       async setFilter(filter) {
-        set({
+        set((state) => ({
           items: [],
           filter,
           selectedId: null,
           fieldError: null,
           loadError: null,
-        });
+          restoreFeedback:
+            filter === "active" ? null : state.restoreFeedback,
+        }));
         await get().loadDisciplines(filter);
       },
 
@@ -206,6 +233,7 @@ export function createDisciplinesStore(
             selectedId: pickSelectedId(items, created.id),
             isSubmitting: false,
             loadError: null,
+            restoreFeedback: null,
           });
         });
         return true;
@@ -284,9 +312,15 @@ export function createDisciplinesStore(
           return false;
         }
 
-        set({ isSubmitting: true, bannerError: null, fieldError: null });
+        set({
+          isSubmitting: true,
+          bannerError: null,
+          fieldError: null,
+          restoreFeedback: null,
+        });
+        let restored: DisciplineDto;
         try {
-          await useCases.restore({ disciplineId });
+          restored = await useCases.restore({ disciplineId });
         } catch (error) {
           set({
             isSubmitting: false,
@@ -295,6 +329,12 @@ export function createDisciplinesStore(
           return false;
         }
 
+        set({
+          restoreFeedback: {
+            disciplineId: restored.id,
+            disciplineName: restored.name,
+          },
+        });
         await reloadAfterCommit(get().filter, (items) => {
           set((state) => ({
             items,
@@ -304,6 +344,29 @@ export function createDisciplinesStore(
           }));
         });
         return true;
+      },
+
+      dismissRestoreFeedback() {
+        set({ restoreFeedback: null });
+      },
+
+      async viewRestoredInActive() {
+        const feedback = get().restoreFeedback;
+        if (feedback === null) {
+          return;
+        }
+
+        const targetId = feedback.disciplineId;
+        await runLoad("active", {
+          preferredSelectedId: targetId,
+          initialPatch: {
+            restoreFeedback: null,
+            items: [],
+            filter: "active",
+            selectedId: null,
+            fieldError: null,
+          },
+        });
       },
 
       clearErrors() {
