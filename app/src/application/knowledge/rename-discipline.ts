@@ -42,6 +42,13 @@ export async function renameDiscipline(
       );
     }
 
+    if (discipline.name.value === newName.value) {
+      return {
+        dto: toDisciplineDto(discipline),
+        events: [],
+      };
+    }
+
     const exists =
       await context.disciplineRepository.existsActiveByNormalizedName(
         newName.normalized,
@@ -63,6 +70,8 @@ export async function renameDiscipline(
     };
   });
 
-  await deps.eventBus.publishAll(events);
+  if (events.length > 0) {
+    await deps.eventBus.publishAll(events);
+  }
   return dto;
 }

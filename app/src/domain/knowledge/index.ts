@@ -29,5 +29,9 @@ export type {
   LifecycleStatus,
   TrashedLifecycleState,
 } from "./lifecycle-state";
-export { NodeName, normalizeNodeName } from "./node-name";
+export {
+  MAX_NODE_NAME_LENGTH,
+  NodeName,
+  normalizeNodeName,
+} from "./node-name";
 export { TrashBatchId } from "./trash-batch-id";
