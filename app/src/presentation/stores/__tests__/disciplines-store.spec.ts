@@ -847,4 +847,398 @@ describe("createDisciplinesStore", () => {
     const storeWithoutMatchMedia = createDisciplinesStore(createMockUseCases());
     expect(storeWithoutMatchMedia.getState().sidebarCollapsed).toBe(false);
   });
+
+  it("sets restoreFeedback from restored DTO and keeps trashed filter after restore", async () => {
+    const trashed = createSampleDto({
+      id: "id-1",
+      name: "História Antiga",
+      status: "trashed",
+      trashedAt: "2026-12-20T10:00:00.000Z",
+      trashBatchId: "batch-1",
+    });
+    const restored = createSampleDto({
+      id: "id-1",
+      name: "História Antiga",
+      status: "active",
+    });
+    const useCases = createMockUseCases({
+      restore: vi.fn(async () => restored),
+      list: vi
+        .fn()
+        .mockResolvedValueOnce([trashed])
+        .mockResolvedValueOnce([]),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    expect(store.getState().restoreFeedback).toBeNull();
+
+    await store.getState().setFilter("trashed");
+    const ok = await store.getState().restoreDiscipline("id-1");
+
+    expect(ok).toBe(true);
+    expect(store.getState().filter).toBe("trashed");
+    expect(store.getState().restoreFeedback).toEqual({
+      disciplineId: "id-1",
+      disciplineName: "História Antiga",
+    });
+  });
+
+  it("selects the next trashed item or null after restoring from trash", async () => {
+    const first = createSampleDto({
+      id: "id-1",
+      name: "Física",
+      status: "trashed",
+      trashedAt: "2026-12-20T10:00:00.000Z",
+    });
+    const second = createSampleDto({
+      id: "id-2",
+      name: "Química",
+      status: "trashed",
+      trashedAt: "2026-12-21T10:00:00.000Z",
+    });
+    let trashedList: DisciplineDto[] = [first, second];
+    const useCases = createMockUseCases({
+      restore: vi.fn(async (input) => {
+        const target = trashedList.find((item) => item.id === input.disciplineId)!;
+        trashedList = trashedList.filter((item) => item.id !== input.disciplineId);
+        return {
+          ...target,
+          status: "active" as const,
+          trashedAt: null,
+          trashBatchId: null,
+        };
+      }),
+      list: vi.fn(async () => trashedList),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    await store.getState().setFilter("trashed");
+    expect(store.getState().selectedId).toBe("id-1");
+
+    await store.getState().restoreDiscipline("id-1");
+    expect(store.getState().selectedId).toBe("id-2");
+
+    await store.getState().restoreDiscipline("id-2");
+    expect(store.getState().selectedId).toBeNull();
+  });
+
+  it("preserves restoreFeedback and sets reload error when list fails after restore commits", async () => {
+    const restored = createSampleDto({
+      id: "id-1",
+      name: "Geografia",
+      status: "active",
+    });
+    const useCases = createMockUseCases({
+      restore: vi.fn(async () => restored),
+      list: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error("reload failed")),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    await store.getState().setFilter("trashed");
+    const ok = await store.getState().restoreDiscipline("id-1");
+
+    expect(ok).toBe(true);
+    expect(store.getState().filter).toBe("trashed");
+    expect(store.getState().bannerError).toBe("errors.RELOAD_AFTER_MUTATION");
+    expect(store.getState().restoreFeedback).toEqual({
+      disciplineId: "id-1",
+      disciplineName: "Geografia",
+    });
+  });
+
+  it("clears previous restoreFeedback and does not set new feedback when restore fails", async () => {
+    const restored = createSampleDto({
+      id: "id-1",
+      name: "Filosofia",
+      status: "active",
+    });
+    const useCases = createMockUseCases({
+      restore: vi
+        .fn()
+        .mockResolvedValueOnce(restored)
+        .mockRejectedValueOnce(
+          new KnowledgeDomainError("DISCIPLINE_NOT_TRASHED", "active"),
+        ),
+      list: vi.fn(async () => []),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-1");
+    expect(store.getState().restoreFeedback).toEqual({
+      disciplineId: "id-1",
+      disciplineName: "Filosofia",
+    });
+
+    const ok = await store.getState().restoreDiscipline("id-2");
+    expect(ok).toBe(false);
+    expect(store.getState().restoreFeedback).toBeNull();
+    expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_TRASHED");
+  });
+
+  it("dismissRestoreFeedback clears restoreFeedback", async () => {
+    const restored = createSampleDto({
+      id: "id-1",
+      name: "Sociologia",
+      status: "active",
+    });
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        list: vi.fn(async () => []),
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-1");
+    expect(store.getState().restoreFeedback).not.toBeNull();
+
+    store.getState().dismissRestoreFeedback();
+    expect(store.getState().restoreFeedback).toBeNull();
+  });
+
+  it("clears restoreFeedback when manually switching filter to active", async () => {
+    const restored = createSampleDto({
+      id: "id-1",
+      name: "Biologia",
+      status: "active",
+    });
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        list: vi.fn(async () => []),
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-1");
+    expect(store.getState().restoreFeedback).not.toBeNull();
+
+    await store.getState().setFilter("active");
+    expect(store.getState().restoreFeedback).toBeNull();
+  });
+
+  it("clears restoreFeedback when createDiscipline commits and switches to active from trashed tab", async () => {
+    const restored = createSampleDto({
+      id: "id-1",
+      name: "Biologia",
+      status: "active",
+    });
+    const created = createSampleDto({
+      id: "id-2",
+      name: "Artes",
+      status: "active",
+    });
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        create: vi.fn(async () => created),
+        list: vi.fn(async (input) =>
+          input?.status === "active" ? [restored, created] : [],
+        ),
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-1");
+    expect(store.getState().restoreFeedback).not.toBeNull();
+
+    const ok = await store.getState().createDiscipline("Artes");
+    expect(ok).toBe(true);
+    expect(store.getState().filter).toBe("active");
+    expect(store.getState().restoreFeedback).toBeNull();
+  });
+
+  it("viewRestoredInActive is a no-op when restoreFeedback is null", async () => {
+    const listMock = vi.fn(async () => []);
+    const store = createDisciplinesStore(createMockUseCases({ list: listMock }));
+
+    await store.getState().viewRestoredInActive();
+
+    expect(listMock).not.toHaveBeenCalled();
+  });
+
+  it("viewRestoredInActive switches to active, reloads list, selects restored discipline, and clears restoreFeedback", async () => {
+    const other = createSampleDto({ id: "id-other", name: "Álgebra" });
+    const restored = createSampleDto({
+      id: "id-restored",
+      name: "Química",
+      status: "active",
+    });
+    const listMock = vi.fn(async (input?: { readonly status?: string }) =>
+      input?.status === "active" ? [other, restored] : [],
+    );
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        list: listMock,
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-restored");
+    await store.getState().viewRestoredInActive();
+
+    expect(store.getState().filter).toBe("active");
+    expect(store.getState().items).toEqual([other, restored]);
+    expect(store.getState().selectedId).toBe("id-restored");
+    expect(store.getState().restoreFeedback).toBeNull();
+    expect(store.getState().isLoading).toBe(false);
+    expect(store.getState().loadError).toBeNull();
+  });
+
+  it("viewRestoredInActive clears RELOAD_AFTER_MUTATION bannerError on successful reload while preserving other mutation errors", async () => {
+    const restored = createSampleDto({
+      id: "id-restored",
+      name: "Cálculo",
+      status: "active",
+    });
+    const listMock = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("post-commit reload failed"))
+      .mockResolvedValueOnce([restored])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([restored]);
+    const trashMock = vi.fn(async () => {
+      throw new KnowledgeDomainError("DISCIPLINE_NOT_ACTIVE", "inactive");
+    });
+
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        list: listMock,
+        trash: trashMock,
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-restored");
+    expect(store.getState().bannerError).toBe("errors.RELOAD_AFTER_MUTATION");
+
+    await store.getState().viewRestoredInActive();
+    expect(store.getState().bannerError).toBeNull();
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-restored");
+    await store.getState().trashDiscipline("id-other");
+    expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
+
+    await store.getState().viewRestoredInActive();
+    expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
+  });
+
+  it("viewRestoredInActive falls back to first active item when restored discipline is no longer returned", async () => {
+    const firstActive = createSampleDto({ id: "id-first", name: "Economia" });
+    const restored = createSampleDto({
+      id: "id-restored",
+      name: "Direito Penal",
+      status: "active",
+    });
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        list: vi.fn(async (input) =>
+          input?.status === "active" ? [firstActive] : [],
+        ),
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-restored");
+    await store.getState().viewRestoredInActive();
+
+    expect(store.getState().selectedId).toBe("id-first");
+    expect(store.getState().restoreFeedback).toBeNull();
+  });
+
+  it("viewRestoredInActive discards stale response if another filter change occurs in flight", async () => {
+    let resolveActiveView!: (items: readonly DisciplineDto[]) => void;
+    let resolveTrashedSwitch!: (items: readonly DisciplineDto[]) => void;
+    const restored = createSampleDto({
+      id: "id-restored",
+      name: "Estatística",
+      status: "active",
+    });
+    const trashedAgain = createSampleDto({
+      id: "id-trashed-2",
+      name: "Literatura",
+      status: "trashed",
+      trashedAt: "2026-12-22T10:00:00.000Z",
+    });
+
+    const listMock = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(
+        () =>
+          new Promise<readonly DisciplineDto[]>((resolve) => {
+            resolveActiveView = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<readonly DisciplineDto[]>((resolve) => {
+            resolveTrashedSwitch = resolve;
+          }),
+      );
+
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        list: listMock,
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-restored");
+
+    const viewPromise = store.getState().viewRestoredInActive();
+    const trashedPromise = store.getState().setFilter("trashed");
+
+    resolveTrashedSwitch([trashedAgain]);
+    await trashedPromise;
+
+    resolveActiveView([restored]);
+    await viewPromise;
+
+    expect(store.getState().filter).toBe("trashed");
+    expect(store.getState().items).toEqual([trashedAgain]);
+    expect(store.getState().selectedId).toBe("id-trashed-2");
+    expect(store.getState().isLoading).toBe(false);
+  });
+
+  it("viewRestoredInActive records loadError when loading active list fails", async () => {
+    const restored = createSampleDto({
+      id: "id-restored",
+      name: "Robótica",
+      status: "active",
+    });
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        restore: vi.fn(async () => restored),
+        list: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(new Error("active load failed")),
+      }),
+    );
+
+    await store.getState().setFilter("trashed");
+    await store.getState().restoreDiscipline("id-restored");
+    await store.getState().viewRestoredInActive();
+
+    expect(store.getState().filter).toBe("active");
+    expect(store.getState().items).toEqual([]);
+    expect(store.getState().selectedId).toBeNull();
+    expect(store.getState().restoreFeedback).toBeNull();
+    expect(store.getState().loadError).toBe("errors.GENERIC");
+    expect(store.getState().isLoading).toBe(false);
+  });
 });

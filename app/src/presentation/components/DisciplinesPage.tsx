@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { Clock } from "../../application/shared";
 import { t } from "../i18n/t";
 import { cn } from "../lib/cn";
 import {
@@ -6,12 +7,18 @@ import {
   shouldShowLoadErrorBanner,
 } from "../lib/disciplines-view-state";
 import {
+  calculateTrashRetention,
+  SYSTEM_CLOCK,
+  type TrashRetentionResult,
+} from "../lib/trash-retention";
+import {
   DISCIPLINE_CREATE_DRAFT_KEY,
   DisciplinesStore,
   getDisciplineRenameDraftKey,
 } from "../stores/disciplines-store";
 import { DisciplineFormModal } from "./DisciplineFormModal";
 import {
+  CloseIcon,
   EditIcon,
   PlusIcon,
   RestoreIcon,
@@ -24,6 +31,7 @@ import { StatusTag } from "./ui/StatusTag";
 
 interface DisciplinesPageProps {
   readonly store: DisciplinesStore;
+  readonly clock?: Clock;
 }
 
 type ModalState =
@@ -46,7 +54,22 @@ function formatTimestamp(iso: string | null): string {
   }).format(parsed);
 }
 
-export function DisciplinesPage({ store }: DisciplinesPageProps) {
+function formatTrashRetentionLabel(retention: TrashRetentionResult): string {
+  if (retention.status === "expired") {
+    return t("disciplines.retention.expired");
+  }
+  if (retention.daysRemaining === 1) {
+    return t("disciplines.retention.oneDayRemaining");
+  }
+  return t("disciplines.retention.daysRemaining", {
+    count: retention.daysRemaining,
+  });
+}
+
+export function DisciplinesPage({
+  store,
+  clock = SYSTEM_CLOCK,
+}: DisciplinesPageProps) {
   const items = store((state) => state.items);
   const filter = store((state) => state.filter);
   const selectedId = store((state) => state.selectedId);
@@ -55,6 +78,7 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
   const loadError = store((state) => state.loadError);
   const bannerError = store((state) => state.bannerError);
   const fieldError = store((state) => state.fieldError);
+  const restoreFeedback = store((state) => state.restoreFeedback);
 
   const loadDisciplines = store((state) => state.loadDisciplines);
   const setFilter = store((state) => state.setFilter);
@@ -63,6 +87,10 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
   const renameDiscipline = store((state) => state.renameDiscipline);
   const trashDiscipline = store((state) => state.trashDiscipline);
   const restoreDiscipline = store((state) => state.restoreDiscipline);
+  const dismissRestoreFeedback = store(
+    (state) => state.dismissRestoreFeedback,
+  );
+  const viewRestoredInActive = store((state) => state.viewRestoredInActive);
   const clearErrors = store((state) => state.clearErrors);
   const clearLoadError = store((state) => state.clearLoadError);
   const clearFieldError = store((state) => state.clearFieldError);
@@ -135,6 +163,40 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
           onDismiss={clearLoadError}
           dismissAriaLabel={t("disciplines.error.dismiss")}
         />
+      ) : null}
+
+      {restoreFeedback ? (
+        <div
+          className="flex items-center justify-between gap-3 px-4 py-2.5 bg-accent-structural-tint border border-border-hairline border-l-[length:var(--bar-width)] border-l-accent-structural rounded-sm text-[13px] text-text-primary"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="min-w-0 break-words">
+            {t("disciplines.restoreFeedback.message", {
+              name: restoreFeedback.disciplineName,
+            })}
+          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              className="bg-transparent border-0 p-0 text-[13px] font-medium text-text-secondary hover:text-text-primary underline underline-offset-2 cursor-pointer disabled:opacity-50"
+              disabled={isSubmitting}
+              onClick={() => {
+                void viewRestoredInActive();
+              }}
+            >
+              {t("disciplines.restoreFeedback.viewInActive")}
+            </button>
+            <button
+              type="button"
+              className="bg-transparent border border-transparent rounded-sm p-1 text-text-secondary cursor-pointer inline-flex hover:border-border-hairline hover:text-text-primary"
+              aria-label={t("disciplines.restoreFeedback.dismissAria")}
+              onClick={dismissRestoreFeedback}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        </div>
       ) : null}
 
       <div className="flex items-center justify-between gap-3">
@@ -232,6 +294,10 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
             <ul className="list-none m-0 p-0 flex flex-col">
               {items.map((item) => {
                 const isSelected = selectedDiscipline?.id === item.id;
+                const itemRetention =
+                  item.status === "trashed"
+                    ? calculateTrashRetention(item.trashedAt, clock)
+                    : null;
                 return (
                   <li
                     key={item.id}
@@ -252,9 +318,26 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
                           {item.name}
                         </span>
                         <span className="font-mono text-[11px] tabular-nums text-text-muted">
-                          {item.status === "trashed"
-                            ? `${t("disciplines.meta.trashedAt")}: ${formatTimestamp(item.trashedAt)}`
-                            : item.id.slice(0, 8)}
+                          {item.status === "trashed" ? (
+                            <>
+                              {`${t("disciplines.meta.trashedAt")}: ${formatTimestamp(item.trashedAt)}`}
+                              {itemRetention ? (
+                                <>
+                                  {" · "}
+                                  <span
+                                    className={cn(
+                                      itemRetention.status === "expired" &&
+                                        "text-danger",
+                                    )}
+                                  >
+                                    {formatTrashRetentionLabel(itemRetention)}
+                                  </span>
+                                </>
+                              ) : null}
+                            </>
+                          ) : (
+                            item.id.slice(0, 8)
+                          )}
                         </span>
                       </span>
                       <StatusTag variant={item.status}>
@@ -305,14 +388,41 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
                   </span>
                 </div>
                 {selectedDiscipline.status === "trashed" ? (
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
-                      {t("disciplines.meta.trashedAt")}
-                    </span>
-                    <span className="font-mono text-[12px] tabular-nums text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
-                      {formatTimestamp(selectedDiscipline.trashedAt)}
-                    </span>
-                  </div>
+                  <>
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
+                        {t("disciplines.meta.trashedAt")}
+                      </span>
+                      <span className="font-mono text-[12px] tabular-nums text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
+                        {formatTimestamp(selectedDiscipline.trashedAt)}
+                      </span>
+                    </div>
+                    {(() => {
+                      const selectedRetention = calculateTrashRetention(
+                        selectedDiscipline.trashedAt,
+                        clock,
+                      );
+                      return (
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <span className="font-mono text-[11px] uppercase tracking-[0.05em] text-text-muted">
+                            {t("disciplines.meta.retention")}
+                          </span>
+                          <span
+                            className={cn(
+                              "font-mono text-[12px] tabular-nums overflow-hidden text-ellipsis whitespace-nowrap",
+                              selectedRetention?.status === "expired"
+                                ? "text-danger"
+                                : "text-text-primary",
+                            )}
+                          >
+                            {selectedRetention
+                              ? formatTrashRetentionLabel(selectedRetention)
+                              : t("disciplines.meta.none")}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </>
                 ) : null}
               </div>
 
