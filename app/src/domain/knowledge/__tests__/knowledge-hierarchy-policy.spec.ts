@@ -195,4 +195,34 @@ describe("KnowledgeHierarchyPolicy", () => {
     );
     expect(selectedForRestore.map((d) => d.id.value)).toEqual(["disc-3"]);
   });
+
+  it("treats NFC and NFD forms and collapsed whitespace as duplicates among active disciplines", () => {
+    const existing = [
+      Discipline.create(
+        DisciplineId.create("disc-1"),
+        NodeName.create("Matemática"),
+      ),
+      Discipline.create(
+        DisciplineId.create("disc-2"),
+        NodeName.create("Direito Civil"),
+      ),
+    ];
+
+    for (const candidate of ["Matema\u0301tica", "Direito   Civil"]) {
+      try {
+        KnowledgeHierarchyPolicy.canCreateDiscipline(
+          NodeName.create(candidate),
+          existing,
+        );
+        expect.fail(
+          `Expected duplicate discipline name for ${JSON.stringify(candidate)}`,
+        );
+      } catch (error) {
+        expect(error).toBeInstanceOf(KnowledgeDomainError);
+        expect((error as KnowledgeDomainError).code).toBe(
+          "DUPLICATE_DISCIPLINE_NAME",
+        );
+      }
+    }
+  });
 });

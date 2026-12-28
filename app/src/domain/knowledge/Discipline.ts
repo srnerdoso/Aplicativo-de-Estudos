@@ -67,6 +67,9 @@ export class Discipline {
         "Only active disciplines can be renamed.",
       );
     }
+    if (this._name.value === name.value) {
+      return;
+    }
     const previousName = this._name.value;
     this._name = name;
     this.domainEvents.push({
