@@ -114,7 +114,7 @@ export function getDisciplineRenameDraftKey(disciplineId: string): string {
   - `INVALID_NODE_NAME: "errors.INVALID_NODE_NAME"`
   - `NODE_NAME_TOO_LONG: "errors.NODE_NAME_TOO_LONG"`
 - Alinhar `validateDisciplineName(raw: string): TranslationKey | null` às 4 etapas exatas de `NodeName` (ordem obrigatória):
-  1. Rejeitar caracteres de controle (`[\u0000-\u001F\u007F-\u009F]`) e invisíveis/formato (`\p{Cf}` com flag `/u` + `\u2800`) **antes** de `trim()` → `"errors.INVALID_NODE_NAME"`.
+  1. Rejeitar caracteres de controle e invisíveis/formato com `/[\p{Cc}\p{Cf}\u2800]/u` **antes** de `trim()` → `"errors.INVALID_NODE_NAME"` (evitando `no-control-regex` no ESLint sem supressão).
   2. Aplicar `raw.trim().normalize("NFC").replace(/\s+/g, " ")`.
   3. Se `sanitized.length === 0` → `"errors.EMPTY_NODE_NAME"`.
   4. Se `[...sanitized].length > 120` → `"errors.NODE_NAME_TOO_LONG"`.

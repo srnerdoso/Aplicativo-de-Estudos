@@ -49,7 +49,7 @@ Este plano implementa o endurecimento das regras de domínio e aplicação TypeS
 
 | Regra | Ordem / Especificação Exata | Erro Semântico |
 |---|---|---|
-| `NodeName` passo 1 | Rejeitar no `raw` (antes de `trim()`) qualquer caractere em `[\u0000-\u001F\u007F-\u009F]`, `\p{Cf}` ou `\u2800` | `INVALID_NODE_NAME` |
+| `NodeName` passo 1 | Rejeitar no `raw` (antes de `trim()`) qualquer caractere em `/[\p{Cc}\p{Cf}\u2800]/u` (`\p{Cc}` = controle `U+0000–U+001F`/`U+007F–U+009F`, `\p{Cf}` = invisíveis/formato, `\u2800` = Braille Blank) | `INVALID_NODE_NAME` |
 | `NodeName` passo 2 | `raw.trim().normalize("NFC").replace(/\s+/g, " ")` | — |
 | `NodeName` passo 3 | Se `sanitized.length === 0` | `EMPTY_NODE_NAME` |
 | `NodeName` passo 4 | Se `[...sanitized].length > 120` (code points Unicode, paridade com `chars().count()` em Rust) | `NODE_NAME_TOO_LONG` |
@@ -57,7 +57,7 @@ Este plano implementa o endurecimento das regras de domínio e aplicação TypeS
 | `rename` no-op | `current.value === next.value` → retorna sem escrita, sem rotação de sync e sem evento; diferença apenas de caixa é alteração real | — |
 | `listDisciplines` | `active`: `Intl.Collator("pt-BR")` → `id ASC`; `trashed`: `trashedAt DESC` (UTC ms) → `Intl.Collator("pt-BR")` → `id ASC` | — |
 
-> **Observação sobre lint:** A regex de caracteres de controle (`[\u0000-\u001F\u007F-\u009F]`) pode acionar a regra `no-control-regex` do ESLint; caso acione, suprimir localmente apenas na linha da regex com `// eslint-disable-next-line no-control-regex`.
+> **Observação sobre lint:** Usar `\p{Cc}` na regex Unicode `/[\p{Cc}\p{Cf}\u2800]/u` cobre exatamente os mesmos caracteres de controle (`U+0000–U+001F` e `U+007F–U+009F`) sem acionar `no-control-regex` no ESLint (zero `eslint-disable`).
 
 > **Observação sobre `normalizeNodeName`:** Atualizar `normalizeNodeName(raw)` para `raw.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase()` garante que `tauri-discipline-repository.ts` (`existsActiveByNormalizedName`) concorde automaticamente com `NodeName.normalized` para nomes com espaços múltiplos ou em forma NFD.
 
@@ -116,7 +116,7 @@ Em [knowledge-hierarchy-policy.spec.ts](../../app/src/domain/knowledge/__tests__
 - Em [knowledge-errors.ts](../../app/src/domain/knowledge/knowledge-errors.ts): adicionar `"INVALID_NODE_NAME"` e `"NODE_NAME_TOO_LONG"` a `KNOWLEDGE_ERROR_CODES`.
 - Em [node-name.ts](../../app/src/domain/knowledge/node-name.ts):
   - Exportar `MAX_NODE_NAME_LENGTH = 120`.
-  - Definir `DISALLOWED_NODE_NAME_CHARS = /[\u0000-\u001F\u007F-\u009F\u2800\p{Cf}]/u`.
+  - Definir `DISALLOWED_NODE_NAME_CHARS = /[\p{Cc}\p{Cf}\u2800]/u`.
   - Atualizar `normalizeNodeName(raw)` para `raw.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase()`.
   - Em `NodeName.create(raw)`:
     1. Testar `DISALLOWED_NODE_NAME_CHARS.test(raw)` → `INVALID_NODE_NAME`.
