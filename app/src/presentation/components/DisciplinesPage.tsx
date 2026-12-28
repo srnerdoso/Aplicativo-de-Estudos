@@ -83,13 +83,11 @@ export function DisciplinesPage({ store }: DisciplinesPageProps) {
     loadError,
   });
 
-  const showLoadErrorBanner =
-    loadError !== null &&
-    shouldShowLoadErrorBanner({
-      isLoading,
-      itemCount: items.length,
-      loadError,
-    });
+  const showLoadErrorBanner = shouldShowLoadErrorBanner({
+    isLoading,
+    itemCount: items.length,
+    loadError,
+  });
 
   const closeModal = useCallback(() => {
     clearFieldError();

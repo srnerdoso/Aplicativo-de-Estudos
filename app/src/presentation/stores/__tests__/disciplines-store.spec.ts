@@ -772,7 +772,9 @@ describe("createDisciplinesStore", () => {
     expect(await firstCreate).toBe(true);
 
     const firstRename = store.getState().renameDiscipline("id-1", "Novo");
+    expect(await store.getState().renameDiscipline("id-1", "   ")).toBe(false);
     expect(await store.getState().renameDiscipline("id-1", "Outro")).toBe(false);
+    expect(store.getState().fieldError).toBeNull();
     expect(renameMock).toHaveBeenCalledTimes(1);
     resolveRename(createSampleDto({ id: "id-1", name: "Novo" }));
     expect(await firstRename).toBe(true);
