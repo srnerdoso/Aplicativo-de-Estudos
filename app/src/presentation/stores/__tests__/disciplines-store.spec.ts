@@ -6,10 +6,18 @@ import {
 import { ApplicationError } from "../../../application/shared/application-error";
 import { KnowledgeDomainError } from "../../../domain/knowledge";
 import {
+  DRAFT_STORAGE_KEY_PREFIX,
+  DraftStorageAdapter,
+} from "../../lib/form-draft-storage";
+import {
   mapDisciplineErrorToKey,
   validateDisciplineName,
 } from "../discipline-errors";
-import { createDisciplinesStore } from "../disciplines-store";
+import {
+  createDisciplinesStore,
+  DISCIPLINE_CREATE_DRAFT_KEY,
+  getDisciplineRenameDraftKey,
+} from "../disciplines-store";
 
 function createSampleDto(overrides: Partial<DisciplineDto> = {}): DisciplineDto {
   return {
@@ -46,10 +54,48 @@ function createMockUseCases(
   };
 }
 
+function createMemoryLocalStorage(): DraftStorageAdapter & {
+  readonly store: Map<string, string>;
+} {
+  const store = new Map<string, string>();
+  return {
+    store,
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => {
+      store.set(key, value);
+    },
+    removeItem: (key) => {
+      store.delete(key);
+    },
+  };
+}
+
+function draftStorageKey(draftKey: string): string {
+  return `${DRAFT_STORAGE_KEY_PREFIX}${draftKey}`;
+}
+
 describe("validateDisciplineName", () => {
   it("returns EMPTY_NODE_NAME key for empty or whitespace-only strings", () => {
     expect(validateDisciplineName("")).toBe("errors.EMPTY_NODE_NAME");
-    expect(validateDisciplineName("   \t  ")).toBe("errors.EMPTY_NODE_NAME");
+    expect(validateDisciplineName("   ")).toBe("errors.EMPTY_NODE_NAME");
+  });
+
+  it("rejects control and invisible characters before trimming and enforces max length of 120 characters", () => {
+    expect(validateDisciplineName("   \t  ")).toBe("errors.INVALID_NODE_NAME");
+    expect(validateDisciplineName("Direito\nPenal")).toBe(
+      "errors.INVALID_NODE_NAME",
+    );
+    expect(validateDisciplineName("Direito\u200BPenal")).toBe(
+      "errors.INVALID_NODE_NAME",
+    );
+    expect(validateDisciplineName("\u2800")).toBe("errors.INVALID_NODE_NAME");
+
+    const nfdExact120 = "e\u0301".repeat(120);
+    expect(validateDisciplineName(nfdExact120)).toBeNull();
+    expect(validateDisciplineName("a".repeat(120))).toBeNull();
+    expect(validateDisciplineName("a".repeat(121))).toBe(
+      "errors.NODE_NAME_TOO_LONG",
+    );
   });
 
   it("returns null for non-empty names", () => {
@@ -91,6 +137,15 @@ describe("mapDisciplineErrorToKey", () => {
     ).toBe("errors.INVALID_LIFECYCLE_TRANSITION");
   });
 
+  it("maps INVALID_NODE_NAME and NODE_NAME_TOO_LONG to their translation keys", () => {
+    expect(
+      mapDisciplineErrorToKey({ code: "INVALID_NODE_NAME" }),
+    ).toBe("errors.INVALID_NODE_NAME");
+    expect(
+      mapDisciplineErrorToKey({ code: "NODE_NAME_TOO_LONG" }),
+    ).toBe("errors.NODE_NAME_TOO_LONG");
+  });
+
   it("falls back to GENERIC for unknown errors", () => {
     expect(mapDisciplineErrorToKey(new Error("boom"))).toBe("errors.GENERIC");
     expect(mapDisciplineErrorToKey("unexpected")).toBe("errors.GENERIC");
@@ -120,6 +175,7 @@ describe("createDisciplinesStore", () => {
     expect(state.items).toEqual([first, second]);
     expect(state.selectedId).toBe("id-1");
     expect(state.isLoading).toBe(false);
+    expect(state.loadError).toBeNull();
     expect(state.bannerError).toBeNull();
   });
 
@@ -177,6 +233,51 @@ describe("createDisciplinesStore", () => {
     expect(store.getState().bannerError).toBeNull();
   });
 
+  it("routes INVALID_NODE_NAME and NODE_NAME_TOO_LONG from create and rename use cases to fieldError", async () => {
+    const localStorage = createMemoryLocalStorage();
+    vi.stubGlobal("window", { localStorage });
+    localStorage.setItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY), "draft-c");
+    localStorage.setItem(
+      draftStorageKey(getDisciplineRenameDraftKey("id-1")),
+      "draft-r",
+    );
+
+    const useCases = createMockUseCases({
+      create: vi
+        .fn()
+        .mockRejectedValueOnce({ code: "INVALID_NODE_NAME" })
+        .mockRejectedValueOnce({ code: "NODE_NAME_TOO_LONG" }),
+      rename: vi
+        .fn()
+        .mockRejectedValueOnce({ code: "INVALID_NODE_NAME" })
+        .mockRejectedValueOnce({ code: "NODE_NAME_TOO_LONG" }),
+    });
+
+    const store = createDisciplinesStore(useCases);
+
+    expect(await store.getState().createDiscipline("Valid")).toBe(false);
+    expect(store.getState().fieldError).toBe("errors.INVALID_NODE_NAME");
+    expect(store.getState().bannerError).toBeNull();
+    expect(localStorage.getItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY))).toBe(
+      "draft-c",
+    );
+
+    expect(await store.getState().createDiscipline("Valid")).toBe(false);
+    expect(store.getState().fieldError).toBe("errors.NODE_NAME_TOO_LONG");
+    expect(store.getState().bannerError).toBeNull();
+
+    expect(await store.getState().renameDiscipline("id-1", "Valid")).toBe(false);
+    expect(store.getState().fieldError).toBe("errors.INVALID_NODE_NAME");
+    expect(store.getState().bannerError).toBeNull();
+    expect(
+      localStorage.getItem(draftStorageKey(getDisciplineRenameDraftKey("id-1"))),
+    ).toBe("draft-r");
+
+    expect(await store.getState().renameDiscipline("id-1", "Valid")).toBe(false);
+    expect(store.getState().fieldError).toBe("errors.NODE_NAME_TOO_LONG");
+    expect(store.getState().bannerError).toBeNull();
+  });
+
   it("creates a discipline and selects it in the active list", async () => {
     const created = createSampleDto({ id: "id-new", name: "Cálculo II" });
     const useCases = createMockUseCases({
@@ -229,7 +330,8 @@ describe("createDisciplinesStore", () => {
     expect(store.getState().filter).toBe("trashed");
     expect(store.getState().items).toEqual([]);
     expect(store.getState().selectedId).toBeNull();
-    expect(store.getState().bannerError).toBe("errors.GENERIC");
+    expect(store.getState().loadError).toBe("errors.GENERIC");
+    expect(store.getState().bannerError).toBeNull();
     expect(store.getState().isLoading).toBe(false);
   });
 
@@ -348,26 +450,344 @@ describe("createDisciplinesStore", () => {
     expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_TRASHED");
   });
 
-  it("sets bannerError when load fails and clears field and banner errors independently", async () => {
+  it("separates loadError, bannerError, and fieldError and clears them independently", async () => {
     const useCases = createMockUseCases({
       list: vi.fn(async () => {
         throw new Error("storage offline");
+      }),
+      trash: vi.fn(async () => {
+        throw new KnowledgeDomainError("DISCIPLINE_NOT_ACTIVE", "inactive");
       }),
     });
 
     const store = createDisciplinesStore(useCases);
     await store.getState().loadDisciplines();
+    await store.getState().trashDiscipline("id-1");
     await store.getState().createDiscipline("   ");
 
-    expect(store.getState().bannerError).toBe("errors.GENERIC");
+    expect(store.getState().loadError).toBe("errors.GENERIC");
+    expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
     expect(store.getState().fieldError).toBe("errors.EMPTY_NODE_NAME");
+
+    store.getState().clearErrors();
+    expect(store.getState().bannerError).toBeNull();
+    expect(store.getState().fieldError).toBeNull();
+    expect(store.getState().loadError).toBe("errors.GENERIC");
+
+    await store.getState().trashDiscipline("id-1");
+    await store.getState().createDiscipline("   ");
 
     store.getState().clearFieldError();
     expect(store.getState().fieldError).toBeNull();
-    expect(store.getState().bannerError).toBe("errors.GENERIC");
+    expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
+    expect(store.getState().loadError).toBe("errors.GENERIC");
 
     store.getState().clearBannerError();
     expect(store.getState().bannerError).toBeNull();
+    expect(store.getState().loadError).toBe("errors.GENERIC");
+
+    store.getState().clearLoadError();
+    expect(store.getState().loadError).toBeNull();
+  });
+
+  it("clears loadError on retry load and clears stale reload banner on successful reload", async () => {
+    const item = createSampleDto({ id: "id-1", name: "Física" });
+    const listMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([item])
+      .mockRejectedValueOnce(new Error("reload failed"))
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([item]);
+    const useCases = createMockUseCases({
+      list: listMock,
+      trash: vi
+        .fn()
+        .mockResolvedValueOnce(createSampleDto({ status: "trashed" }))
+        .mockRejectedValueOnce(
+          new KnowledgeDomainError("DISCIPLINE_NOT_ACTIVE", "inactive"),
+        ),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    await store.getState().loadDisciplines();
+    expect(store.getState().loadError).toBe("errors.GENERIC");
+    expect(store.getState().bannerError).toBeNull();
+
+    await store.getState().loadDisciplines();
+    expect(store.getState().loadError).toBeNull();
+    expect(store.getState().items).toEqual([item]);
+
+    await store.getState().trashDiscipline("id-1");
+    expect(store.getState().bannerError).toBe("errors.RELOAD_AFTER_MUTATION");
+
+    await store.getState().loadDisciplines();
+    expect(store.getState().bannerError).toBeNull();
+
+    await store.getState().trashDiscipline("id-1");
+    expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
+
+    await store.getState().loadDisciplines();
+    expect(store.getState().bannerError).toBe("errors.DISCIPLINE_NOT_ACTIVE");
+  });
+
+  it("returns true, clears create draft, and sets reload bannerError when list fails after create", async () => {
+    const localStorage = createMemoryLocalStorage();
+    vi.stubGlobal("window", { localStorage });
+    localStorage.setItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY), "draft-c");
+
+    const useCases = createMockUseCases({
+      list: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(
+          new KnowledgeDomainError("DUPLICATE_DISCIPLINE_NAME", "dup"),
+        ),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    await store.getState().setFilter("trashed");
+
+    const ok = await store.getState().createDiscipline("Nova Disciplina");
+
+    expect(ok).toBe(true);
+    expect(store.getState().isSubmitting).toBe(false);
+    expect(store.getState().filter).toBe("trashed");
+    expect(localStorage.getItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY))).toBeNull();
+    expect(store.getState().bannerError).toBe("errors.RELOAD_AFTER_MUTATION");
+    expect(store.getState().fieldError).toBeNull();
+    expect(store.getState().loadError).toBeNull();
+  });
+
+  it("returns true, clears rename draft, and sets reload bannerError when list fails after rename", async () => {
+    const localStorage = createMemoryLocalStorage();
+    vi.stubGlobal("window", { localStorage });
+    localStorage.setItem(
+      draftStorageKey(getDisciplineRenameDraftKey("id-1")),
+      "draft-r",
+    );
+
+    const useCases = createMockUseCases({
+      list: vi.fn().mockRejectedValueOnce(new Error("reload failed")),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    const ok = await store.getState().renameDiscipline("id-1", "Novo Nome");
+
+    expect(ok).toBe(true);
+    expect(store.getState().isSubmitting).toBe(false);
+    expect(
+      localStorage.getItem(draftStorageKey(getDisciplineRenameDraftKey("id-1"))),
+    ).toBeNull();
+    expect(store.getState().bannerError).toBe("errors.RELOAD_AFTER_MUTATION");
+    expect(store.getState().fieldError).toBeNull();
+    expect(store.getState().loadError).toBeNull();
+  });
+
+  it("returns true, clears orphan rename draft, and sets reload bannerError when list fails after trash", async () => {
+    const localStorage = createMemoryLocalStorage();
+    vi.stubGlobal("window", { localStorage });
+    localStorage.setItem(
+      draftStorageKey(getDisciplineRenameDraftKey("id-1")),
+      "draft-r",
+    );
+
+    const useCases = createMockUseCases({
+      list: vi.fn().mockRejectedValueOnce(new Error("reload failed")),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    const ok = await store.getState().trashDiscipline("id-1");
+
+    expect(ok).toBe(true);
+    expect(store.getState().isSubmitting).toBe(false);
+    expect(
+      localStorage.getItem(draftStorageKey(getDisciplineRenameDraftKey("id-1"))),
+    ).toBeNull();
+    expect(store.getState().bannerError).toBe("errors.RELOAD_AFTER_MUTATION");
+    expect(store.getState().loadError).toBeNull();
+  });
+
+  it("returns true, stays on trashed filter, and sets reload bannerError when list fails after restore", async () => {
+    const useCases = createMockUseCases({
+      list: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error("reload failed")),
+    });
+
+    const store = createDisciplinesStore(useCases);
+    await store.getState().setFilter("trashed");
+
+    const ok = await store.getState().restoreDiscipline("id-1");
+
+    expect(ok).toBe(true);
+    expect(store.getState().filter).toBe("trashed");
+    expect(store.getState().isSubmitting).toBe(false);
+    expect(store.getState().bannerError).toBe("errors.RELOAD_AFTER_MUTATION");
+    expect(store.getState().loadError).toBeNull();
+  });
+
+  it("preserves drafts and returns false when create, rename, or trash mutation itself fails", async () => {
+    const localStorage = createMemoryLocalStorage();
+    vi.stubGlobal("window", { localStorage });
+    localStorage.setItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY), "draft-c");
+    localStorage.setItem(
+      draftStorageKey(getDisciplineRenameDraftKey("id-1")),
+      "draft-r",
+    );
+
+    const useCases = createMockUseCases({
+      create: vi.fn(async () => {
+        throw new Error("create failed");
+      }),
+      rename: vi.fn(async () => {
+        throw new Error("rename failed");
+      }),
+      trash: vi.fn(async () => {
+        throw new Error("trash failed");
+      }),
+    });
+
+    const store = createDisciplinesStore(useCases);
+
+    expect(await store.getState().createDiscipline("Nova")).toBe(false);
+    expect(localStorage.getItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY))).toBe(
+      "draft-c",
+    );
+
+    expect(await store.getState().renameDiscipline("id-1", "Novo")).toBe(false);
+    expect(
+      localStorage.getItem(draftStorageKey(getDisciplineRenameDraftKey("id-1"))),
+    ).toBe("draft-r");
+
+    expect(await store.getState().trashDiscipline("id-1")).toBe(false);
+    expect(
+      localStorage.getItem(draftStorageKey(getDisciplineRenameDraftKey("id-1"))),
+    ).toBe("draft-r");
+  });
+
+  it("ignores stale post-commit list rejection when a newer load supersedes it", async () => {
+    let rejectPostCommitList!: (reason?: unknown) => void;
+    const freshItem = createSampleDto({ id: "id-fresh", name: "Nova" });
+    const listMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<readonly DisciplineDto[]>((_resolve, reject) => {
+            rejectPostCommitList = reject;
+          }),
+      )
+      .mockResolvedValueOnce([freshItem]);
+
+    const store = createDisciplinesStore(createMockUseCases({ list: listMock }));
+    const trashPromise = store.getState().trashDiscipline("id-1");
+
+    await Promise.resolve();
+    await store.getState().loadDisciplines("active");
+
+    rejectPostCommitList(new Error("stale failure"));
+    const ok = await trashPromise;
+
+    expect(ok).toBe(true);
+    expect(store.getState().bannerError).toBeNull();
+    expect(store.getState().isSubmitting).toBe(false);
+    expect(store.getState().items).toEqual([freshItem]);
+  });
+
+  it("removes orphan rename draft for the trashed discipline without removing other drafts", async () => {
+    const localStorage = createMemoryLocalStorage();
+    vi.stubGlobal("window", { localStorage });
+    localStorage.setItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY), "draft-c");
+    localStorage.setItem(
+      draftStorageKey(getDisciplineRenameDraftKey("id-1")),
+      "draft-1",
+    );
+    localStorage.setItem(
+      draftStorageKey(getDisciplineRenameDraftKey("id-2")),
+      "draft-2",
+    );
+
+    const store = createDisciplinesStore(createMockUseCases());
+    const ok = await store.getState().trashDiscipline("id-1");
+
+    expect(ok).toBe(true);
+    expect(
+      localStorage.getItem(draftStorageKey(getDisciplineRenameDraftKey("id-1"))),
+    ).toBeNull();
+    expect(
+      localStorage.getItem(draftStorageKey(getDisciplineRenameDraftKey("id-2"))),
+    ).toBe("draft-2");
+    expect(localStorage.getItem(draftStorageKey(DISCIPLINE_CREATE_DRAFT_KEY))).toBe(
+      "draft-c",
+    );
+  });
+
+  it("ignores concurrent double-submit calls for create, rename, trash, and restore while submitting", async () => {
+    let resolveCreate!: (dto: DisciplineDto) => void;
+    let resolveRename!: (dto: DisciplineDto) => void;
+    let resolveTrash!: (dto: DisciplineDto) => void;
+    let resolveRestore!: (dto: DisciplineDto) => void;
+
+    const createMock = vi.fn(
+      () =>
+        new Promise<DisciplineDto>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+    const renameMock = vi.fn(
+      () =>
+        new Promise<DisciplineDto>((resolve) => {
+          resolveRename = resolve;
+        }),
+    );
+    const trashMock = vi.fn(
+      () =>
+        new Promise<DisciplineDto>((resolve) => {
+          resolveTrash = resolve;
+        }),
+    );
+    const restoreMock = vi.fn(
+      () =>
+        new Promise<DisciplineDto>((resolve) => {
+          resolveRestore = resolve;
+        }),
+    );
+
+    const store = createDisciplinesStore(
+      createMockUseCases({
+        create: createMock,
+        rename: renameMock,
+        trash: trashMock,
+        restore: restoreMock,
+      }),
+    );
+
+    const firstCreate = store.getState().createDiscipline("Matemática");
+    expect(await store.getState().createDiscipline("   ")).toBe(false);
+    expect(await store.getState().createDiscipline("Física")).toBe(false);
+    expect(store.getState().fieldError).toBeNull();
+    expect(createMock).toHaveBeenCalledTimes(1);
+    resolveCreate(createSampleDto({ id: "id-1", name: "Matemática" }));
+    expect(await firstCreate).toBe(true);
+
+    const firstRename = store.getState().renameDiscipline("id-1", "Novo");
+    expect(await store.getState().renameDiscipline("id-1", "Outro")).toBe(false);
+    expect(renameMock).toHaveBeenCalledTimes(1);
+    resolveRename(createSampleDto({ id: "id-1", name: "Novo" }));
+    expect(await firstRename).toBe(true);
+
+    const firstTrash = store.getState().trashDiscipline("id-1");
+    expect(await store.getState().trashDiscipline("id-1")).toBe(false);
+    expect(trashMock).toHaveBeenCalledTimes(1);
+    resolveTrash(createSampleDto({ id: "id-1", status: "trashed" }));
+    expect(await firstTrash).toBe(true);
+
+    const firstRestore = store.getState().restoreDiscipline("id-1");
+    expect(await store.getState().restoreDiscipline("id-1")).toBe(false);
+    expect(restoreMock).toHaveBeenCalledTimes(1);
+    resolveRestore(createSampleDto({ id: "id-1", status: "active" }));
+    expect(await firstRestore).toBe(true);
   });
 
   it("toggles theme between light and dark", () => {

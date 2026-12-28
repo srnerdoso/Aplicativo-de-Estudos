@@ -27,6 +27,8 @@ export const ptBr = {
   "disciplines.actions.trash": "Mover para lixeira",
   "disciplines.actions.restore": "Restaurar",
   "disciplines.loading": "Carregando disciplinas...",
+  "disciplines.loadError.title": "Não foi possível carregar as disciplinas",
+  "disciplines.loadError.retry": "Tentar novamente",
   "disciplines.empty.activeTitle": "Nenhuma disciplina cadastrada",
   "disciplines.empty.activeDescription":
     "Crie sua primeira disciplina para estruturar tópicos, questões e revisões.",
@@ -60,6 +62,11 @@ export const ptBr = {
   "disciplines.trashModal.confirming": "Movendo...",
 
   "errors.EMPTY_NODE_NAME": "Informe um nome para a disciplina.",
+  "errors.INVALID_NODE_NAME":
+    "O nome contém caracteres inválidos ou de controle.",
+  "errors.NODE_NAME_TOO_LONG": "O nome deve ter no máximo 120 caracteres.",
+  "errors.RELOAD_AFTER_MUTATION":
+    "A operação foi salva, mas não foi possível atualizar a lista. Tente recarregar a página.",
   "errors.DUPLICATE_DISCIPLINE_NAME":
     "Já existe uma disciplina ativa com esse nome.",
   "errors.DISCIPLINE_NOT_FOUND": "A disciplina selecionada não foi encontrada.",

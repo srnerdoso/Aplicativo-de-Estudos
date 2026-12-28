@@ -4,6 +4,8 @@ import { TranslationKey } from "../i18n/pt-br";
 
 const ERROR_CODE_TO_KEY: Readonly<Record<string, TranslationKey>> = {
   EMPTY_NODE_NAME: "errors.EMPTY_NODE_NAME",
+  INVALID_NODE_NAME: "errors.INVALID_NODE_NAME",
+  NODE_NAME_TOO_LONG: "errors.NODE_NAME_TOO_LONG",
   DUPLICATE_DISCIPLINE_NAME: "errors.DUPLICATE_DISCIPLINE_NAME",
   DISCIPLINE_NOT_FOUND: "errors.DISCIPLINE_NOT_FOUND",
   DISCIPLINE_NOT_ACTIVE: "errors.DISCIPLINE_NOT_ACTIVE",
@@ -11,8 +13,24 @@ const ERROR_CODE_TO_KEY: Readonly<Record<string, TranslationKey>> = {
   INVALID_LIFECYCLE_TRANSITION: "errors.INVALID_LIFECYCLE_TRANSITION",
 };
 
+const MAX_NODE_NAME_LENGTH = 120;
+const INVALID_NODE_NAME_PATTERN = /[\p{Cc}\p{Cf}\u2800]/u;
+
 export function validateDisciplineName(raw: string): TranslationKey | null {
-  return raw.trim().length === 0 ? "errors.EMPTY_NODE_NAME" : null;
+  if (INVALID_NODE_NAME_PATTERN.test(raw)) {
+    return "errors.INVALID_NODE_NAME";
+  }
+
+  const sanitized = raw.trim().normalize("NFC").replace(/\s+/g, " ");
+  if (sanitized.length === 0) {
+    return "errors.EMPTY_NODE_NAME";
+  }
+
+  if ([...sanitized].length > MAX_NODE_NAME_LENGTH) {
+    return "errors.NODE_NAME_TOO_LONG";
+  }
+
+  return null;
 }
 
 export function mapDisciplineErrorToKey(error: unknown): TranslationKey {
