@@ -1,7 +1,7 @@
 ---
 title: Assuntos — Criar
 mode: new
-status: grilled
+status: approved
 updated_at: 2026-12-29
 ---
 
