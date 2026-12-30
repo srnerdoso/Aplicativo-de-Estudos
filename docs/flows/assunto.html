@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyApp — Fluxo do Módulo</title>
+  <style>
+    :root {
+      --bg-canvas: #0d1117;
+      --bg-canvas-dark: #090d13;
+      --bg-surface: #161b22;
+      --bg-elevated: #21262d;
+      --border-default: #30363d;
+      --border-muted: #21262d;
+      --text-primary: #e6edf3;
+      --text-secondary: #8b949e;
+      --accent-blue: #58a6ff;
+      --accent-blue-bg: rgba(56, 139, 253, 0.14);
+      --accent-purple: #bc8cff;
+      --accent-green: #3fb950;
+      --accent-red: #f85149;
+      --accent-amber: #d29922;
+      --code-bg: #0b0f14;
+      --radius: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* Header Bar */
+    .header {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-default);
+      padding: 16px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .title {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 0.82rem;
+      margin-top: 2px;
+    }
+
+    .header-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      background: rgba(139, 148, 158, 0.12);
+      border: 1px solid rgba(139, 148, 158, 0.35);
+      border-radius: 999px;
+      padding: 2px 10px;
+    }
+
+    .view-toggle {
+      display: inline-flex;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 4px;
+    }
+
+    .toggle-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .toggle-btn.active {
+      background: rgba(88, 166, 255, 0.16);
+      border-color: rgba(88, 166, 255, 0.5);
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+
+    /* Use Case Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 10px 28px;
+      background: var(--bg-canvas);
+      border-bottom: 1px solid var(--border-default);
+    }
+
+    .tab-btn {
+      appearance: none;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 6px;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-primary);
+      background: var(--bg-surface);
+    }
+
+    .tab-btn.active {
+      color: var(--text-primary);
+      font-weight: 600;
+      background: var(--bg-surface);
+      border-color: rgba(88, 166, 255, 0.65);
+    }
+
+    /* Main Workspace */
+    .workspace {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    /* Graph Split Layout */
+    .graph-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 420px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 1040px) {
+      .graph-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .graph-pane {
+      background: var(--bg-canvas-dark);
+      border: 1px solid var(--border-default);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .graph-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-muted);
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .stage-pill {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      border-radius: 999px;
+      padding: 2px 10px;
+      border: 1px solid;
+    }
+
+    .pill-input { color: var(--accent-blue); background: rgba(88, 166, 255, 0.14); border-color: rgba(88, 166, 255, 0.45); }
+    .pill-processing { color: var(--accent-purple); background: rgba(188, 140, 255, 0.14); border-color: rgba(188, 140, 255, 0.45); }
+    .pill-output { color: var(--accent-green); background: rgba(63, 185, 80, 0.14); border-color: rgba(63, 185, 80, 0.45); }
+    .pill-exceptions { color: var(--accent-red); background: rgba(248, 81, 73, 0.14); border-color: rgba(248, 81, 73, 0.45); }
+
+    .graph-hint {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .graph-scroll {
+      overflow: auto;
+      padding: 20px;
+    }
+
+    .graph-stage {
+      position: relative;
+      min-height: 420px;
+    }
+
+    .graph-edges {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .graph-node {
+      position: absolute;
+      width: 248px;
+      background: var(--bg-surface);
+      border: 1px solid var(--node-border, var(--border-default));
+      border-radius: 8px;
+      padding: 12px 14px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .graph-node:hover {
+      background: var(--bg-elevated);
+    }
+
+    .graph-node.selected {
+      background: var(--bg-elevated);
+      border-width: 2px;
+      border-color: var(--node-accent, var(--accent-blue));
+      box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.12);
+    }
+
+    .graph-node[data-stage="input"] { --node-accent: var(--accent-blue); --node-border: rgba(88, 166, 255, 0.45); }
+    .graph-node[data-stage="processing"] { --node-accent: var(--accent-purple); --node-border: rgba(188, 140, 255, 0.45); }
+    .graph-node[data-stage="output"] { --node-accent: var(--accent-green); --node-border: rgba(63, 185, 80, 0.45); }
+    .graph-node[data-stage="exceptions"] { --node-accent: var(--accent-red); --node-border: rgba(248, 81, 73, 0.45); }
+
+    .node-head {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .node-code {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--node-accent);
+    }
+
+    .node-title {
+      font-size: 0.85rem;
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .node-summary {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Inspector Pane */
+    .inspector-pane {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: 10px;
+      padding: 20px;
+      position: sticky;
+      top: 16px;
+    }
+
+    .inspector-title {
+      font-size: 1.15rem;
+      font-weight: 600;
+      margin: 12px 0 6px;
+    }
+
+    .inspector-summary {
+      color: var(--text-secondary);
+      font-size: 0.88rem;
+      margin-bottom: 16px;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border-muted);
+      margin: 14px 0;
+    }
+
+    .section-label {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+      margin-bottom: 10px;
+    }
+
+    .details-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    details {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      user-select: none;
+    }
+
+    summary::-webkit-details-marker { display: none; }
+    summary:hover { background: var(--bg-elevated); }
+
+    .summary-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .kind-pill {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border-default);
+      text-transform: uppercase;
+    }
+
+    .kind-code { color: var(--accent-blue); border-color: rgba(88, 166, 255, 0.4); }
+    .kind-payload { color: var(--accent-green); border-color: rgba(63, 185, 80, 0.4); }
+    .kind-rule { color: var(--accent-amber); border-color: rgba(210, 153, 34, 0.4); }
+    .kind-ui_ipc { color: var(--accent-purple); border-color: rgba(188, 140, 255, 0.4); }
+
+    .detail-location {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      width: 100%;
+    }
+
+    .detail-body {
+      border-top: 1px solid var(--border-muted);
+      padding: 10px 12px;
+      background: var(--code-bg);
+    }
+
+    .detail-body pre {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text-primary);
+    }
+
+    .nav-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-muted);
+    }
+
+    .nav-btn {
+      appearance: none;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .nav-btn:hover:not(:disabled) { border-color: var(--accent-blue); }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* List View (preserved) */
+    .list-wrap { max-width: 980px; margin: 0 auto; }
+
+    .uc-header {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+
+    .uc-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 4px;
+    }
+
+    .uc-entry {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--accent-blue);
+    }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 720px) {
+      .pipeline { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stage-btn {
+      appearance: none;
+      text-align: left;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      cursor: pointer;
+      color: var(--text-primary);
+    }
+
+    .stage-btn.active {
+      background: var(--accent-blue-bg);
+      border-color: var(--stage-accent, var(--accent-blue));
+    }
+
+    .stage-btn[data-stage="input"] { --stage-accent: var(--accent-blue); }
+    .stage-btn[data-stage="processing"] { --stage-accent: var(--accent-purple); }
+    .stage-btn[data-stage="output"] { --stage-accent: var(--accent-green); }
+    .stage-btn[data-stage="exceptions"] { --stage-accent: var(--accent-red); }
+
+    .stage-step-num {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    .stage-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    .stage-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .steps-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 14px 0 18px;
+    }
+
+    .step-item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-muted);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+    }
+
+    .step-index {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--accent-blue);
+      min-width: 22px;
+    }
+
+    .empty-state {
+      color: var(--text-secondary);
+      font-size: 0.86rem;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script type="application/json" id="flow-data">{"module":{"slug":"assunto","name":"Assuntos","summary":"Fluxo especificado dos 5 casos de uso do agregado Subject (criar, listar, renomear, mover para lixeira e restaurar) integrado ao Explorador de Conhecimento.","sourceRef":"docs/specs-assuntos (specs aprovadas)","updatedAt":"2026-12-30"},"useCases":[{"id":"create-subject","name":"CreateSubject","summary":"Cria um novo assunto ativo vinculado a uma disciplina ativa existente, com unicidade por disciplina e opção de criação em sequência.","entrypoint":"docs/specs/assuntos/criar.md","stages":{"input":{"summary":"Recebe disciplineId fixo da disciplina ativa selecionada e o nome do assunto.","steps":["Botão 'Novo Assunto' no painel direito abre SubjectFormModal com disciplina pai fixa","Valida DisciplineId e NodeName (trim, NFC, \u003c= 120 chars, sem controle/invisíveis)","Checkbox opcional 'Criar outro em sequência' mantém o modal aberto pós-sucesso"],"details":[{"label":"Contrato de Entrada","kind":"payload","location":"docs/specs/assuntos/criar.md","content":"{ disciplineId: string, name: string }"},{"label":"Rascunho isolado","kind":"ui_ipc","content":"Chave localStorage: subject:create:\u003cdisciplineId> (limpa apenas pós-commit ou descarte explícito)."}]},"processing":{"summary":"Valida disciplina pai ativa e unicidade por disciplina dentro de transação atômica.","steps":["Abre transação via TransactionRunner (Rust IMMEDIATE)","Verifica disciplina pai existente e ativa (KnowledgeHierarchyPolicy)","Verifica unicidade case-insensitive NFC entre assuntos ativos da mesma disciplina","Instancia Subject.create e persiste em subjects com metadados de sync iniciais"],"details":[{"label":"Persistência e Sync","kind":"rule","content":"Tabela primária subjects: sync_revision (UUID), sync_base_revision = NULL, sync_content_hash e updated_at."}]},"output":{"summary":"Retorna SubjectDto, publica subject.created pós-commit e atualiza árvore na UI.","steps":["Publica { type: 'subject.created', subjectId, disciplineId, name } pós-commit","Limpa rascunho subject:create:\u003cdisciplineId> e recarrega listDisciplines + listSubjects","Se checkbox desmarcado: fecha modal, expande disciplina pai e seleciona o assunto criado","Se checkbox marcado: mantém modal aberto com campo limpo e foco pronto para próximo"],"details":[{"label":"Retorno","kind":"payload","content":"SubjectDto { id, disciplineId, name, status: 'active', trashedAt: null, trashBatchId: null }"}]},"exceptions":{"summary":"Erros semânticos com rollback integral e zero eventos em falha.","steps":["EMPTY_NODE_NAME / INVALID_NODE_NAME / DUPLICATE_SUBJECT_NAME (erro inline no campo)","DISCIPLINE_NOT_FOUND / DISCIPLINE_NOT_ACTIVE (banner de erro)","RELOAD_AFTER_MUTATION se recarga pareada falhar pós-commit (fecha modal e limpa rascunho)"]}},"graph":{"nodes":[{"id":"in","code":"01","title":"SubjectFormModal","summary":"Recebe disciplineId fixo + name e controla rascunho/lote.","stage":"input"},{"id":"val","code":"02","title":"Validar VOs","summary":"Valida DisciplineId, SubjectId e NodeName (NFC, \u003c=120, sem controle).","stage":"processing"},{"id":"tx","code":"03","title":"TransactionRunner","summary":"Abre transação atômica e verifica pai ativo + unicidade por disciplina.","stage":"processing"},{"id":"save","code":"04","title":"Persistir Subject","summary":"Grava em subjects com sync_revision, sync_content_hash e updated_at.","stage":"processing"},{"id":"out","code":"05","title":"Commit + Evento + UI","summary":"Publica subject.created pós-commit, limpa rascunho, recarrega árvore e seleciona assunto.","stage":"output"},{"id":"e1","code":"E1","title":"Nome Inválido","summary":"EMPTY_NODE_NAME ou INVALID_NODE_NAME exibido inline.","stage":"exceptions"},{"id":"e2","code":"E2","title":"Pai Inválido / Duplicado","summary":"DISCIPLINE_NOT_FOUND, DISCIPLINE_NOT_ACTIVE ou DUPLICATE_SUBJECT_NAME (rollback).","stage":"exceptions"},{"id":"e3","code":"E3","title":"Erro de Recarga","summary":"RELOAD_AFTER_MUTATION pós-commit: fecha modal, limpa rascunho e exibe banner.","stage":"exceptions"}],"edges":[{"from":"in","to":"val","kind":"flow"},{"from":"val","to":"tx","kind":"flow"},{"from":"tx","to":"save","kind":"flow"},{"from":"save","to":"out","kind":"flow"},{"from":"val","to":"e1","kind":"exception"},{"from":"tx","to":"e2","kind":"exception"},{"from":"out","to":"e3","kind":"exception"}]}},{"id":"list-subjects","name":"ListSubjects","summary":"Consulta assuntos filtrados por status e/ou disciplina para compor a árvore Master-Detail e o agrupamento da Lixeira.","entrypoint":"docs/specs/assuntos/listar.md","stages":{"input":{"summary":"Filtro opcional de ciclo de vida e/ou disciplineId.","steps":["status opcional ('active' | 'trashed', default 'active' na aplicação)","disciplineId opcional (validado se informado)","Store dispara carregamento pareado listDisciplines + listSubjects sob mesmo loadSeq"]},"processing":{"summary":"Leitura pura sem transação de escrita nem eventos.","steps":["Rust list_subjects valida status e consulta tabela subjects","TauriSubjectRepository mescla registros staged do mesmo status e reidrata Subject","Ordena Ativas por PT-BR (Intl.Collator) + id; Lixeira por Date.parse(trashedAt) DESC + PT-BR + id","Na Lixeira, agrupa sob disciplina pai apenas quando disciplineId e trashBatchId coincidem"]},"output":{"summary":"Retorna SubjectDto[] e renderiza árvore iniciando colapsada.","steps":["Retorna readonly SubjectDto[]","Árvore inicia colapsada com contador discreto nas linhas de disciplina","Sem seta de expandir quando 0 filhos; seleção polimórfica { kind, id } | null"]},"exceptions":{"summary":"Filtro inválido, registro corrompido ou falha de leitura.","steps":["INVALID_LIFECYCLE_TRANSITION para status desconhecido no Rust ou reidratação","INVALID_TRASH_TIMESTAMP / INVALID_IDENTIFIER para registro trashed corrompido","Falha parcial no carregamento pareado exibe 'Tentar novamente' sem contadores '0' falsos"]}},"graph":{"nodes":[{"id":"in","code":"01","title":"loadDisciplines / setFilter","summary":"Dispara listDisciplines + listSubjects em paralelo com loadSeq.","stage":"input"},{"id":"ipc","code":"02","title":"list_subjects (Rust)","summary":"Valida status e lê registros da tabela subjects.","stage":"processing"},{"id":"repo","code":"03","title":"Reidratar + Mesclar Staged","summary":"Valida invariantes de Subject e mescla registros staged.","stage":"processing"},{"id":"tree","code":"04","title":"Ordenar + Agrupar Árvore","summary":"PT-BR em Ativas; agrupamento por disciplineId + trashBatchId na Lixeira.","stage":"output"},{"id":"e1","code":"E1","title":"Status / Registro Inválido","summary":"INVALID_LIFECYCLE_TRANSITION ou registro trashed corrompido.","stage":"exceptions"},{"id":"e2","code":"E2","title":"Falha Parcial / Race","summary":"Descarta resposta obsoleta (loadSeq) ou exibe estado de erro com 'Tentar novamente'.","stage":"exceptions"}],"edges":[{"from":"in","to":"ipc","kind":"flow"},{"from":"ipc","to":"repo","kind":"flow"},{"from":"repo","to":"tree","kind":"flow"},{"from":"ipc","to":"e1","kind":"exception"},{"from":"repo","to":"e1","kind":"exception"},{"from":"in","to":"e2","kind":"exception"}]}},{"id":"rename-subject","name":"RenameSubject","summary":"Renomeia um assunto ativo mantendo vínculo imutável com a disciplina pai e unicidade case-insensitive por disciplina.","entrypoint":"docs/specs/assuntos/renomear.md","stages":{"input":{"summary":"Recebe subjectId e novo nome no SubjectFormModal.","steps":["Botão 'Renomear' no inspetor de assunto ativo abre modal pré-preenchido","Valida SubjectId e NodeName (NFC, \u003c= 120, sem controle/invisíveis)","Rascunho isolado em subject:rename:\u003csubjectId>"]},"processing":{"summary":"Verifica assunto ativo, pai ativo, no-op exato e unicidade por disciplina.","steps":["Busca Subject por subjectId e valida status === 'active'","Valida disciplina pai existente e ativa (DISCIPLINE_NOT_ACTIVE)","Se previousName === newName (sanitizado): no-op sem escrita, sem sync e sem evento","Valida unicidade NFC case-insensitive na mesma disciplina e persiste preservando discipline_id"]},"output":{"summary":"Retorna SubjectDto atualizado, rotaciona sync e publica subject.renamed pós-commit.","steps":["Rotaciona sync_base_revision -> sync_revision, sync_content_hash e updated_at","Publica subject.renamed pós-commit (exceto em no-op)","Limpa rascunho subject:rename:\u003cid>, recarrega árvore e mantém assunto selecionado"]},"exceptions":{"summary":"Erros de validação, estado inativo ou colisão de nome.","steps":["EMPTY_NODE_NAME / INVALID_NODE_NAME / DUPLICATE_SUBJECT_NAME (inline)","SUBJECT_NOT_FOUND / SUBJECT_NOT_ACTIVE / DISCIPLINE_NOT_ACTIVE (banner)","RELOAD_AFTER_MUTATION pós-commit fecha modal e limpa rascunho"]}},"graph":{"nodes":[{"id":"in","code":"01","title":"SubjectFormModal (Rename)","summary":"Recebe subjectId + name com rascunho subject:rename:\u003cid>.","stage":"input"},{"id":"chk","code":"02","title":"Validar Estado + Pai + No-op","summary":"Exige assunto e pai ativos; encerra sem escrita se nome exato não mudou.","stage":"processing"},{"id":"save","code":"03","title":"Persistir + Rotacionar Sync","summary":"Valida unicidade NFC na disciplina e preserva discipline_id no UPDATE.","stage":"processing"},{"id":"out","code":"04","title":"Commit + Evento + UI","summary":"Publica subject.renamed pós-commit, limpa rascunho e mantém seleção.","stage":"output"},{"id":"e1","code":"E1","title":"Estado / Pai Inválido","summary":"SUBJECT_NOT_FOUND, SUBJECT_NOT_ACTIVE ou DISCIPLINE_NOT_ACTIVE.","stage":"exceptions"},{"id":"e2","code":"E2","title":"Duplicidade / Erro Recarga","summary":"DUPLICATE_SUBJECT_NAME (rollback) ou RELOAD_AFTER_MUTATION pós-commit.","stage":"exceptions"}],"edges":[{"from":"in","to":"chk","kind":"flow"},{"from":"chk","to":"save","kind":"flow"},{"from":"save","to":"out","kind":"flow"},{"from":"chk","to":"e1","kind":"exception"},{"from":"save","to":"e2","kind":"exception"},{"from":"out","to":"e2","kind":"exception"}]}},{"id":"trash-subject","name":"TrashSubject","summary":"Move um assunto ativo para a lixeira com TrashBatchId próprio, liberando o nome na disciplina e limpando a seleção na UI.","entrypoint":"docs/specs/assuntos/mover-para-lixeira.md","stages":{"input":{"summary":"Confirmação no TrashSubjectModal com subjectId, batchId (IdGenerator) e trashedAt (Clock).","steps":["TrashSubjectModal exibe nome, retenção de 30 dias e preservação de questões","Valida SubjectId, TrashBatchId e trashedAt ISO-8601 estrito com timezone"]},"processing":{"summary":"Valida assunto ativo e disciplina pai ativa na mesma transação.","steps":["Busca Subject por subjectId; se já trashed, falha com INVALID_LIFECYCLE_TRANSITION","Valida disciplina pai existente e ativa via KnowledgeHierarchyPolicy","Executa subject.moveToTrash(batchId, trashedAt) e rotaciona metadados de sync"]},"output":{"summary":"Publica subject.trashed pós-commit, limpa rascunho e zera seleção na UI.","steps":["Publica { type: 'subject.trashed', subjectId, disciplineId, batchId, trashedAt }","Limpa rascunho subject:rename:\u003cid> pós-commit e faz recarga pareada","Limpa seleção polimórfica para null (inspetor vazio, sem toast 'Desfazer')"]},"exceptions":{"summary":"Rollback integral em erro pré-commit e resiliência pós-commit.","steps":["SUBJECT_NOT_FOUND / INVALID_LIFECYCLE_TRANSITION / DISCIPLINE_NOT_ACTIVE","INVALID_TRASH_TIMESTAMP / INVALID_IDENTIFIER","RELOAD_AFTER_MUTATION pós-commit: fecha modal, limpa rascunho e seleção -> null"]}},"graph":{"nodes":[{"id":"in","code":"01","title":"TrashSubjectModal","summary":"Confirma exclusão lógica (30 dias + questões preservadas).","stage":"input"},{"id":"tx","code":"02","title":"Validar Assunto + Pai Ativo","summary":"Exige assunto ativo e disciplina pai ativa sob TransactionRunner.","stage":"processing"},{"id":"save","code":"03","title":"Persistir + Rotacionar Sync","summary":"Grava trashedAt, trashBatchId e rotaciona sync mantendo discipline_id.","stage":"processing"},{"id":"out","code":"04","title":"Commit + Evento + UI","summary":"Publica subject.trashed, limpa rascunho, recarrega e limpa seleção para null.","stage":"output"},{"id":"e1","code":"E1","title":"Pré-condição Inválida","summary":"SUBJECT_NOT_FOUND, INVALID_LIFECYCLE_TRANSITION ou DISCIPLINE_NOT_ACTIVE.","stage":"exceptions"},{"id":"e2","code":"E2","title":"Rollback / Recarga","summary":"Rollback em erro de escrita ou RELOAD_AFTER_MUTATION pós-commit.","stage":"exceptions"}],"edges":[{"from":"in","to":"tx","kind":"flow"},{"from":"tx","to":"save","kind":"flow"},{"from":"save","to":"out","kind":"flow"},{"from":"tx","to":"e1","kind":"exception"},{"from":"save","to":"e2","kind":"exception"},{"from":"out","to":"e2","kind":"exception"}]}},{"id":"restore-subject","name":"RestoreSubject","summary":"Restaura um assunto da lixeira para active exigindo disciplina pai ativa e unicidade por disciplina.","entrypoint":"docs/specs/assuntos/restaurar.md","stages":{"input":{"summary":"Clique direto no botão 'Restaurar' no inspetor da Lixeira (sem modal).","steps":["Recebe subjectId válido","Se disciplina pai estiver na lixeira, botão fica desabilitado com aviso + atalho para o pai"]},"processing":{"summary":"Valida assunto na lixeira, pai ativo e unicidade NFC na disciplina.","steps":["Busca Subject e exige status === 'trashed' (senão SUBJECT_NOT_TRASHED)","Exige disciplina pai existente e ativa (DISCIPLINE_NOT_ACTIVE)","Valida unicidade NFC case-insensitive entre assuntos ativos da disciplina","Executa subject.restore(), persiste via save_knowledge_batch e rotaciona sync"]},"output":{"summary":"Publica subject.restored pós-commit, permanece na Lixeira e exibe atalho 'Ver em Ativas'.","steps":["Publica { type: 'subject.restored', subjectId, disciplineId, batchId } pós-commit","Permanece na Lixeira, faz recarga pareada e limpa seleção polimórfica para null","Exibe restoreFeedback com atalho 'Ver em Ativas' (expande pai e seleciona assunto)"]},"exceptions":{"summary":"Bloqueio estrito em pai inativo ou colisão de nome, com rollback integral.","steps":["SUBJECT_NOT_FOUND / SUBJECT_NOT_TRASHED / DISCIPLINE_NOT_ACTIVE","DUPLICATE_SUBJECT_NAME (rollback integral, zero eventos)","RELOAD_AFTER_MUTATION pós-commit mantém na Lixeira com restoreFeedback = null"]}},"graph":{"nodes":[{"id":"in","code":"01","title":"Botão Restaurar (Lixeira)","summary":"Ação direta no inspetor; desabilitado se disciplina pai estiver na lixeira.","stage":"input"},{"id":"tx","code":"02","title":"Validar Estado + Pai + K-04","summary":"Exige assunto trashed, pai active e sem colisão NFC na disciplina.","stage":"processing"},{"id":"save","code":"03","title":"save_knowledge_batch","summary":"Limpa trashedAt/trashBatchId, preserva discipline_id e rotaciona sync.","stage":"processing"},{"id":"out","code":"04","title":"Commit + Evento + Feedback","summary":"Publica subject.restored, limpa seleção para null e exibe 'Ver em Ativas'.","stage":"output"},{"id":"e1","code":"E1","title":"Pai na Lixeira / Conflito","summary":"DISCIPLINE_NOT_ACTIVE ou DUPLICATE_SUBJECT_NAME com rollback.","stage":"exceptions"},{"id":"e2","code":"E2","title":"Erro de Recarga","summary":"RELOAD_AFTER_MUTATION com restoreFeedback = null e seleção null.","stage":"exceptions"}],"edges":[{"from":"in","to":"tx","kind":"flow"},{"from":"tx","to":"save","kind":"flow"},{"from":"save","to":"out","kind":"flow"},{"from":"tx","to":"e1","kind":"exception"},{"from":"save","to":"e1","kind":"exception"},{"from":"out","to":"e2","kind":"exception"}]}}]}</script>
+  <script>
+    (function () {
+      const STAGE_ORDER = [
+        { key: "input", num: "01", label: "Entrada", color: "#58a6ff" },
+        { key: "processing", num: "02", label: "Processamento", color: "#bc8cff" },
+        { key: "output", num: "03", label: "Saída", color: "#3fb950" },
+        { key: "exceptions", num: "04", label: "Exceções", color: "#f85149" }
+      ];
+
+      const STAGE_MAP = Object.fromEntries(STAGE_ORDER.map((s) => [s.key, s]));
+
+      const KIND_LABELS = {
+        code: "código",
+        payload: "payload",
+        rule: "regra",
+        ui_ipc: "ui / ipc"
+      };
+
+      function escapeHtml(value) {
+        return String(value)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function deriveGraphFromStages(uc) {
+        if (uc.graph && Array.isArray(uc.graph.nodes) && uc.graph.nodes.length > 0) {
+          return uc.graph;
+        }
+        const nodes = [];
+        const edges = [];
+        let stepNum = 1;
+        let lastHappyId = null;
+
+        for (const stageKey of ["input", "processing", "output"]) {
+          const st = uc.stages[stageKey];
+          const steps = st.steps && st.steps.length > 0 ? st.steps : [st.summary];
+          steps.forEach((stepText, idx) => {
+            const id = `${stageKey}-${idx + 1}`;
+            const firstToken = stepText.split(/[\s(:.,]/)[0];
+            const title = firstToken && firstToken.length >= 3 ? firstToken : STAGE_MAP[stageKey].label;
+            nodes.push({
+              id,
+              code: String(stepNum++).padStart(2, "0"),
+              title,
+              summary: stepText,
+              stage: stageKey,
+              details: idx === 0 ? st.details || [] : []
+            });
+            if (lastHappyId) {
+              edges.push({ from: lastHappyId, to: id, kind: "flow" });
+            }
+            lastHappyId = id;
+          });
+        }
+
+        const exStage = uc.stages.exceptions;
+        const exSteps = exStage.steps || [];
+        const happyNodes = nodes.filter((n) => n.stage !== "exceptions");
+        exSteps.forEach((exText, idx) => {
+          const id = `exception-${idx + 1}`;
+          const firstToken = exText.split(/[\s(:.,]/)[0];
+          const title = firstToken && firstToken.length >= 3 ? firstToken : `Exceção ${idx + 1}`;
+          nodes.push({
+            id,
+            code: `E${idx + 1}`,
+            title,
+            summary: exText,
+            stage: "exceptions",
+            details: idx === 0 ? exStage.details || [] : []
+          });
+          const anchor = happyNodes[Math.min(idx, happyNodes.length - 1)];
+          if (anchor) {
+            edges.push({ from: anchor.id, to: id, kind: "exception" });
+          }
+        });
+
+        return { nodes, edges };
+      }
+
+      function computeLayout(graph) {
+        const NODE_W = 248;
+        const NODE_H = 104;
+        const GAP_X = 52;
+        const GAP_Y = 48;
+
+        const positions = {};
+        const happyNodes = graph.nodes.filter((n) => n.stage !== "exceptions");
+        const exceptionNodes = graph.nodes.filter((n) => n.stage === "exceptions");
+
+        // Place first 2 input nodes side-by-side when applicable, then flow vertically
+        let row = 0;
+        let col = 0;
+        happyNodes.forEach((node, idx) => {
+          if (idx === 0) {
+            col = 0;
+            row = 0;
+          } else if (idx === 1 && happyNodes[0].stage === "input" && node.stage === "input") {
+            col = 1;
+            row = 0;
+          } else {
+            col = happyNodes.length > 1 && happyNodes[0].stage === "input" && happyNodes[1].stage === "input" ? 1 : 0;
+            row += 1;
+          }
+          positions[node.id] = {
+            x: 20 + col * (NODE_W + GAP_X),
+            y: 16 + row * (NODE_H + GAP_Y)
+          };
+        });
+
+        const usedExRows = new Set();
+        const exCol = (happyNodes.length > 1 && happyNodes[0].stage === "input" && happyNodes[1].stage === "input" ? 2 : 1);
+        exceptionNodes.forEach((exNode) => {
+          const incoming = graph.edges.find((e) => e.to === exNode.id);
+          const sourcePos = incoming && positions[incoming.from] ? positions[incoming.from] : { y: 16 };
+          let y = sourcePos.y;
+          while (usedExRows.has(y)) {
+            y += NODE_H + GAP_Y;
+          }
+          usedExRows.add(y);
+          positions[exNode.id] = {
+            x: 20 + exCol * (NODE_W + GAP_X),
+            y
+          };
+        });
+
+        let maxX = 0;
+        let maxY = 0;
+        Object.values(positions).forEach((p) => {
+          maxX = Math.max(maxX, p.x + NODE_W + 24);
+          maxY = Math.max(maxY, p.y + NODE_H + 24);
+        });
+
+        return { positions, width: maxX, height: maxY, nodeW: NODE_W, nodeH: NODE_H };
+      }
+
+      const raw = document.getElementById("flow-data").textContent.trim();
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch (err) {
+        document.getElementById("app").innerHTML =
+          '<p style="color:#f85149;padding:24px">Erro ao carregar dados do fluxo. Gere este arquivo com <code>node docs/flows/build-flow.mjs &lt;modulo&gt;</code>.</p>';
+        return;
+      }
+
+      document.title = `StudyApp — Fluxo: ${data.module.name}`;
+
+      let viewMode = "graph";
+      let activeUcIndex = 0;
+      let activeStageKey = "input";
+      let selectedNodeId = null;
+
+      function renderDetails(details) {
+        if (!details || details.length === 0) {
+          return '<p class="empty-state">Nenhum detalhe técnico adicional para este item.</p>';
+        }
+        return `
+          <div class="details-stack">
+            ${details
+              .map(
+                (d, idx) => `
+                  <details ${idx === 0 ? "open" : ""}>
+                    <summary>
+                      <span class="summary-left">
+                        <span class="kind-pill kind-${escapeHtml(d.kind)}">${escapeHtml(KIND_LABELS[d.kind] || d.kind)}</span>
+                        <span>${escapeHtml(d.label)}</span>
+                      </span>
+                      ${d.location ? `<span class="detail-location">${escapeHtml(d.location)}</span>` : ""}
+                    </summary>
+                    <div class="detail-body"><pre>${escapeHtml(d.content)}</pre></div>
+                  </details>`
+              )
+              .join("")}
+          </div>`;
+      }
+
+      function renderGraphView(uc) {
+        const graph = deriveGraphFromStages(uc);
+        if (!selectedNodeId || !graph.nodes.some((n) => n.id === selectedNodeId)) {
+          selectedNodeId = graph.nodes[0].id;
+        }
+        const layout = computeLayout(graph);
+        const selectedIdx = graph.nodes.findIndex((n) => n.id === selectedNodeId);
+        const selectedNode = graph.nodes[selectedIdx];
+        const stageInfo = STAGE_MAP[selectedNode.stage];
+
+        const edgesSvg = graph.edges
+          .map((edge) => {
+            const p1 = layout.positions[edge.from];
+            const p2 = layout.positions[edge.to];
+            if (!p1 || !p2) return "";
+            const isEx = edge.kind === "exception";
+            const targetNode = graph.nodes.find((n) => n.id === edge.to);
+            const stroke = isEx ? "#f85149" : (STAGE_MAP[targetNode?.stage]?.color || "#58a6ff");
+
+            let x1, y1, x2, y2;
+            if (Math.abs(p1.y - p2.y) < 10) {
+              x1 = p1.x + layout.nodeW;
+              y1 = p1.y + layout.nodeH / 2;
+              x2 = p2.x;
+              y2 = p2.y + layout.nodeH / 2;
+            } else {
+              x1 = p1.x + layout.nodeW / 2;
+              y1 = p1.y + layout.nodeH;
+              x2 = p2.x + layout.nodeW / 2;
+              y2 = p2.y;
+            }
+
+            const dash = isEx ? 'stroke-dasharray="5 4"' : "";
+            return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-opacity="0.75" stroke-width="1.6" ${dash} />`;
+          })
+          .join("");
+
+        const nodesHtml = graph.nodes
+          .map((node) => {
+            const pos = layout.positions[node.id];
+            const isSelected = node.id === selectedNodeId;
+            return `
+              <button
+                type="button"
+                class="graph-node ${isSelected ? "selected" : ""}"
+                data-node-id="${escapeHtml(node.id)}"
+                data-stage="${escapeHtml(node.stage)}"
+                style="left:${pos.x}px;top:${pos.y}px;min-height:${layout.nodeH}px;"
+              >
+                <div class="node-head">
+                  <span class="node-code">${escapeHtml(node.code)}</span>
+                  <span class="node-title">${escapeHtml(node.title)}</span>
+                </div>
+                <div class="node-summary">${escapeHtml(node.summary)}</div>
+              </button>`;
+          })
+          .join("");
+
+        return `
+          <div class="graph-layout">
+            <section class="graph-pane">
+              <div class="graph-toolbar">
+                <div class="legend">
+                  <span class="stage-pill pill-input">01 Entrada</span>
+                  <span class="stage-pill pill-processing">02 Processamento</span>
+                  <span class="stage-pill pill-output">03 Saída</span>
+                  <span class="stage-pill pill-exceptions">04 Exceções</span>
+                </div>
+                <span class="graph-hint">Clique em um nó para abrir no inspetor</span>
+              </div>
+              <div class="graph-scroll">
+                <div class="graph-stage" style="width:${layout.width}px;height:${layout.height}px;">
+                  <svg class="graph-edges" width="${layout.width}" height="${layout.height}">${edgesSvg}</svg>
+                  ${nodesHtml}
+                </div>
+              </div>
+            </section>
+
+            <aside class="inspector-pane">
+              <span class="stage-pill pill-${escapeHtml(selectedNode.stage)}">${stageInfo.num} · ${stageInfo.label.toUpperCase()} (NÓ SELECIONADO)</span>
+              <h2 class="inspector-title">${escapeHtml(selectedNode.title)}</h2>
+              <p class="inspector-summary">${escapeHtml(selectedNode.summary)}</p>
+              <div class="divider"></div>
+              <div class="section-label">Detalhes técnicos (recolhíveis)</div>
+              ${renderDetails(selectedNode.details)}
+              <div class="nav-row">
+                <button type="button" class="nav-btn" id="prev-node" ${selectedIdx === 0 ? "disabled" : ""}>← Nó anterior</button>
+                <button type="button" class="nav-btn" id="next-node" ${selectedIdx === graph.nodes.length - 1 ? "disabled" : ""}>Próximo nó →</button>
+              </div>
+            </aside>
+          </div>`;
+      }
+
+      function renderListView(uc) {
+        const stage = uc.stages[activeStageKey];
+        const stageMeta = STAGE_MAP[activeStageKey];
+        const stagePos = STAGE_ORDER.findIndex((s) => s.key === activeStageKey);
+
+        const pipelineHtml = STAGE_ORDER.map((s) => {
+          const count = (uc.stages[s.key].steps || []).length;
+          return `
+            <button type="button" class="stage-btn ${s.key === activeStageKey ? "active" : ""}" data-stage="${s.key}">
+              <span class="stage-step-num">${s.num}</span>
+              <span class="stage-label"><span>${s.label}</span><span class="badge">${count}</span></span>
+            </button>`;
+        }).join("");
+
+        const stepsHtml =
+          stage.steps && stage.steps.length > 0
+            ? `<ol class="steps-list">${stage.steps
+                .map(
+                  (step, i) => `
+                    <li class="step-item">
+                      <span class="step-index">${String(i + 1).padStart(2, "0")}</span>
+                      <span>${escapeHtml(step)}</span>
+                    </li>`
+                )
+                .join("")}</ol>`
+            : `<p class="empty-state">Nenhum passo registrado para este estágio.</p>`;
+
+        return `
+          <div class="list-wrap">
+            <section class="uc-header">
+              <div class="uc-title-row">
+                <h2>${escapeHtml(uc.name)}</h2>
+                ${uc.entrypoint ? `<span class="uc-entry">${escapeHtml(uc.entrypoint)}</span>` : ""}
+              </div>
+              <p class="subtitle">${escapeHtml(uc.summary)}</p>
+            </section>
+            <section class="pipeline">${pipelineHtml}</section>
+            <section class="stage-panel">
+              <h3>${stageMeta.num} · ${stageMeta.label}</h3>
+              <p class="subtitle" style="margin-top:4px">${escapeHtml(stage.summary)}</p>
+              ${stepsHtml}
+              <div class="section-label">Detalhes técnicos (clique para expandir)</div>
+              ${renderDetails(stage.details)}
+              <div class="nav-row">
+                <button type="button" class="nav-btn" id="prev-stage" ${stagePos === 0 ? "disabled" : ""}>← Estágio anterior</button>
+                <button type="button" class="nav-btn" id="next-stage" ${stagePos === STAGE_ORDER.length - 1 ? "disabled" : ""}>Próximo estágio →</button>
+              </div>
+            </section>
+          </div>`;
+      }
+
+      function render() {
+        const uc = data.useCases[activeUcIndex];
+        const badges = [];
+        if (data.module.sourceRef) badges.push(`<span class="badge">ref: ${escapeHtml(data.module.sourceRef)}</span>`);
+        if (data.module.updatedAt) badges.push(`<span class="badge">${escapeHtml(data.module.updatedAt)}</span>`);
+        badges.push(`<span class="badge">${data.useCases.length} casos de uso</span>`);
+
+        const tabsHtml = data.useCases
+          .map(
+            (item, idx) => `
+              <button type="button" class="tab-btn ${idx === activeUcIndex ? "active" : ""}" data-uc-index="${idx}">
+                ${escapeHtml(item.name)}
+              </button>`
+          )
+          .join("");
+
+        document.getElementById("app").innerHTML = `
+          <header class="header">
+            <div>
+              <h1 class="title">${escapeHtml(data.module.name)} — Fluxo do Módulo</h1>
+              <p class="subtitle">${escapeHtml(data.module.summary)}</p>
+            </div>
+            <div class="header-controls">
+              ${badges.join("")}
+              <div class="view-toggle" role="group" aria-label="Modo de visualização">
+                <button type="button" class="toggle-btn ${viewMode === "graph" ? "active" : ""}" data-view="graph">Grafo</button>
+                <button type="button" class="toggle-btn ${viewMode === "list" ? "active" : ""}" data-view="list">Lista</button>
+              </div>
+            </div>
+          </header>
+          <nav class="tabs" role="tablist">${tabsHtml}</nav>
+          <main class="workspace">
+            ${viewMode === "graph" ? renderGraphView(uc) : renderListView(uc)}
+          </main>
+        `;
+
+        document.querySelectorAll("[data-view]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            viewMode = btn.dataset.view;
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-uc-index]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeUcIndex = Number(btn.dataset.ucIndex);
+            activeStageKey = "input";
+            selectedNodeId = null;
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-node-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            selectedNodeId = btn.dataset.nodeId;
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-stage]").forEach((btn) => {
+          if (btn.classList.contains("stage-btn")) {
+            btn.addEventListener("click", () => {
+              activeStageKey = btn.dataset.stage;
+              render();
+            });
+          }
+        });
+
+        const graph = deriveGraphFromStages(uc);
+        const selectedIdx = graph.nodes.findIndex((n) => n.id === selectedNodeId);
+        const prevNode = document.getElementById("prev-node");
+        const nextNode = document.getElementById("next-node");
+        if (prevNode) {
+          prevNode.addEventListener("click", () => {
+            if (selectedIdx > 0) {
+              selectedNodeId = graph.nodes[selectedIdx - 1].id;
+              render();
+            }
+          });
+        }
+        if (nextNode) {
+          nextNode.addEventListener("click", () => {
+            if (selectedIdx < graph.nodes.length - 1) {
+              selectedNodeId = graph.nodes[selectedIdx + 1].id;
+              render();
+            }
+          });
+        }
+
+        const stagePos = STAGE_ORDER.findIndex((s) => s.key === activeStageKey);
+        const prevStage = document.getElementById("prev-stage");
+        const nextStage = document.getElementById("next-stage");
+        if (prevStage) {
+          prevStage.addEventListener("click", () => {
+            if (stagePos > 0) {
+              activeStageKey = STAGE_ORDER[stagePos - 1].key;
+              render();
+            }
+          });
+        }
+        if (nextStage) {
+          nextStage.addEventListener("click", () => {
+            if (stagePos < STAGE_ORDER.length - 1) {
+              activeStageKey = STAGE_ORDER[stagePos + 1].key;
+              render();
+            }
+          });
+        }
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>
