@@ -1,7 +1,7 @@
 ---
 title: Disciplinas — Mover para a Lixeira
 mode: evolve
-status: grilled
+status: approved
 updated_at: 2026-12-30
 ---
 

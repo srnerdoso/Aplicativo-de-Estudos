@@ -2,7 +2,7 @@
 title: Disciplinas — Criar
 mode: recall
 status: approved
-updated_at: 2026-12-26
+updated_at: 2026-12-30
 ---
 
 # Disciplinas — Criar
@@ -30,7 +30,7 @@ updated_at: 2026-12-26
 - **Retorno / UI:** Retorna `DisciplineDto` (`status: "active"`). A UI recarrega a lista de disciplinas ativas, seleciona a disciplina recém-criada, limpa o rascunho (`useFormDraft`) e fecha o modal.
 - **Efeitos colaterais:** Novo registro em `disciplines` (tabela sincronizável) e evento `discipline.created` emitido pós-commit.
 - **Em caso de erro:**
-  - Validação ou duplicidade: rejeita com erro semântico (`EMPTY_NODE_NAME`, `DUPLICATE_DISCIPLINE_NAME` ou erro de formato/tamanho), exibe mensagem inline no campo, mantém o modal aberto e preserva o rascunho.
+  - Validação ou duplicidade: rejeita com erro semântico (`EMPTY_NODE_NAME`, `DUPLICATE_DISCIPLINE_NAME` ou erro de formato/tamanho), exibe mensagem inline no campo, mantém o modal aberto e preserva o rascunho. Entradas contendo caracteres de controle (`\t`, `\n`, `\r`) ou invisíveis inválidos (ex.: `"  \t  "`) **não** devem ser mascaradas por `trim()` como campo vazio silencioso — o submit permanece habilitado para disparar a validação inline (`INVALID_NODE_NAME`).
   - Falha de persistência/transação: rollback integral no SQLite, zero eventos publicados e exibição de banner de erro.
   - Falha no `list()` após `create()` já commitado: fecha o modal, limpa o rascunho e exibe banner de erro de recarga na página (evitando reenvio que causaria falso erro de duplicidade).
 
@@ -57,7 +57,7 @@ updated_at: 2026-12-26
 - [x] **TN-01:** Nome vazio (`""`) ou somente espaços (`"   "`) → erro `EMPTY_NODE_NAME` (inline na UI).
 - [x] **TN-02:** Nome duplicado *case-insensitive* entre ativas (ASCII e Unicode com acento, ex.: `História` × `HISTÓRIA`) → erro `DUPLICATE_DISCIPLINE_NAME` (inline na UI).
 - [x] **TN-03:** Nome duplicado em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitado como `DUPLICATE_DISCIPLINE_NAME` tanto em TS quanto em Rust.
-- [x] **TN-04:** Nome composto apenas por caracteres invisíveis (`\u200B`, `\u2800`), contendo caracteres de controle (`\n`, `\t`) ou excedendo 120 caracteres → rejeitado com erro de validação inline.
+- [ ] **TN-04:** Nome composto apenas por caracteres invisíveis (`\u200B`, `\u2800`), contendo caracteres de controle (`\n`, `\t`, `\r` — inclusive inputs como `"  \t  "` que não podem ser silenciados por `trim()` no botão de envio) ou excedendo 120 caracteres → submit habilitado na UI e rejeitado com erro de validação inline (`INVALID_NODE_NAME`).
 - [x] **TN-05:** Nome com espaços internos múltiplos (`"Direito   Civil"`) → colapsado para `"Direito Civil"` e tratado como duplicado se `"Direito Civil"` já estiver ativa.
 - [x] **TN-06:** `IdGenerator` retornando identificador vazio/branco → erro `INVALID_IDENTIFIER`.
 
