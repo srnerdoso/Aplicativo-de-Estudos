@@ -1,5 +1,9 @@
 import { ApplicationError } from "../../application/shared/application-error";
 import { KnowledgeDomainError } from "../../domain/knowledge";
+import {
+  DISALLOWED_NODE_NAME_CHARS,
+  MAX_NODE_NAME_LENGTH,
+} from "../../domain/knowledge/node-name";
 import { TranslationKey } from "../i18n/pt-br";
 
 const ERROR_CODE_TO_KEY: Readonly<Record<string, TranslationKey>> = {
@@ -13,11 +17,8 @@ const ERROR_CODE_TO_KEY: Readonly<Record<string, TranslationKey>> = {
   INVALID_LIFECYCLE_TRANSITION: "errors.INVALID_LIFECYCLE_TRANSITION",
 };
 
-const MAX_NODE_NAME_LENGTH = 120;
-const INVALID_NODE_NAME_PATTERN = /[\p{Cc}\p{Cf}\u2800]/u;
-
 export function validateDisciplineName(raw: string): TranslationKey | null {
-  if (INVALID_NODE_NAME_PATTERN.test(raw)) {
+  if (DISALLOWED_NODE_NAME_CHARS.test(raw)) {
     return "errors.INVALID_NODE_NAME";
   }
 
