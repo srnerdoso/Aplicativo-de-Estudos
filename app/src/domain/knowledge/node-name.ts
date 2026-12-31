@@ -2,7 +2,7 @@ import { KnowledgeDomainError } from "./knowledge-errors";
 
 export const MAX_NODE_NAME_LENGTH = 120;
 
-const DISALLOWED_NODE_NAME_CHARS = /[\p{Cc}\p{Cf}\u2800]/u;
+export const DISALLOWED_NODE_NAME_CHARS = /[\p{Cc}\p{Cf}\u2800]/u;
 
 export function normalizeNodeName(raw: string): string {
   return raw.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase();

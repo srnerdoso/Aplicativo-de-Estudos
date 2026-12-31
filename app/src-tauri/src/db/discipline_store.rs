@@ -1258,7 +1258,13 @@ mod tests {
         let (_dir, mut conn) = open_temp_db();
 
         create_discipline(&mut conn, Some("d1".into()), "Music").expect("create");
-        let (rev1, _, hash1, _) = read_sync_metadata(&conn, "d1");
+        conn.execute(
+            "UPDATE disciplines SET updated_at = '2020-01-01T00:00:00Z' WHERE id = 'd1'",
+            [],
+        )
+        .expect("seed old updated_at");
+        let (rev1, _, hash1, updated1) = read_sync_metadata(&conn, "d1");
+        assert_eq!(updated1, "2020-01-01T00:00:00Z");
 
         trash_discipline(
             &mut conn,
@@ -1272,7 +1278,8 @@ mod tests {
         assert_eq!(base2.as_deref(), Some(rev1.as_str()));
         assert_ne!(rev2, rev1);
         assert_ne!(hash2, hash1);
-        assert!(!updated2.is_empty());
+        assert_ne!(updated2, updated1);
+        assert!(updated2.as_str() > updated1.as_str());
     }
 
     #[test]
@@ -1458,8 +1465,16 @@ mod tests {
         )
         .expect("seed batches");
 
-        let (rev_t1_before, _, hash_t1_before, _) = read_sync_metadata(&conn, "t1");
-        let (rev_t2_before, _, hash_t2_before, _) = read_sync_metadata(&conn, "t2");
+        conn.execute(
+            "UPDATE disciplines SET updated_at = '2020-01-01T00:00:00Z' WHERE id IN ('t1', 't2')",
+            [],
+        )
+        .expect("seed old updated_at");
+
+        let (rev_t1_before, _, hash_t1_before, updated_t1_before) = read_sync_metadata(&conn, "t1");
+        let (rev_t2_before, _, hash_t2_before, updated_t2_before) = read_sync_metadata(&conn, "t2");
+        assert_eq!(updated_t1_before, "2020-01-01T00:00:00Z");
+        assert_eq!(updated_t2_before, "2020-01-01T00:00:00Z");
         let meta_other_before = read_sync_metadata(&conn, "other");
 
         let restored = restore_discipline(&mut conn, "t1").expect("restore batch A");
@@ -1470,14 +1485,16 @@ mod tests {
         assert_eq!(base_t1_after.as_deref(), Some(rev_t1_before.as_str()));
         assert_ne!(rev_t1_after, rev_t1_before);
         assert_ne!(hash_t1_after, hash_t1_before);
-        assert!(!updated_t1_after.is_empty());
+        assert_ne!(updated_t1_after, updated_t1_before);
+        assert!(updated_t1_after.as_str() > updated_t1_before.as_str());
 
         let (rev_t2_after, base_t2_after, hash_t2_after, updated_t2_after) =
             read_sync_metadata(&conn, "t2");
         assert_eq!(base_t2_after.as_deref(), Some(rev_t2_before.as_str()));
         assert_ne!(rev_t2_after, rev_t2_before);
         assert_ne!(hash_t2_after, hash_t2_before);
-        assert!(!updated_t2_after.is_empty());
+        assert_ne!(updated_t2_after, updated_t2_before);
+        assert!(updated_t2_after.as_str() > updated_t2_before.as_str());
 
         assert_eq!(
             find_discipline_by_id(&conn, "other")
