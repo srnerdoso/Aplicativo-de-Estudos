@@ -36,7 +36,7 @@ description: "Aplicar ao criar, revisar ou editar banners, Social Previews, inte
 
 ## 4. Referências de Design e Assets no Repositório
 
-* **Figma (Design System, Protótipos e Banners):** [StudyApp UI/UX Design](https://www.figma.com/design/ALFzlvfAcIZXnrZPIbNCJY/StudyApp-UI-UX-Design?node-id=0-1&t=R5L6ptan14zspsEj-1)
+* **Figma (Design System, Protótipos e Banners):** [StudyApp UI/UX Design](https://www.figma.com/design/Rzcs8ps4F6WX3pt1GXSL4s/StudyApp-%E2%80%94-Complete-UI-UX-Design--SRS-v1.0-?t=YPMhZRLKb98CjNrH-1)
 * **README Desktop:** `docs/assets/banner-dark.png` e `docs/assets/banner-light.png`
 * **README Mobile:** `docs/assets/banner-mobile-dark.png` e `docs/assets/banner-mobile-light.png`
 * **Social Preview:** `docs/assets/social-preview.png`
