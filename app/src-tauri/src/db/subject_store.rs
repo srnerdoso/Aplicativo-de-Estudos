@@ -5,6 +5,7 @@ use unicode_general_category::{get_general_category, GeneralCategory};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
+use crate::db::discipline_store::validate_trash_timestamp;
 use crate::error::AppError;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -86,24 +87,6 @@ pub(crate) fn validate_subject_name(name: &str) -> Result<String, AppError> {
     }
 
     Ok(collapsed)
-}
-
-fn validate_trash_timestamp(raw: &str) -> Result<String, AppError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err(AppError::invalid_trash_timestamp(
-            "Trash timestamp cannot be empty.",
-        ));
-    }
-    if trimmed.contains('[') || trimmed.contains(']') || trimmed.contains(',') {
-        return Err(AppError::invalid_trash_timestamp(format!(
-            "Invalid trash timestamp: '{trimmed}'."
-        )));
-    }
-    trimmed.parse::<Timestamp>().map_err(|_| {
-        AppError::invalid_trash_timestamp(format!("Invalid trash timestamp: '{trimmed}'."))
-    })?;
-    Ok(trimmed.to_string())
 }
 
 fn validate_status_filter(status: &str) -> Result<&str, AppError> {
@@ -220,24 +203,43 @@ pub fn get_subject_by_id(conn: &Connection, id: &str) -> Result<Option<SubjectRe
     .map_err(AppError::from)
 }
 
+pub fn find_subjects_by_trash_batch(
+    conn: &Connection,
+    batch_id: &str,
+) -> Result<Vec<SubjectRecord>, AppError> {
+    let valid_batch_id = validate_id(batch_id)?;
+    let mut stmt = conn.prepare(
+        "SELECT id, discipline_id, name, lifecycle_status, trashed_at, trash_batch_id
+         FROM subjects
+         WHERE trash_batch_id = ?1 AND lifecycle_status = 'trashed'",
+    )?;
+    let rows = stmt.query_map(params![valid_batch_id], map_subject_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
 pub fn exists_active_subject_by_normalized_name(
     conn: &Connection,
     discipline_id: &str,
     name: &str,
     exclude_id: Option<&str>,
 ) -> Result<bool, AppError> {
+    let valid_discipline_id = validate_id(discipline_id)?;
+    let valid_exclude_id = match exclude_id {
+        Some(eid) => Some(validate_id(eid)?),
+        None => None,
+    };
     let target = normalize_subject_name(name);
     let mut stmt = conn.prepare(
         "SELECT id, name FROM subjects
          WHERE discipline_id = ?1 AND lifecycle_status = 'active'",
     )?;
-    let rows = stmt.query_map(params![discipline_id], |row| {
+    let rows = stmt.query_map(params![valid_discipline_id], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
 
     for row in rows {
         let (row_id, row_name) = row?;
-        if exclude_id == Some(row_id.as_str()) {
+        if valid_exclude_id.as_deref() == Some(row_id.as_str()) {
             continue;
         }
         if normalize_subject_name(&row_name) == target {
@@ -258,6 +260,12 @@ pub fn create_subject(
     let valid_name = validate_subject_name(name)?;
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+    if get_subject_by_id(&tx, &valid_id)?.is_some() {
+        return Err(AppError::invalid_identifier(format!(
+            "Subject '{valid_id}' already exists."
+        )));
+    }
 
     ensure_parent_discipline_active(&tx, &valid_discipline_id)?;
 
@@ -385,12 +393,18 @@ pub fn rename_subject(
 pub fn trash_subject(
     conn: &mut Connection,
     id: &str,
-    trashed_at: &str,
-    trash_batch_id: &str,
+    batch_id: Option<String>,
+    trashed_at: Option<String>,
 ) -> Result<SubjectRecord, AppError> {
     let valid_id = validate_id(id)?;
-    let valid_trashed_at = validate_trash_timestamp(trashed_at)?;
-    let valid_batch_id = validate_id(trash_batch_id)?;
+    let valid_batch_id = match batch_id {
+        Some(raw) => validate_id(&raw)?,
+        None => Uuid::new_v4().to_string(),
+    };
+    let valid_trashed_at = match trashed_at {
+        Some(raw) => validate_trash_timestamp(&raw)?,
+        None => now_iso(),
+    };
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
@@ -402,11 +416,12 @@ pub fn trash_subject(
     })?;
 
     if existing.status != "active" {
-        return Err(AppError::new(
-            "SUBJECT_NOT_ACTIVE",
-            format!("Subject '{valid_id}' is already trashed."),
-        ));
+        return Err(AppError::invalid_lifecycle_transition(format!(
+            "Subject '{valid_id}' is already trashed."
+        )));
     }
+
+    ensure_parent_discipline_active(&tx, &existing.discipline_id)?;
 
     let updated = SubjectRecord {
         id: existing.id,
@@ -469,6 +484,29 @@ pub fn restore_subject(conn: &mut Connection, id: &str) -> Result<SubjectRecord,
         ));
     }
 
+    match existing.trashed_at.as_deref() {
+        Some(raw) => {
+            validate_trash_timestamp(raw)?;
+        }
+        None => {
+            return Err(AppError::invalid_trash_timestamp(
+                "Trashed subject is missing trashedAt timestamp.",
+            ));
+        }
+    }
+
+    if existing
+        .trash_batch_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_none()
+    {
+        return Err(AppError::invalid_identifier(
+            "Trashed subject is missing trashBatchId.",
+        ));
+    }
+
     ensure_parent_discipline_active(&tx, &existing.discipline_id)?;
 
     if exists_active_subject_by_normalized_name(
@@ -524,20 +562,34 @@ pub fn restore_subject(conn: &mut Connection, id: &str) -> Result<SubjectRecord,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::connection::open_connection;
     use crate::db::discipline_store::{create_discipline, trash_discipline};
     use crate::db::migrations::run_migrations;
+    use tempfile::TempDir;
 
-    fn setup_conn() -> Connection {
-        let conn = Connection::open_in_memory().expect("open in-memory db");
+    fn open_temp_db() -> (TempDir, Connection) {
+        let dir = TempDir::new().expect("create temp dir");
+        let db_path = dir.path().join("studyapp-test.db");
+        let conn = open_connection(&db_path).expect("open sqlite connection");
         run_migrations(&conn).expect("run migrations");
-        conn
+        (dir, conn)
+    }
+
+    fn read_sync_meta(conn: &Connection, id: &str) -> (String, Option<String>, String, String) {
+        conn.query_row(
+            "SELECT sync_revision, sync_base_revision, sync_content_hash, updated_at
+             FROM subjects WHERE id = ?1",
+            params![id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("read sync metadata")
     }
 
     #[test]
     fn creates_lists_and_gets_subject_with_unicode_and_cross_discipline_uniqueness() {
-        let mut conn = setup_conn();
-        create_discipline(&mut conn, Some("d1".to_string()), "Matemática").unwrap();
-        create_discipline(&mut conn, Some("d2".to_string()), "Física").unwrap();
+        let (_dir, mut conn) = open_temp_db();
+        create_discipline(&mut conn, Some("d1".into()), "Matemática").unwrap();
+        create_discipline(&mut conn, Some("d2".into()), "Física").unwrap();
 
         let s1 = create_subject(&mut conn, "s1", "d1", "  Álgebra   Linear  ").unwrap();
         assert_eq!(s1.name, "Álgebra Linear");
@@ -548,45 +600,88 @@ mod tests {
         let s2 = create_subject(&mut conn, "s2", "d2", "álgebra linear").unwrap();
         assert_eq!(s2.discipline_id, "d2");
 
-        // Duplicate case-insensitive in same discipline is rejected.
+        // Duplicate case-insensitive NFC/NFD in same discipline is rejected.
         let dup = create_subject(&mut conn, "s3", "d1", "A\u{0301}LGEBRA LINEAR").unwrap_err();
         assert_eq!(dup.code, "DUPLICATE_SUBJECT_NAME");
 
-        let listed_d1 = list_subjects(&conn, Some("active"), Some("d1")).unwrap();
-        assert_eq!(listed_d1.len(), 1);
-        assert_eq!(listed_d1[0].id, "s1");
+        // Duplicate ID is rejected with INVALID_IDENTIFIER.
+        let dup_id = create_subject(&mut conn, "s1", "d2", "Óptica").unwrap_err();
+        assert_eq!(dup_id.code, "INVALID_IDENTIFIER");
+
+        // Pure list_subjects sorting and tie-breaking by id, without mutating sync metadata.
+        create_subject(&mut conn, "s4", "d2", "Acústica").unwrap();
+        let meta_before = read_sync_meta(&conn, "s1");
+        let listed_d2 = list_subjects(&conn, Some("active"), Some("  d2  ")).unwrap();
+        assert_eq!(listed_d2.len(), 2);
+        assert_eq!(listed_d2[0].name, "Acústica");
+        assert_eq!(listed_d2[1].name, "álgebra linear");
+        assert_eq!(read_sync_meta(&conn, "s1"), meta_before);
+
+        assert_eq!(
+            list_subjects(&conn, Some("invalid"), None).unwrap_err().code,
+            "INVALID_LIFECYCLE_TRANSITION"
+        );
+        assert_eq!(
+            list_subjects(&conn, None, Some("   ")).unwrap_err().code,
+            "INVALID_IDENTIFIER"
+        );
 
         let fetched = get_subject_by_id(&conn, "s1").unwrap().unwrap();
         assert_eq!(fetched.name, "Álgebra Linear");
     }
 
     #[test]
-    fn rejects_creating_subject_under_missing_or_trashed_discipline_and_control_chars() {
-        let mut conn = setup_conn();
+    fn rejects_invalid_names_boundaries_and_missing_or_trashed_discipline() {
+        let (_dir, mut conn) = open_temp_db();
         let missing = create_subject(&mut conn, "s1", "missing", "Álgebra").unwrap_err();
         assert_eq!(missing.code, "DISCIPLINE_NOT_FOUND");
 
-        create_discipline(&mut conn, Some("d1".to_string()), "Matemática").unwrap();
+        create_discipline(&mut conn, Some("d1".into()), "Matemática").unwrap();
+
+        assert_eq!(
+            create_subject(&mut conn, "s1", "d1", "   ").unwrap_err().code,
+            "EMPTY_NODE_NAME"
+        );
+        assert_eq!(
+            create_subject(&mut conn, "s1", "d1", "A\u{200B}B").unwrap_err().code,
+            "INVALID_NODE_NAME"
+        );
+        assert_eq!(
+            create_subject(&mut conn, "s1", "d1", "A\u{2800}B").unwrap_err().code,
+            "INVALID_NODE_NAME"
+        );
+        assert_eq!(
+            create_subject(&mut conn, "s1", "d1", "Álgebra\tLinear").unwrap_err().code,
+            "INVALID_NODE_NAME"
+        );
+
+        let max_valid = "e\u{0301}".repeat(120);
+        assert!(create_subject(&mut conn, "s_max", "d1", &max_valid).is_ok());
+
+        let too_long = "e\u{0301}".repeat(121);
+        assert_eq!(
+            create_subject(&mut conn, "s_long", "d1", &too_long).unwrap_err().code,
+            "NODE_NAME_TOO_LONG"
+        );
+
         trash_discipline(
             &mut conn,
             "d1",
-            Some("b1".to_string()),
-            Some("2026-12-30T10:00:00Z".to_string()),
+            Some("b1".into()),
+            Some("2026-12-30T10:00:00Z".into()),
         )
         .unwrap();
 
         let inactive = create_subject(&mut conn, "s1", "d1", "Álgebra").unwrap_err();
         assert_eq!(inactive.code, "DISCIPLINE_NOT_ACTIVE");
-
-        let ctrl = create_subject(&mut conn, "s2", "d1", "Álgebra\tLinear").unwrap_err();
-        assert_eq!(ctrl.code, "INVALID_NODE_NAME");
     }
 
     #[test]
-    fn renames_trashes_and_restores_subject_rotating_sync_metadata() {
-        let mut conn = setup_conn();
-        create_discipline(&mut conn, Some("d1".to_string()), "Direito").unwrap();
+    fn renames_trashes_and_restores_subject_with_full_sync_rotation_and_negative_guards() {
+        let (_dir, mut conn) = open_temp_db();
+        create_discipline(&mut conn, Some("d1".into()), "Direito").unwrap();
         create_subject(&mut conn, "s1", "d1", "Constitucional").unwrap();
+        create_subject(&mut conn, "s2", "d1", "Administrativo").unwrap();
 
         let old_ts = "2020-01-01T00:00:00Z";
         conn.execute(
@@ -595,36 +690,144 @@ mod tests {
         )
         .unwrap();
 
-        let (rev_before, base_before): (String, Option<String>) = conn
-            .query_row(
-                "SELECT sync_revision, sync_base_revision FROM subjects WHERE id = 's1'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert!(base_before.is_none());
+        let (rev0, base0, hash0, _) = read_sync_meta(&conn, "s1");
+        assert!(base0.is_none());
 
-        let renamed = rename_subject(&mut conn, "s1", "  Direito   Constitucional ").unwrap();
-        assert_eq!(renamed.name, "Direito Constitucional");
-        assert_eq!(renamed.discipline_id, "d1");
+        // No-op rename does not rotate sync metadata.
+        let noop = rename_subject(&mut conn, "s1", "  Constitucional  ").unwrap();
+        assert_eq!(noop.name, "Constitucional");
+        assert_eq!(read_sync_meta(&conn, "s1"), (rev0.clone(), None, hash0.clone(), old_ts.to_string()));
 
-        let (rev_after, base_after, updated_after): (String, Option<String>, String) = conn
-            .query_row(
-                "SELECT sync_revision, sync_base_revision, updated_at FROM subjects WHERE id = 's1'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_ne!(rev_after, rev_before);
-        assert_eq!(base_after.as_deref(), Some(rev_before.as_str()));
-        assert_ne!(updated_after, old_ts);
+        // Case-only rename is a real change.
+        let case_only = rename_subject(&mut conn, "s1", "constitucional").unwrap();
+        assert_eq!(case_only.name, "constitucional");
+        let (rev1, base1, hash1, upd1) = read_sync_meta(&conn, "s1");
+        assert_ne!(rev1, rev0);
+        assert_eq!(base1.as_deref(), Some(rev0.as_str()));
+        assert_ne!(hash1, hash0);
+        assert_ne!(upd1, old_ts);
 
-        let trashed = trash_subject(&mut conn, "s1", "2026-12-30T10:00:00Z", "b1").unwrap();
+        // Conflict with another active subject in same discipline (NFC vs NFD).
+        assert_eq!(
+            rename_subject(&mut conn, "s1", "ADMINISTRATIVO").unwrap_err().code,
+            "DUPLICATE_SUBJECT_NAME"
+        );
+
+        // Trash with invalid timestamp or empty batch_id fails.
+        assert_eq!(
+            trash_subject(&mut conn, "s1", Some("".into()), Some("2026-12-30T10:00:00Z".into()))
+                .unwrap_err()
+                .code,
+            "INVALID_IDENTIFIER"
+        );
+        assert_eq!(
+            trash_subject(&mut conn, "s1", Some("b1".into()), Some("2026-12-30T10:00:60Z".into()))
+                .unwrap_err()
+                .code,
+            "INVALID_TRASH_TIMESTAMP"
+        );
+
+        conn.execute(
+            "UPDATE subjects SET updated_at = ?1 WHERE id = 's1'",
+            params![old_ts],
+        )
+        .unwrap();
+        let trashed = trash_subject(
+            &mut conn,
+            "s1",
+            Some("b1".into()),
+            Some("2026-12-30T10:00:00Z".into()),
+        )
+        .unwrap();
         assert_eq!(trashed.status, "trashed");
+        let (rev2, base2, hash2, upd2) = read_sync_meta(&conn, "s1");
+        assert_ne!(rev2, rev1);
+        assert_eq!(base2.as_deref(), Some(rev1.as_str()));
+        assert_ne!(hash2, hash1);
+        assert_ne!(upd2, old_ts);
 
+        assert_eq!(find_subjects_by_trash_batch(&conn, "b1").unwrap().len(), 1);
+
+        // Trashing already trashed subject returns INVALID_LIFECYCLE_TRANSITION without mutating metadata.
+        assert_eq!(
+            trash_subject(&mut conn, "s1", Some("b2".into()), Some("2026-12-30T11:00:00Z".into()))
+                .unwrap_err()
+                .code,
+            "INVALID_LIFECYCLE_TRANSITION"
+        );
+        assert_eq!(read_sync_meta(&conn, "s1"), (rev2.clone(), base2, hash2.clone(), upd2));
+
+        // Renaming trashed subject (even no-op) fails with SUBJECT_NOT_ACTIVE.
+        assert_eq!(
+            rename_subject(&mut conn, "s1", "constitucional").unwrap_err().code,
+            "SUBJECT_NOT_ACTIVE"
+        );
+
+        // Restore with old_ts seeded rotates sync metadata.
+        conn.execute(
+            "UPDATE subjects SET updated_at = ?1 WHERE id = 's1'",
+            params![old_ts],
+        )
+        .unwrap();
         let restored = restore_subject(&mut conn, "s1").unwrap();
         assert_eq!(restored.status, "active");
         assert!(restored.trashed_at.is_none());
         assert!(restored.trash_batch_id.is_none());
+        let (rev3, base3, hash3, upd3) = read_sync_meta(&conn, "s1");
+        assert_ne!(rev3, rev2);
+        assert_eq!(base3.as_deref(), Some(rev2.as_str()));
+        assert_ne!(hash3, hash2);
+        assert_ne!(upd3, old_ts);
+
+        // Restoring already active subject fails with SUBJECT_NOT_TRASHED.
+        assert_eq!(restore_subject(&mut conn, "s1").unwrap_err().code, "SUBJECT_NOT_TRASHED");
+    }
+
+    #[test]
+    fn restore_subject_rejects_corrupted_trash_metadata_and_parent_trashed() {
+        let (_dir, mut conn) = open_temp_db();
+        create_discipline(&mut conn, Some("d1".into()), "Direito").unwrap();
+        create_subject(&mut conn, "s1", "d1", "Penal").unwrap();
+        trash_subject(
+            &mut conn,
+            "s1",
+            Some("b1".into()),
+            Some("2026-12-30T10:00:00Z".into()),
+        )
+        .unwrap();
+
+        // Corrupt trash_batch_id to NULL.
+        conn.execute("UPDATE subjects SET trash_batch_id = NULL WHERE id = 's1'", [])
+            .unwrap();
+        assert_eq!(restore_subject(&mut conn, "s1").unwrap_err().code, "INVALID_IDENTIFIER");
+
+        // Fix batch_id, corrupt trashed_at to NULL.
+        conn.execute(
+            "UPDATE subjects SET trash_batch_id = 'b1', trashed_at = NULL WHERE id = 's1'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            restore_subject(&mut conn, "s1").unwrap_err().code,
+            "INVALID_TRASH_TIMESTAMP"
+        );
+
+        // Fix trashed_at, trash parent discipline.
+        conn.execute(
+            "UPDATE subjects SET trashed_at = '2026-12-30T10:00:00Z' WHERE id = 's1'",
+            [],
+        )
+        .unwrap();
+        trash_discipline(
+            &mut conn,
+            "d1",
+            Some("b2".into()),
+            Some("2026-12-30T11:00:00Z".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            restore_subject(&mut conn, "s1").unwrap_err().code,
+            "DISCIPLINE_NOT_ACTIVE"
+        );
     }
 }
