@@ -57,7 +57,7 @@ updated_at: 2026-12-30
 - [x] **TN-01:** Nome vazio (`""`) ou somente espaços (`"   "`) → erro `EMPTY_NODE_NAME` (inline na UI).
 - [x] **TN-02:** Nome duplicado *case-insensitive* entre ativas (ASCII e Unicode com acento, ex.: `História` × `HISTÓRIA`) → erro `DUPLICATE_DISCIPLINE_NAME` (inline na UI).
 - [x] **TN-03:** Nome duplicado em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitado como `DUPLICATE_DISCIPLINE_NAME` tanto em TS quanto em Rust.
-- [ ] **TN-04:** Nome composto apenas por caracteres invisíveis (`\u200B`, `\u2800`), contendo caracteres de controle (`\n`, `\t`, `\r` — inclusive inputs como `"  \t  "` que não podem ser silenciados por `trim()` no botão de envio) ou excedendo 120 caracteres → submit habilitado na UI e rejeitado com erro de validação inline (`INVALID_NODE_NAME`).
+- [x] **TN-04:** Nome composto apenas por caracteres invisíveis (`\u200B`, `\u2800`), contendo caracteres de controle (`\n`, `\t`, `\r` — inclusive inputs como `"  \t  "` que não podem ser silenciados por `trim()` no botão de envio) ou excedendo 120 caracteres → submit habilitado na UI e rejeitado com erro de validação inline (`INVALID_NODE_NAME`).
 - [x] **TN-05:** Nome com espaços internos múltiplos (`"Direito   Civil"`) → colapsado para `"Direito Civil"` e tratado como duplicado se `"Direito Civil"` já estiver ativa.
 - [x] **TN-06:** `IdGenerator` retornando identificador vazio/branco → erro `INVALID_IDENTIFIER`.
 
