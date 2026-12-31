@@ -1,6 +1,4 @@
-const CONTROL_OR_INVISIBLE_CHARS_RE =
-  // eslint-disable-next-line no-control-regex
-  /[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF\u2800]/;
+const CONTROL_OR_INVISIBLE_CHARS_RE = /[\p{Cc}\p{Cf}\u2800]/u;
 
 export function hasControlOrInvisibleChars(raw: string): boolean {
   return CONTROL_OR_INVISIBLE_CHARS_RE.test(raw);

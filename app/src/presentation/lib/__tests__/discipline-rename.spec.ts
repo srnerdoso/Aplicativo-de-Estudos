@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasControlOrInvisibleChars,
   isDisciplineNameEmpty,
   isRenameNoOp,
   sanitizeDisciplineNameInput,
@@ -22,12 +23,27 @@ describe("isDisciplineNameEmpty", () => {
     expect(isDisciplineNameEmpty("   ")).toBe(true);
   });
 
+  it("returns false for valid non-empty names", () => {
+    expect(isDisciplineNameEmpty("Física")).toBe(false);
+    expect(isDisciplineNameEmpty("  Direito Civil  ")).toBe(false);
+  });
+
   it("returns false when input contains control or invisible characters", () => {
     expect(isDisciplineNameEmpty("  \t  ")).toBe(false);
     expect(isDisciplineNameEmpty("  \n  ")).toBe(false);
     expect(isDisciplineNameEmpty("\r")).toBe(false);
     expect(isDisciplineNameEmpty("\u200B")).toBe(false);
     expect(isDisciplineNameEmpty("\u2800")).toBe(false);
+    expect(isDisciplineNameEmpty("  \uFEFF  ")).toBe(false);
+  });
+});
+
+describe("hasControlOrInvisibleChars", () => {
+  it("detects Unicode Cc, Cf, and Braille blank characters", () => {
+    expect(hasControlOrInvisibleChars("\u2060")).toBe(true);
+    expect(hasControlOrInvisibleChars("\u200E")).toBe(true);
+    expect(hasControlOrInvisibleChars("\u00AD")).toBe(true);
+    expect(hasControlOrInvisibleChars("Física")).toBe(false);
   });
 });
 
@@ -68,5 +84,9 @@ describe("isRenameNoOp", () => {
     expect(isRenameNoOp("rename", "Física\r", "Física")).toBe(false);
     expect(isRenameNoOp("rename", "Física\u200B", "Física")).toBe(false);
     expect(isRenameNoOp("rename", "Física\u2800", "Física")).toBe(false);
+    expect(isRenameNoOp("rename", "Física\uFEFF", "Física")).toBe(false);
+    expect(isRenameNoOp("rename", "Direito\uFEFFCivil", "Direito Civil")).toBe(
+      false,
+    );
   });
 });
