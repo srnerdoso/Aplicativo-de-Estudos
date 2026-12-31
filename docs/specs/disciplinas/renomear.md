@@ -2,7 +2,7 @@
 title: Disciplinas — Renomear
 mode: recall
 status: approved
-updated_at: 2026-12-27
+updated_at: 2026-12-30
 ---
 
 # Disciplinas — Renomear
@@ -30,7 +30,7 @@ updated_at: 2026-12-27
 - Somente após o `commit()`, publicar `discipline.renamed` no `InProcessEventBus`.
 
 ## 4. Saída
-- **Retorno / UI:** Retorna `DisciplineDto` atualizado. A UI recarrega a lista no filtro atual, mantém a disciplina selecionada, limpa o rascunho (`discipline:rename:<id>`) e fecha o modal. O botão *"Salvar alterações"* permanece desabilitado quando o campo estiver vazio ou sem mudança após sanitização.
+- **Retorno / UI:** Retorna `DisciplineDto` atualizado. A UI recarrega a lista no filtro atual, mantém a disciplina selecionada, limpa o rascunho (`discipline:rename:<id>`) e fecha o modal. O botão *"Salvar alterações"* permanece desabilitado quando o campo estiver vazio ou sem mudança após sanitização — porém `isRenameNoOp` deve retornar `false` sempre que o texto bruto contiver caracteres de controle (`\t`, `\n`, `\r`) ou invisíveis inválidos (ex.: `"Direito Civil"` → `"Direito\tCivil"` ou `"Física\n"`), mantendo o submit habilitado para exibir o erro inline (`INVALID_NODE_NAME`).
 - **Efeitos colaterais:** Registro atualizado em `disciplines` com metadados de sync rotacionados e evento `discipline.renamed` emitido pós-commit (zero efeitos colaterais em no-op).
 - **Em caso de erro:**
   - Validação ou duplicidade: rejeita com erro semântico (`EMPTY_NODE_NAME`, `DUPLICATE_DISCIPLINE_NAME` ou erro de formato/tamanho), exibe erro inline no campo, mantém o modal aberto e preserva o rascunho.
@@ -62,7 +62,7 @@ updated_at: 2026-12-27
 - [x] **TN-01:** Nome vazio (`""`) ou somente espaços (`"   "`) → erro `EMPTY_NODE_NAME` (inline na UI).
 - [x] **TN-02:** Colisão *case-insensitive* com outra disciplina ativa (ex.: `"Algebra"` × `"algebra"`) → erro `DUPLICATE_DISCIPLINE_NAME` (inline na UI).
 - [x] **TN-03:** Colisão em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitada como `DUPLICATE_DISCIPLINE_NAME` em TS e Rust.
-- [x] **TN-04:** Nome com caracteres invisíveis (`\u200B`, `\u2800`), controle (`\n`, `\t`), acima de 120 caracteres ou espaços internos múltiplos colidindo após colapso → rejeitado com erro de validação/duplicidade inline.
+- [ ] **TN-04:** Nome com caracteres invisíveis (`\u200B`, `\u2800`), controle (`\n`, `\t`, `\r` — inclusive quando o texto sanitizado coincidiria com o nome atual, como `"Direito Civil"` → `"Direito\tCivil"` ou `"Física"` → `"Física\n"`, exigindo `isRenameNoOp === false` e submit habilitado), acima de 120 caracteres ou espaços internos múltiplos colidindo após colapso → rejeitado com erro de validação/duplicidade inline.
 - [x] **TN-05:** `disciplineId` inexistente ou vazio → erro `DISCIPLINE_NOT_FOUND` / `INVALID_IDENTIFIER`.
 - [x] **TN-06:** Tentar renomear disciplina em estado `trashed` → erro `DISCIPLINE_NOT_ACTIVE` validado em domínio (`[x]`), aplicação e Rust (`[x]`).
 
