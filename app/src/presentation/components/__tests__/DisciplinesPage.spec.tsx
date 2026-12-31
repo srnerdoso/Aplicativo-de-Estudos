@@ -83,13 +83,19 @@ describe("DisciplinesPage", () => {
       trashedAt: null,
       trashBatchId: null,
     };
-    const list = vi.fn().mockImplementation(async (filter: string) => {
-      if (filter === "trashed") {
-        return [trashedDiscipline];
-      }
-      return [activeDiscipline];
+    let isRestored = false;
+    const list = vi.fn().mockImplementation(
+      async (input?: { readonly status?: string }) => {
+        if (input?.status === "trashed") {
+          return isRestored ? [] : [trashedDiscipline];
+        }
+        return isRestored ? [activeDiscipline] : [];
+      },
+    );
+    const restore = vi.fn().mockImplementation(async () => {
+      isRestored = true;
+      return activeDiscipline;
     });
-    const restore = vi.fn().mockResolvedValue(activeDiscipline);
     const store = createDisciplinesStore(createTestUseCases({ list, restore }));
 
     render(<DisciplinesPage store={store} />);
@@ -143,13 +149,16 @@ describe("DisciplinesPage", () => {
     ]);
     const store = createDisciplinesStore(createTestUseCases({ list }));
 
-    await store.getState().setFilter("trashed");
     render(<DisciplinesPage store={store} clock={fixedClock} />);
 
-    expect(
-      await screen.findByText(
-        t("disciplines.retention.daysRemaining", { count: 25 }),
-      ),
-    ).toBeInTheDocument();
+    const trashTab = screen.getByRole("tab", {
+      name: t("disciplines.tabs.trashed"),
+    });
+    await userEvent.setup().click(trashTab);
+
+    const retentionLabels = await screen.findAllByText(
+      t("disciplines.retention.daysRemaining", { count: 25 }),
+    );
+    expect(retentionLabels.length).toBeGreaterThanOrEqual(1);
   });
 });
