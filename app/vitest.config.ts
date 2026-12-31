@@ -9,6 +9,7 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
+          clearMocks: true,
           include: ["src/**/*.spec.ts"],
         },
       },
@@ -16,6 +17,7 @@ export default defineConfig({
         test: {
           name: "dom",
           environment: "jsdom",
+          clearMocks: true,
           include: ["src/**/*.spec.tsx"],
           setupFiles: ["src/presentation/__tests__/setup-dom.ts"],
         },

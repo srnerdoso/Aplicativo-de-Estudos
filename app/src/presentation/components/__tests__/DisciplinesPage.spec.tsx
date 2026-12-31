@@ -1,120 +1,155 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { create } from "zustand";
 import type { Clock } from "../../../application/shared";
 import { t } from "../../i18n/t";
-import type {
-  DisciplinesState,
-  DisciplinesStore,
-} from "../../stores/disciplines-store";
+import { createDisciplinesStore } from "../../stores/disciplines-store";
 import { DisciplinesPage } from "../DisciplinesPage";
 
-function createMockDisciplinesStore(
-  overrides: Partial<DisciplinesState> = {},
-): DisciplinesStore {
-  return create<DisciplinesState>()(() => ({
-    items: [],
-    filter: "active",
-    selectedId: null,
-    isLoading: false,
-    isSubmitting: false,
-    loadError: null,
-    bannerError: null,
-    fieldError: null,
-    restoreFeedback: null,
-    loadDisciplines: vi.fn().mockResolvedValue(undefined),
-    setFilter: vi.fn().mockResolvedValue(undefined),
-    selectDiscipline: vi.fn(),
-    createDiscipline: vi.fn().mockResolvedValue(true),
-    renameDiscipline: vi.fn().mockResolvedValue(true),
-    trashDiscipline: vi.fn().mockResolvedValue(true),
-    restoreDiscipline: vi.fn().mockResolvedValue(true),
-    dismissRestoreFeedback: vi.fn(),
-    viewRestoredInActive: vi.fn().mockResolvedValue(undefined),
-    clearErrors: vi.fn(),
-    clearLoadError: vi.fn(),
-    clearFieldError: vi.fn(),
-    clearBannerError: vi.fn(),
-    theme: "light",
-    sidebarCollapsed: false,
-    toggleTheme: vi.fn(),
-    toggleSidebar: vi.fn(),
-    setSidebarCollapsed: vi.fn(),
+type DisciplineUseCases = Parameters<typeof createDisciplinesStore>[0];
+
+function createTestUseCases(
+  overrides: Partial<DisciplineUseCases> = {},
+): DisciplineUseCases {
+  return {
+    list: vi.fn().mockResolvedValue([]),
+    create: vi.fn().mockResolvedValue({
+      id: "disc-1",
+      name: "Direito Constitucional",
+      status: "active",
+      trashedAt: null,
+      trashBatchId: null,
+    }),
+    rename: vi.fn().mockResolvedValue({
+      id: "disc-1",
+      name: "Direito Constitucional",
+      status: "active",
+      trashedAt: null,
+      trashBatchId: null,
+    }),
+    trash: vi.fn().mockResolvedValue(undefined),
+    restore: vi.fn().mockResolvedValue(undefined),
     ...overrides,
-  }));
+  };
 }
 
 describe("DisciplinesPage", () => {
   it("triggers a new load when clicking 'Tentar novamente' in the load error state", async () => {
     const user = userEvent.setup();
-    const loadDisciplines = vi.fn().mockResolvedValue(undefined);
-    const store = createMockDisciplinesStore({
-      items: [],
-      isLoading: false,
-      loadError: "errors.GENERIC",
-      loadDisciplines,
-    });
+    const list = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network failure"))
+      .mockResolvedValueOnce([
+        {
+          id: "disc-1",
+          name: "Direito Constitucional",
+          status: "active",
+          trashedAt: null,
+          trashBatchId: null,
+        },
+      ]);
+    const store = createDisciplinesStore(createTestUseCases({ list }));
 
     render(<DisciplinesPage store={store} />);
 
-    // Initial mount triggers loadDisciplines once
-    expect(loadDisciplines).toHaveBeenCalledTimes(1);
-
-    const retryButton = screen.getByRole("button", {
+    const retryButton = await screen.findByRole("button", {
       name: t("disciplines.loadError.retry"),
     });
+    expect(list).toHaveBeenCalledTimes(1);
+
     await user.click(retryButton);
 
     await waitFor(() => {
-      expect(loadDisciplines).toHaveBeenCalledTimes(2);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(
+        screen.getAllByText("Direito Constitucional").length,
+      ).toBeGreaterThan(0);
     });
   });
 
   it("switches to the Ativas tab when clicking 'Ver em Ativas' in restore feedback", async () => {
     const user = userEvent.setup();
-    const viewRestoredInActive = vi.fn().mockResolvedValue(undefined);
-    const store = createMockDisciplinesStore({
-      filter: "trashed",
-      restoreFeedback: {
-        disciplineId: "disc-1",
-        disciplineName: "Direito Penal",
-      },
-      viewRestoredInActive,
+    const trashedDiscipline = {
+      id: "disc-1",
+      name: "Direito Penal",
+      status: "trashed" as const,
+      trashedAt: "2026-01-05T12:00:00.000Z",
+      trashBatchId: "batch-1",
+    };
+    const activeDiscipline = {
+      id: "disc-1",
+      name: "Direito Penal",
+      status: "active" as const,
+      trashedAt: null,
+      trashBatchId: null,
+    };
+    const list = vi.fn().mockImplementation(async (filter: string) => {
+      if (filter === "trashed") {
+        return [trashedDiscipline];
+      }
+      return [activeDiscipline];
     });
+    const restore = vi.fn().mockResolvedValue(activeDiscipline);
+    const store = createDisciplinesStore(createTestUseCases({ list, restore }));
 
     render(<DisciplinesPage store={store} />);
 
-    const viewInActiveButton = screen.getByRole("button", {
+    const trashTab = screen.getByRole("tab", {
+      name: t("disciplines.tabs.trashed"),
+    });
+    await user.click(trashTab);
+
+    await screen.findAllByText("Direito Penal");
+    await store.getState().restoreDiscipline("disc-1");
+
+    const viewInActiveButton = await screen.findByRole("button", {
       name: t("disciplines.restoreFeedback.viewInActive"),
     });
     await user.click(viewInActiveButton);
 
-    expect(viewRestoredInActive).toHaveBeenCalledTimes(1);
+    const activeTab = screen.getByRole("tab", {
+      name: t("disciplines.tabs.active"),
+    });
+
+    await waitFor(() => {
+      expect(activeTab).toHaveAttribute("aria-selected", "true");
+      expect(trashTab).toHaveAttribute("aria-selected", "false");
+      expect(
+        screen.getByText(t("disciplines.list.headerActive")),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", {
+          name: t("disciplines.restoreFeedback.viewInActive"),
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getAllByText("Direito Penal").length,
+      ).toBeGreaterThan(0);
+    });
   });
 
-  it("renders the retention label in the Lixeira tab", () => {
+  it("renders the retention label in the Lixeira tab", async () => {
     const fixedClock: Clock = {
       nowIso: () => "2026-01-10T12:00:00.000Z",
     };
-    const store = createMockDisciplinesStore({
-      filter: "trashed",
-      items: [
-        {
-          id: "disc-trashed-1",
-          name: "Direito Tributário",
-          status: "trashed",
-          trashedAt: "2026-01-05T12:00:00.000Z",
-          trashBatchId: "batch-1",
-        },
-      ],
-    });
+    const list = vi.fn().mockResolvedValue([
+      {
+        id: "disc-trashed-1",
+        name: "Direito Tributário",
+        status: "trashed" as const,
+        trashedAt: "2026-01-05T12:00:00.000Z",
+        trashBatchId: "batch-1",
+      },
+    ]);
+    const store = createDisciplinesStore(createTestUseCases({ list }));
 
+    await store.getState().setFilter("trashed");
     render(<DisciplinesPage store={store} clock={fixedClock} />);
 
-    // 30 days retention - 5 days elapsed = 25 days remaining
     expect(
-      screen.getByText(t("disciplines.retention.daysRemaining", { count: 25 })),
+      await screen.findByText(
+        t("disciplines.retention.daysRemaining", { count: 25 }),
+      ),
     ).toBeInTheDocument();
   });
 });

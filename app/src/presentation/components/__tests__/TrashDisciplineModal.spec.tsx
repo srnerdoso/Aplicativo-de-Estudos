@@ -40,6 +40,9 @@ describe("TrashDisciplineModal", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
 
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
     fireEvent.mouseDown(screen.getByRole("presentation"));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
