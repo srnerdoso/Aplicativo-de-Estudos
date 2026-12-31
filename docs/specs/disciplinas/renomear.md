@@ -62,7 +62,7 @@ updated_at: 2026-12-30
 - [x] **TN-01:** Nome vazio (`""`) ou somente espaços (`"   "`) → erro `EMPTY_NODE_NAME` (inline na UI).
 - [x] **TN-02:** Colisão *case-insensitive* com outra disciplina ativa (ex.: `"Algebra"` × `"algebra"`) → erro `DUPLICATE_DISCIPLINE_NAME` (inline na UI).
 - [x] **TN-03:** Colisão em formas Unicode distintas (`NFC` × `NFD`, ex.: `"Matemática"` × `"Matema\u0301tica"`) → rejeitada como `DUPLICATE_DISCIPLINE_NAME` em TS e Rust.
-- [ ] **TN-04:** Nome com caracteres invisíveis (`\u200B`, `\u2800`), controle (`\n`, `\t`, `\r` — inclusive quando o texto sanitizado coincidiria com o nome atual, como `"Direito Civil"` → `"Direito\tCivil"` ou `"Física"` → `"Física\n"`, exigindo `isRenameNoOp === false` e submit habilitado), acima de 120 caracteres ou espaços internos múltiplos colidindo após colapso → rejeitado com erro de validação/duplicidade inline.
+- [x] **TN-04:** Nome com caracteres invisíveis (`\u200B`, `\u2800`), controle (`\n`, `\t`, `\r` — inclusive quando o texto sanitizado coincidiria com o nome atual, como `"Direito Civil"` → `"Direito\tCivil"` ou `"Física"` → `"Física\n"`, exigindo `isRenameNoOp === false` e submit habilitado), acima de 120 caracteres ou espaços internos múltiplos colidindo após colapso → rejeitado com erro de validação/duplicidade inline.
 - [x] **TN-05:** `disciplineId` inexistente ou vazio → erro `DISCIPLINE_NOT_FOUND` / `INVALID_IDENTIFIER`.
 - [x] **TN-06:** Tentar renomear disciplina em estado `trashed` → erro `DISCIPLINE_NOT_ACTIVE` validado em domínio (`[x]`), aplicação e Rust (`[x]`).
 
