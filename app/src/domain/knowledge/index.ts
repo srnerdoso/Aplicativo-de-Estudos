@@ -1,7 +1,11 @@
 export { Discipline } from "./Discipline";
 export type { DisciplineProps } from "./Discipline";
+export { Subject } from "./Subject";
+export type { SubjectProps } from "./Subject";
 export { DisciplineId } from "./discipline-id";
 export type { DisciplineRepository } from "./discipline-repository";
+export { SubjectId } from "./subject-id";
+export type { SubjectRepository } from "./subject-repository";
 export {
   KNOWLEDGE_ERROR_CODES,
   KnowledgeDomainError,
@@ -13,6 +17,10 @@ export type {
   DisciplineRestoredEvent,
   DisciplineTrashedEvent,
   KnowledgeDomainEvent,
+  SubjectCreatedEvent,
+  SubjectRenamedEvent,
+  SubjectRestoredEvent,
+  SubjectTrashedEvent,
 } from "./knowledge-events";
 export { KnowledgeHierarchyPolicy } from "./knowledge-hierarchy-policy";
 export {
