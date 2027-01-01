@@ -13,11 +13,49 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  # 0. Detecção de camadas alteradas em Pull Requests (sem checkout; usa API do GitHub)
+  changes:
+    name: "Detect Changed Layers"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request'
+    outputs:
+      docs: ${{ steps.filter.outputs.docs }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - name: Detect changed layers
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            docs:
+              - 'docs/StudyApp/**'
+              - '.agents/skills/studyapp-docs-auditor/**'
+              - '.github/workflows/quality-gates.yml'
+            frontend:
+              - 'app/src/**'
+              - 'app/index.html'
+              - 'app/public/**'
+              - 'app/package.json'
+              - 'app/pnpm-lock.yaml'
+              - 'app/tsconfig*.json'
+              - 'app/vite.config.*'
+              - 'app/vitest.config.*'
+              - 'app/eslint.config.*'
+              - '.github/workflows/quality-gates.yml'
+            rust:
+              - 'app/src-tauri/**'
+              - '.github/workflows/quality-gates.yml'
+
   # 1. Auditoria Formal das 27 Especificações (Wikilinks, Decisões, Casos de Uso, Invariantes e Tabelas DDL)
   docs-audit:
     name: "Docs & Specs Integrity Audit"
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.result == 'success' && needs.changes.outputs.docs == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,6 +70,8 @@ jobs:
   # 2. Frontend, Domínio Puro (Guardrail 1..5), Typecheck e Testes Vitest
   frontend-and-domain:
     name: "Domain Purity, Typecheck & Vitest"
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.result == 'success' && needs.changes.outputs.frontend == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -68,6 +108,8 @@ jobs:
   # 3. Core Nativo Rust / Tauri (SQLite WAL Pragmas, Keyring, Redactor & Cargo Audit)
   rust-core:
     name: "Rust Core Tests & Security Audit"
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.changes.result == 'success' && needs.changes.outputs.rust == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -114,3 +156,34 @@ jobs:
       - name: Rust Security Advisory Audit (RustSec)
         run: cargo audit
         continue-on-error: true
+
+  # 4. Job agregador final para branch protection (falha se qualquer camada ou detecção não for success/skipped)
+  quality-gates:
+    name: "Quality Gates"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, docs-audit, frontend-and-domain, rust-core]
+    if: always()
+    steps:
+      - name: Verify layer job results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DOCS_RESULT: ${{ needs.docs-audit.result }}
+          FRONTEND_RESULT: ${{ needs.frontend-and-domain.result }}
+          RUST_RESULT: ${{ needs.rust-core.result }}
+        run: |
+          failed=0
+          for entry in \
+            "changes=${CHANGES_RESULT}" \
+            "docs-audit=${DOCS_RESULT}" \
+            "frontend-and-domain=${FRONTEND_RESULT}" \
+            "rust-core=${RUST_RESULT}"; do
+            job="${entry%%=*}"
+            result="${entry#*=}"
+            echo "${job}: ${result}"
+            if [[ "${result}" != "success" && "${result}" != "skipped" ]]; then
+              echo "::error::Job '${job}' finished with unexpected result: ${result}"
+              failed=1
+            fi
+          done
+          exit "${failed}"
