@@ -2,6 +2,8 @@ import {
   Discipline,
   DisciplineId,
   DisciplineRepository,
+  KnowledgeDomainError,
+  LifecycleState,
   LifecycleStatus,
   NodeName,
   TrashBatchId,
@@ -28,13 +30,26 @@ export function toDisciplineRecord(discipline: Discipline): DisciplineRecord {
 }
 
 export function fromDisciplineRecord(record: DisciplineRecord): Discipline {
-  const lifecycle =
-    record.status === "trashed"
-      ? createTrashedState(
-          record.trashedAt ?? "",
-          TrashBatchId.create(record.trashBatchId ?? ""),
-        )
-      : createActiveState();
+  let lifecycle: LifecycleState;
+  if (record.status === "active") {
+    if (record.trashedAt !== null || record.trashBatchId !== null) {
+      throw new KnowledgeDomainError(
+        "INVALID_LIFECYCLE_TRANSITION",
+        "Active discipline record cannot have trashedAt or trashBatchId.",
+      );
+    }
+    lifecycle = createActiveState();
+  } else if (record.status === "trashed") {
+    lifecycle = createTrashedState(
+      record.trashedAt ?? "",
+      TrashBatchId.create(record.trashBatchId ?? ""),
+    );
+  } else {
+    throw new KnowledgeDomainError(
+      "INVALID_LIFECYCLE_TRANSITION",
+      `Invalid lifecycle status: '${String(record.status)}'.`,
+    );
+  }
 
   return Discipline.rehydrate({
     id: DisciplineId.create(record.id),

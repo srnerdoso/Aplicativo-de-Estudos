@@ -144,4 +144,36 @@ describe("TauriDisciplineRepository", () => {
       ),
     ).toBe(false);
   });
+
+  it("throws KnowledgeDomainError on corrupted or invalid discipline records", () => {
+    expect(() =>
+      fromDisciplineRecord({
+        id: "d-1",
+        name: "Math",
+        status: "corrupted" as unknown as "active",
+        trashedAt: null,
+        trashBatchId: null,
+      }),
+    ).toThrow(KnowledgeDomainError);
+
+    expect(() =>
+      fromDisciplineRecord({
+        id: "d-1",
+        name: "Math",
+        status: "active",
+        trashedAt: "2026-01-01T00:00:00Z",
+        trashBatchId: null,
+      }),
+    ).toThrow(KnowledgeDomainError);
+
+    expect(() =>
+      fromDisciplineRecord({
+        id: "d-1",
+        name: "Math",
+        status: "trashed",
+        trashedAt: null,
+        trashBatchId: "batch-1",
+      }),
+    ).toThrow(KnowledgeDomainError);
+  });
 });

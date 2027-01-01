@@ -48,6 +48,15 @@ pub fn run() {
             commands::disciplines::find_disciplines_by_trash_batch,
             commands::disciplines::exists_active_discipline_name,
             commands::disciplines::save_disciplines_batch,
+            commands::subjects::list_subjects,
+            commands::subjects::get_subject_by_id,
+            commands::subjects::find_subjects_by_trash_batch,
+            commands::subjects::exists_active_subject_by_normalized_name,
+            commands::subjects::create_subject,
+            commands::subjects::rename_subject,
+            commands::subjects::trash_subject,
+            commands::subjects::restore_subject,
+            commands::subjects::save_knowledge_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
