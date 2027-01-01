@@ -58,6 +58,9 @@ export function countSubjectsByDiscipline(
 ): Readonly<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const subject of subjects) {
+    if (subject.status !== "active") {
+      continue;
+    }
     counts[subject.disciplineId] = (counts[subject.disciplineId] ?? 0) + 1;
   }
   return counts;
@@ -68,9 +71,15 @@ export function groupSubjectsByDiscipline(
 ): Readonly<Record<string, readonly SubjectDto[]>> {
   const grouped: Record<string, SubjectDto[]> = {};
   for (const subject of subjects) {
+    if (subject.status !== "active") {
+      continue;
+    }
     const list = grouped[subject.disciplineId] ?? [];
     list.push(subject);
     grouped[subject.disciplineId] = list;
+  }
+  for (const key of Object.keys(grouped)) {
+    grouped[key].sort(compareByNameAndId);
   }
   return grouped;
 }

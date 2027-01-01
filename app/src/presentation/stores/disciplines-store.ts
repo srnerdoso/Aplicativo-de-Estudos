@@ -161,16 +161,38 @@ export function createDisciplinesStore(
   return create<DisciplinesState>((set, get) => {
     async function reloadAfterCommit(
       targetStatus: LifecycleStatus,
-      onSuccess: (items: readonly DisciplineDto[]) => void,
+      onSuccess: (
+        items: readonly DisciplineDto[],
+        subjects: readonly SubjectDto[],
+        disciplineNamesById: Readonly<Record<string, string>>,
+      ) => void,
     ): Promise<void> {
       const requestSeq = ++loadSeq;
       try {
-        const items = await useCases.list({ status: targetStatus });
-        if (requestSeq === loadSeq) {
-          onSuccess(items);
-        } else {
+        const [items, subjects] = await Promise.all([
+          useCases.list({ status: targetStatus }),
+          subjectUseCases.list({ status: targetStatus }),
+        ]);
+        if (requestSeq !== loadSeq) {
           set({ isSubmitting: false });
+          return;
         }
+        const activeForNames =
+          targetStatus === "trashed" && subjects.length > 0
+            ? await useCases.list({ status: "active" })
+            : ([] as readonly DisciplineDto[]);
+        if (requestSeq !== loadSeq) {
+          set({ isSubmitting: false });
+          return;
+        }
+        const disciplineNamesById: Record<string, string> = {};
+        for (const d of activeForNames) {
+          disciplineNamesById[d.id] = d.name;
+        }
+        for (const d of items) {
+          disciplineNamesById[d.id] = d.name;
+        }
+        onSuccess(items, subjects, disciplineNamesById);
       } catch {
         if (requestSeq === loadSeq) {
           set({
@@ -343,16 +365,25 @@ export function createDisciplinesStore(
         }
 
         clearFormDraft(DISCIPLINE_CREATE_DRAFT_KEY);
-        await reloadAfterCommit("active", (items) => {
-          set({
-            items,
-            filter: "active",
-            selectedId: pickSelectedId(items, created.id),
-            isSubmitting: false,
-            loadError: null,
-            restoreFeedback: null,
-          });
-        });
+        await reloadAfterCommit(
+          "active",
+          (items, subjects, disciplineNamesById) => {
+            const nextId = pickSelectedId(items, created.id);
+            set({
+              items,
+              subjects,
+              disciplineNamesById,
+              filter: "active",
+              selectedId: nextId,
+              selectedNode:
+                nextId !== null ? { kind: "discipline", id: nextId } : null,
+              expandedIds: get().filter === "trashed" ? [] : get().expandedIds,
+              isSubmitting: false,
+              loadError: null,
+              restoreFeedback: null,
+            });
+          },
+        );
         return true;
       },
 
@@ -385,14 +416,22 @@ export function createDisciplinesStore(
         }
 
         clearFormDraft(getDisciplineRenameDraftKey(disciplineId));
-        await reloadAfterCommit(get().filter, (items) => {
-          set({
-            items,
-            selectedId: pickSelectedId(items, updated.id),
-            isSubmitting: false,
-            loadError: null,
-          });
-        });
+        await reloadAfterCommit(
+          get().filter,
+          (items, subjects, disciplineNamesById) => {
+            const nextId = pickSelectedId(items, updated.id);
+            set({
+              items,
+              subjects,
+              disciplineNamesById,
+              selectedId: nextId,
+              selectedNode:
+                nextId !== null ? { kind: "discipline", id: nextId } : null,
+              isSubmitting: false,
+              loadError: null,
+            });
+          },
+        );
         return true;
       },
 
@@ -413,14 +452,30 @@ export function createDisciplinesStore(
         }
 
         clearFormDraft(getDisciplineRenameDraftKey(disciplineId));
-        await reloadAfterCommit(get().filter, (items) => {
-          set((state) => ({
-            items,
-            selectedId: pickSelectedId(items, state.selectedId),
-            isSubmitting: false,
-            loadError: null,
-          }));
-        });
+        await reloadAfterCommit(
+          get().filter,
+          (items, subjects, disciplineNamesById) => {
+            set((state) => {
+              const nextNode = pickSelectedNode(
+                state.filter,
+                items,
+                subjects,
+                disciplineNamesById,
+                state.selectedNode,
+              );
+              return {
+                items,
+                subjects,
+                disciplineNamesById,
+                selectedNode: nextNode,
+                selectedId:
+                  nextNode?.kind === "discipline" ? nextNode.id : null,
+                isSubmitting: false,
+                loadError: null,
+              };
+            });
+          },
+        );
         return true;
       },
 
@@ -452,14 +507,30 @@ export function createDisciplinesStore(
             disciplineName: restored.name,
           },
         });
-        await reloadAfterCommit(get().filter, (items) => {
-          set((state) => ({
-            items,
-            selectedId: pickSelectedId(items, state.selectedId),
-            isSubmitting: false,
-            loadError: null,
-          }));
-        });
+        await reloadAfterCommit(
+          get().filter,
+          (items, subjects, disciplineNamesById) => {
+            set((state) => {
+              const nextNode = pickSelectedNode(
+                state.filter,
+                items,
+                subjects,
+                disciplineNamesById,
+                state.selectedNode,
+              );
+              return {
+                items,
+                subjects,
+                disciplineNamesById,
+                selectedNode: nextNode,
+                selectedId:
+                  nextNode?.kind === "discipline" ? nextNode.id : null,
+                isSubmitting: false,
+                loadError: null,
+              };
+            });
+          },
+        );
         return true;
       },
 
@@ -479,8 +550,12 @@ export function createDisciplinesStore(
           initialPatch: {
             restoreFeedback: null,
             items: [],
+            subjects: [],
+            disciplineNamesById: {},
             filter: "active",
             selectedId: null,
+            selectedNode: null,
+            expandedIds: [],
             fieldError: null,
           },
         });

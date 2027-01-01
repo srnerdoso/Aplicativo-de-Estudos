@@ -74,6 +74,8 @@ export const ptBr = {
   "subjects.tree.collapse": "Recolher",
   "subjects.tree.subjectSingular": "1 assunto",
   "subjects.tree.subjectPlural": "{count} assuntos",
+  "subjects.status.active": "Ativo",
+  "subjects.meta.trashedAt": "Enviado em",
   "subjects.inspector.title": "Assunto",
   "subjects.inspector.parentDiscipline": "Disciplina pai",
   "subjects.inspector.unknownDiscipline": "Disciplina desconhecida",

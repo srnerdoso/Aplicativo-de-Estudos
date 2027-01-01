@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Clock } from "../../application/shared";
 import { t } from "../i18n/t";
 import { cn } from "../lib/cn";
+import { buildTrashTreeRoots } from "../lib/knowledge-tree";
 import {
   resolveDisciplinesListViewState,
   shouldShowLoadErrorBanner,
@@ -124,15 +125,20 @@ export function DisciplinesPage({
       ? calculateTrashRetention(selectedDiscipline.trashedAt, clock)
       : null;
 
+  const displayedRootCount =
+    filter === "trashed"
+      ? buildTrashTreeRoots(items, subjects, disciplineNamesById).length
+      : items.length;
+
   const listViewState = resolveDisciplinesListViewState({
     isLoading,
-    itemCount: filter === "trashed" ? items.length + subjects.length : items.length,
+    itemCount: displayedRootCount,
     loadError,
   });
 
   const showLoadErrorBanner = shouldShowLoadErrorBanner({
     isLoading,
-    itemCount: items.length,
+    itemCount: displayedRootCount,
     loadError,
   });
 
@@ -266,7 +272,7 @@ export function DisciplinesPage({
                 : t("disciplines.list.headerTrashed")}
             </span>
             <span className="font-mono text-[12px] tabular-nums text-text-muted">
-              {items.length}
+              {displayedRootCount}
             </span>
           </div>
 

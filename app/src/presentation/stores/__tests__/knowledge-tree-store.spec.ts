@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { DisciplineDto, SubjectDto } from "../../../application/knowledge";
+import {
+  KnowledgeDomainError,
+  LifecycleStatus,
+} from "../../../domain/knowledge";
+import { createInMemorySubjectIpcClient } from "../../composition/disciplines-runtime";
 import { createDisciplinesStore } from "../disciplines-store";
 
 function deferred<T>() {
@@ -185,5 +190,87 @@ describe("disciplines store with paired subjects loading", () => {
     expect(store.getState().filter).toBe("trashed");
     expect(store.getState().loadError).toBeNull();
     expect(store.getState().items.map((d) => d.id)).toEqual(["d-trash"]);
+  });
+
+  it("discards late resolved responses from earlier tab requests via loadSeq", async () => {
+    const req1 = deferred<readonly DisciplineDto[]>();
+    const req2 = deferred<readonly DisciplineDto[]>();
+    let activeCalls = 0;
+
+    const store = createDisciplinesStore(
+      {
+        create: async () => {
+          throw new Error("unused");
+        },
+        rename: async () => {
+          throw new Error("unused");
+        },
+        trash: async () => {
+          throw new Error("unused");
+        },
+        restore: async () => {
+          throw new Error("unused");
+        },
+        list: async (input) => {
+          if (input?.status === "trashed") {
+            return req2.promise;
+          }
+          activeCalls += 1;
+          if (activeCalls === 1) {
+            return req1.promise;
+          }
+          return [];
+        },
+      },
+      {
+        list: async () => [],
+      },
+    );
+
+    const p1 = store.getState().setFilter("active");
+    const p2 = store.getState().setFilter("trashed");
+
+    req2.resolve([
+      {
+        id: "d-trash",
+        name: "História",
+        status: "trashed",
+        trashedAt: "2026-12-30T10:00:00Z",
+        trashBatchId: "b1",
+      },
+    ]);
+    await p2;
+
+    req1.resolve([makeDiscipline("d-late", "Atrasada")]);
+    await p1;
+
+    expect(store.getState().filter).toBe("trashed");
+    expect(store.getState().isLoading).toBe(false);
+    expect(store.getState().loadError).toBeNull();
+    expect(store.getState().items.map((d) => d.id)).toEqual(["d-trash"]);
+    expect(store.getState().selectedNode).toEqual({
+      kind: "discipline",
+      id: "d-trash",
+    });
+  });
+
+  it("validates status and disciplineId strictly in in-memory SubjectIpcClient", async () => {
+    const ipc = createInMemorySubjectIpcClient();
+
+    for (const invalidStatus of ["deleted", "", "ACTIVE", " active "]) {
+      await expect(
+        ipc.listSubjects(invalidStatus as unknown as LifecycleStatus),
+      ).rejects.toMatchObject({
+        code: "INVALID_LIFECYCLE_TRANSITION",
+      } satisfies Partial<KnowledgeDomainError>);
+    }
+
+    for (const invalidDisciplineId of ["", "   "]) {
+      await expect(
+        ipc.listSubjects("active", invalidDisciplineId),
+      ).rejects.toMatchObject({
+        code: "INVALID_IDENTIFIER",
+      } satisfies Partial<KnowledgeDomainError>);
+    }
   });
 });

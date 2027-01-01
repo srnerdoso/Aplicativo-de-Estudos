@@ -9,7 +9,11 @@ import {
   IdGenerator,
   createInProcessEventBus,
 } from "../../application/shared";
-import { LifecycleStatus, normalizeNodeName } from "../../domain/knowledge";
+import {
+  KnowledgeDomainError,
+  LifecycleStatus,
+  normalizeNodeName,
+} from "../../domain/knowledge";
 import {
   DisciplineIpcClient,
   DisciplineRecord,
@@ -123,17 +127,36 @@ export function createAppDisciplineUseCases(): DisciplineUseCases {
 
 let defaultStore: DisciplinesStore | null = null;
 
-function createInMemorySubjectIpcClient(): SubjectIpcClient {
+export function createInMemorySubjectIpcClient(): SubjectIpcClient {
   const records = new Map<string, SubjectRecord>();
 
   return {
     async listSubjects(status?: LifecycleStatus, disciplineId?: string) {
+      if (status !== undefined && status !== "active" && status !== "trashed") {
+        throw new KnowledgeDomainError(
+          "INVALID_LIFECYCLE_TRANSITION",
+          `Invalid lifecycle status: ${String(status)}`,
+        );
+      }
+      let trimmedDisciplineId: string | undefined;
+      if (disciplineId !== undefined) {
+        trimmedDisciplineId = disciplineId.trim();
+        if (trimmedDisciplineId.length === 0) {
+          throw new KnowledgeDomainError(
+            "INVALID_IDENTIFIER",
+            "Discipline identifier cannot be empty.",
+          );
+        }
+      }
       return Array.from(records.values())
         .filter((record) => {
           if (status !== undefined && record.status !== status) {
             return false;
           }
-          if (disciplineId !== undefined && record.disciplineId !== disciplineId) {
+          if (
+            trimmedDisciplineId !== undefined &&
+            record.disciplineId !== trimmedDisciplineId
+          ) {
             return false;
           }
           return true;
@@ -172,9 +195,7 @@ function createInMemorySubjectIpcClient(): SubjectIpcClient {
       return false;
     },
 
-    async saveKnowledgeBatch() {
-      // No-op in read-only Wave 2A runtime
-    },
+    async saveKnowledgeBatch() {},
   };
 }
 

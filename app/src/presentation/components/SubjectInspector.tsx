@@ -2,7 +2,10 @@ import React from "react";
 import { SubjectDto } from "../../application/knowledge";
 import { Clock } from "../../application/shared";
 import { t } from "../i18n/t";
-import { calculateTrashRetention } from "../lib/trash-retention";
+import {
+  TrashRetentionResult,
+  calculateTrashRetention,
+} from "../lib/trash-retention";
 import { StatusTag } from "./ui/StatusTag";
 
 export interface SubjectInspectorProps {
@@ -10,6 +13,31 @@ export interface SubjectInspectorProps {
   readonly parentDisciplineName: string | null;
   readonly isParentTrashed: boolean;
   readonly clock: Clock;
+}
+
+const ptBrDateTime = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+function formatTrashedTimestamp(iso: string | null): string {
+  if (!iso) {
+    return "—";
+  }
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) {
+    return iso;
+  }
+  return ptBrDateTime.format(new Date(ms));
+}
+
+function formatRetentionLabel(retention: TrashRetentionResult): string {
+  if (retention.status === "expired") {
+    return t("disciplines.retention.expired");
+  }
+  return t("disciplines.retention.daysRemaining", {
+    count: retention.daysRemaining,
+  });
 }
 
 export const SubjectInspector: React.FC<SubjectInspectorProps> = ({
@@ -29,7 +57,7 @@ export const SubjectInspector: React.FC<SubjectInspectorProps> = ({
       <div>
         <StatusTag variant={subject.status}>
           {subject.status === "active"
-            ? t("disciplines.status.active")
+            ? t("subjects.status.active")
             : t("disciplines.status.trashed")}
         </StatusTag>
       </div>
@@ -59,14 +87,11 @@ export const SubjectInspector: React.FC<SubjectInspectorProps> = ({
         {retention ? (
           <div>
             <dt className="text-xs font-medium text-text-muted">
-              {t("disciplines.meta.trashedAt")}
+              {t("subjects.meta.trashedAt")}
             </dt>
             <dd className="mt-1 text-sm text-text-primary">
-              {subject.trashedAt} (
-              {retention.status === "remaining"
-                ? `${retention.daysRemaining}d`
-                : t("disciplines.retention.expired")}
-              )
+              {formatTrashedTimestamp(subject.trashedAt)} (
+              {formatRetentionLabel(retention)})
             </dd>
           </div>
         ) : null}
