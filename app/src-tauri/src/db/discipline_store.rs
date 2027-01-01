@@ -34,7 +34,7 @@ fn sanitize_name(name: &str) -> String {
         .join(" ")
 }
 
-fn normalize_name(name: &str) -> String {
+pub(crate) fn normalize_name(name: &str) -> String {
     sanitize_name(name).to_lowercase()
 }
 
@@ -42,7 +42,7 @@ fn now_iso() -> String {
     Timestamp::now().to_string()
 }
 
-fn compute_content_hash(record: &DisciplineRecord) -> String {
+pub(crate) fn compute_content_hash(record: &DisciplineRecord) -> String {
     let payload = format!(
         "{}\x1f{}\x1f{}\x1f{}\x1f{}",
         record.id,
@@ -68,7 +68,7 @@ fn validate_id(id: &str) -> Result<String, AppError> {
     Ok(trimmed.to_string())
 }
 
-fn validate_name(name: &str) -> Result<String, AppError> {
+pub(crate) fn validate_name(name: &str) -> Result<String, AppError> {
     if name.chars().any(|c| c.is_control() || is_invisible_or_format(c)) {
         return Err(AppError::invalid_node_name(
             "Discipline name contains invalid control or invisible characters.",
@@ -89,7 +89,7 @@ fn validate_name(name: &str) -> Result<String, AppError> {
     Ok(collapsed)
 }
 
-fn validate_trash_timestamp(raw: &str) -> Result<String, AppError> {
+pub(crate) fn validate_trash_timestamp(raw: &str) -> Result<String, AppError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(AppError::invalid_trash_timestamp(
@@ -627,12 +627,21 @@ mod tests {
 
         let count: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'disciplines'",
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('disciplines', 'subjects')",
                 [],
                 |r| r.get(0),
             )
-            .expect("query table");
-        assert_eq!(count, 1);
+            .expect("query tables");
+        assert_eq!(count, 2);
+
+        let subject_indexes: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('idx_subjects_active_name_unique', 'idx_subjects_discipline_id', 'idx_subjects_trash_batch_id')",
+                [],
+                |r| r.get(0),
+            )
+            .expect("query subject indexes");
+        assert_eq!(subject_indexes, 3);
     }
 
     #[test]
