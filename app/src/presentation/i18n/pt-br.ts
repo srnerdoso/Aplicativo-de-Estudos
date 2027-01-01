@@ -70,6 +70,16 @@ export const ptBr = {
   "disciplines.trashModal.confirm": "Mover para lixeira",
   "disciplines.trashModal.confirming": "Movendo...",
 
+  "subjects.tree.expand": "Expandir",
+  "subjects.tree.collapse": "Recolher",
+  "subjects.tree.subjectSingular": "1 assunto",
+  "subjects.tree.subjectPlural": "{count} assuntos",
+  "subjects.inspector.title": "Assunto",
+  "subjects.inspector.parentDiscipline": "Disciplina pai",
+  "subjects.inspector.unknownDiscipline": "Disciplina desconhecida",
+  "subjects.inspector.parentTrashedWarning":
+    "A disciplina pai também está na lixeira. Restaure ou mova o contexto conforme necessário.",
+
   "errors.EMPTY_NODE_NAME": "Informe um nome para a disciplina.",
   "errors.INVALID_NODE_NAME":
     "O nome contém caracteres inválidos ou de controle.",

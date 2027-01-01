@@ -2,10 +2,16 @@ import { create, StoreApi, UseBoundStore } from "zustand";
 import {
   DisciplineDto,
   DisciplineUseCases,
+  SubjectDto,
+  SubjectUseCases,
 } from "../../application/knowledge";
 import { LifecycleStatus } from "../../domain/knowledge";
 import { TranslationKey } from "../i18n/pt-br";
 import { clearFormDraft } from "../lib/form-draft-storage";
+import {
+  KnowledgeNodeSelection,
+  buildTrashTreeRoots,
+} from "../lib/knowledge-tree";
 import {
   mapDisciplineErrorToKey,
   validateDisciplineName,
@@ -37,8 +43,12 @@ export interface RestoreFeedback {
 
 export interface DisciplinesState {
   readonly items: readonly DisciplineDto[];
+  readonly subjects: readonly SubjectDto[];
+  readonly disciplineNamesById: Readonly<Record<string, string>>;
   readonly filter: LifecycleStatus;
   readonly selectedId: string | null;
+  readonly selectedNode: KnowledgeNodeSelection | null;
+  readonly expandedIds: readonly string[];
   readonly isLoading: boolean;
   readonly isSubmitting: boolean;
   readonly loadError: TranslationKey | null;
@@ -51,6 +61,8 @@ export interface DisciplinesState {
   readonly loadDisciplines: (status?: LifecycleStatus) => Promise<void>;
   readonly setFilter: (filter: LifecycleStatus) => Promise<void>;
   readonly selectDiscipline: (id: string | null) => void;
+  readonly selectNode: (node: KnowledgeNodeSelection | null) => void;
+  readonly toggleExpanded: (id: string) => void;
   readonly createDiscipline: (rawName: string) => Promise<boolean>;
   readonly renameDiscipline: (
     disciplineId: string,
@@ -93,8 +105,56 @@ function isNameFieldError(key: TranslationKey): boolean {
   );
 }
 
+function pickSelectedNode(
+  filter: LifecycleStatus,
+  items: readonly DisciplineDto[],
+  subjects: readonly SubjectDto[],
+  disciplineNamesById: Readonly<Record<string, string>>,
+  currentSelectedNode: KnowledgeNodeSelection | null,
+  preferredDisciplineId?: string,
+): KnowledgeNodeSelection | null {
+  if (preferredDisciplineId !== undefined) {
+    if (items.some((item) => item.id === preferredDisciplineId)) {
+      return { kind: "discipline", id: preferredDisciplineId };
+    }
+  }
+
+  if (currentSelectedNode !== null) {
+    if (
+      currentSelectedNode.kind === "discipline" &&
+      items.some((item) => item.id === currentSelectedNode.id)
+    ) {
+      return currentSelectedNode;
+    }
+    if (
+      currentSelectedNode.kind === "subject" &&
+      subjects.some((item) => item.id === currentSelectedNode.id)
+    ) {
+      return currentSelectedNode;
+    }
+  }
+
+  if (filter === "trashed" && subjects.length > 0) {
+    const roots = buildTrashTreeRoots(items, subjects, disciplineNamesById);
+    const firstRoot = roots[0];
+    if (!firstRoot) {
+      return null;
+    }
+    return firstRoot.kind === "discipline"
+      ? { kind: "discipline", id: firstRoot.discipline.id }
+      : { kind: "subject", id: firstRoot.subject.id };
+  }
+
+  return items[0] ? { kind: "discipline", id: items[0].id } : null;
+}
+
+const emptySubjectUseCases: SubjectUseCases = {
+  list: async () => [],
+};
+
 export function createDisciplinesStore(
   useCases: DisciplineUseCases,
+  subjectUseCases: SubjectUseCases = emptySubjectUseCases,
 ): DisciplinesStore {
   let loadSeq = 0;
 
@@ -137,24 +197,52 @@ export function createDisciplinesStore(
         loadError: null,
       });
       try {
-        const items = await useCases.list({ status: targetFilter });
+        const [items, subjects] = await Promise.all([
+          useCases.list({ status: targetFilter }),
+          subjectUseCases.list({ status: targetFilter }),
+        ]);
         if (requestSeq !== loadSeq) {
           return;
         }
-        set((state) => ({
-          items,
-          filter: targetFilter,
-          selectedId: pickSelectedId(
+        const activeForNames =
+          targetFilter === "trashed" && subjects.length > 0
+            ? await useCases.list({ status: "active" })
+            : ([] as readonly DisciplineDto[]);
+        if (requestSeq !== loadSeq) {
+          return;
+        }
+        const disciplineNamesById: Record<string, string> = {};
+        for (const d of activeForNames) {
+          disciplineNamesById[d.id] = d.name;
+        }
+        for (const d of items) {
+          disciplineNamesById[d.id] = d.name;
+        }
+        set((state) => {
+          const nextNode = pickSelectedNode(
+            targetFilter,
             items,
-            options?.preferredSelectedId ?? state.selectedId,
-          ),
-          isLoading: false,
-          loadError: null,
-          bannerError:
-            state.bannerError === "errors.RELOAD_AFTER_MUTATION"
-              ? null
-              : state.bannerError,
-        }));
+            subjects,
+            disciplineNamesById,
+            state.selectedNode,
+            options?.preferredSelectedId,
+          );
+          return {
+            items,
+            subjects,
+            disciplineNamesById,
+            filter: targetFilter,
+            selectedNode: nextNode,
+            selectedId:
+              nextNode?.kind === "discipline" ? nextNode.id : null,
+            isLoading: false,
+            loadError: null,
+            bannerError:
+              state.bannerError === "errors.RELOAD_AFTER_MUTATION"
+                ? null
+                : state.bannerError,
+          };
+        });
       } catch (error) {
         if (requestSeq !== loadSeq) {
           return;
@@ -168,8 +256,12 @@ export function createDisciplinesStore(
 
     return {
       items: [],
+      subjects: [],
+      disciplineNamesById: {},
       filter: "active",
       selectedId: null,
+      selectedNode: null,
+      expandedIds: [],
       isLoading: false,
       isSubmitting: false,
       loadError: null,
@@ -186,8 +278,12 @@ export function createDisciplinesStore(
       async setFilter(filter) {
         set((state) => ({
           items: [],
+          subjects: [],
+          disciplineNamesById: {},
           filter,
           selectedId: null,
+          selectedNode: null,
+          expandedIds: [],
           fieldError: null,
           loadError: null,
           restoreFeedback:
@@ -197,7 +293,28 @@ export function createDisciplinesStore(
       },
 
       selectDiscipline(id) {
-        set({ selectedId: id });
+        set({
+          selectedId: id,
+          selectedNode: id !== null ? { kind: "discipline", id } : null,
+        });
+      },
+
+      selectNode(node) {
+        set({
+          selectedNode: node,
+          selectedId: node?.kind === "discipline" ? node.id : null,
+        });
+      },
+
+      toggleExpanded(id) {
+        set((state) => {
+          const exists = state.expandedIds.includes(id);
+          return {
+            expandedIds: exists
+              ? state.expandedIds.filter((item) => item !== id)
+              : [...state.expandedIds, id],
+          };
+        });
       },
 
       async createDiscipline(rawName) {

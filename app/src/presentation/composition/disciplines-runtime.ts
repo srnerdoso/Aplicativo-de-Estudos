@@ -1,6 +1,8 @@
 import {
   DisciplineUseCases,
+  SubjectUseCases,
   createDisciplineUseCases,
+  createSubjectUseCases,
 } from "../../application/knowledge";
 import {
   Clock,
@@ -11,9 +13,13 @@ import { LifecycleStatus, normalizeNodeName } from "../../domain/knowledge";
 import {
   DisciplineIpcClient,
   DisciplineRecord,
+  SubjectIpcClient,
+  SubjectRecord,
   TauriDisciplineRepository,
   TauriKnowledgeTransactionRunner,
+  TauriSubjectRepository,
   createTauriDisciplineIpcClient,
+  createTauriSubjectIpcClient,
 } from "../../infrastructure/knowledge";
 import {
   DisciplinesStore,
@@ -117,9 +123,76 @@ export function createAppDisciplineUseCases(): DisciplineUseCases {
 
 let defaultStore: DisciplinesStore | null = null;
 
+function createInMemorySubjectIpcClient(): SubjectIpcClient {
+  const records = new Map<string, SubjectRecord>();
+
+  return {
+    async listSubjects(status?: LifecycleStatus, disciplineId?: string) {
+      return Array.from(records.values())
+        .filter((record) => {
+          if (status !== undefined && record.status !== status) {
+            return false;
+          }
+          if (disciplineId !== undefined && record.disciplineId !== disciplineId) {
+            return false;
+          }
+          return true;
+        })
+        .map((record) => ({ ...record }));
+    },
+
+    async getSubjectById(id: string) {
+      const found = records.get(id);
+      return found ? { ...found } : null;
+    },
+
+    async findSubjectsByTrashBatch(batchId: string) {
+      return Array.from(records.values())
+        .filter((record) => record.trashBatchId === batchId)
+        .map((record) => ({ ...record }));
+    },
+
+    async existsActiveSubjectByNormalizedName(
+      disciplineId: string,
+      normalizedName: string,
+      excludeId?: string,
+    ) {
+      const target = normalizeNodeName(normalizedName);
+      for (const record of records.values()) {
+        if (record.status !== "active" || record.disciplineId !== disciplineId) {
+          continue;
+        }
+        if (excludeId && record.id === excludeId) {
+          continue;
+        }
+        if (normalizeNodeName(record.name) === target) {
+          return true;
+        }
+      }
+      return false;
+    },
+
+    async saveKnowledgeBatch() {
+      // No-op in read-only Wave 2A runtime
+    },
+  };
+}
+
+export function createAppSubjectUseCases(): SubjectUseCases {
+  const ipc = isTauriRuntime()
+    ? createTauriSubjectIpcClient()
+    : createInMemorySubjectIpcClient();
+
+  const subjectRepository = new TauriSubjectRepository(ipc);
+  return createSubjectUseCases({ subjectRepository });
+}
+
 export function getDisciplinesStore(): DisciplinesStore {
   if (defaultStore === null) {
-    defaultStore = createDisciplinesStore(createAppDisciplineUseCases());
+    defaultStore = createDisciplinesStore(
+      createAppDisciplineUseCases(),
+      createAppSubjectUseCases(),
+    );
   }
   return defaultStore;
 }

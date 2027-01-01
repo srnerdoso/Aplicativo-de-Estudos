@@ -25,6 +25,8 @@ import {
   TrashIcon,
 } from "./Icons";
 import { TrashDisciplineModal } from "./TrashDisciplineModal";
+import { KnowledgeTree } from "./KnowledgeTree";
+import { SubjectInspector } from "./SubjectInspector";
 import { Button } from "./ui/Button";
 import { ErrorBanner } from "./ui/ErrorBanner";
 import { StatusTag } from "./ui/StatusTag";
@@ -71,8 +73,12 @@ export function DisciplinesPage({
   clock = SYSTEM_CLOCK,
 }: DisciplinesPageProps) {
   const items = store((state) => state.items);
+  const subjects = store((state) => state.subjects);
+  const disciplineNamesById = store((state) => state.disciplineNamesById);
   const filter = store((state) => state.filter);
   const selectedId = store((state) => state.selectedId);
+  const selectedNode = store((state) => state.selectedNode);
+  const expandedIds = store((state) => state.expandedIds);
   const isLoading = store((state) => state.isLoading);
   const isSubmitting = store((state) => state.isSubmitting);
   const loadError = store((state) => state.loadError);
@@ -82,7 +88,8 @@ export function DisciplinesPage({
 
   const loadDisciplines = store((state) => state.loadDisciplines);
   const setFilter = store((state) => state.setFilter);
-  const selectDiscipline = store((state) => state.selectDiscipline);
+  const selectNode = store((state) => state.selectNode);
+  const toggleExpanded = store((state) => state.toggleExpanded);
   const createDiscipline = store((state) => state.createDiscipline);
   const renameDiscipline = store((state) => state.renameDiscipline);
   const trashDiscipline = store((state) => state.trashDiscipline);
@@ -103,7 +110,15 @@ export function DisciplinesPage({
   }, [loadDisciplines]);
 
   const selectedDiscipline =
-    items.find((item) => item.id === selectedId) ?? null;
+    selectedNode?.kind === "discipline"
+      ? (items.find((item) => item.id === selectedNode.id) ?? null)
+      : selectedNode === null
+        ? (items.find((item) => item.id === selectedId) ?? null)
+        : null;
+  const selectedSubject =
+    selectedNode?.kind === "subject"
+      ? (subjects.find((item) => item.id === selectedNode.id) ?? null)
+      : null;
   const selectedRetention =
     selectedDiscipline?.status === "trashed"
       ? calculateTrashRetention(selectedDiscipline.trashedAt, clock)
@@ -111,7 +126,7 @@ export function DisciplinesPage({
 
   const listViewState = resolveDisciplinesListViewState({
     isLoading,
-    itemCount: items.length,
+    itemCount: filter === "trashed" ? items.length + subjects.length : items.length,
     loadError,
   });
 
@@ -295,70 +310,35 @@ export function DisciplinesPage({
               </p>
             </div>
           ) : (
-            <ul className="list-none m-0 p-0 flex flex-col">
-              {items.map((item) => {
-                const isSelected = selectedDiscipline?.id === item.id;
-                const itemRetention =
-                  item.status === "trashed"
-                    ? calculateTrashRetention(item.trashedAt, clock)
-                    : null;
-                return (
-                  <li
-                    key={item.id}
-                    className="border-b border-border-hairline"
-                  >
-                    <button
-                      type="button"
-                      className={cn(
-                        "flex items-center justify-between gap-3 w-full px-4 py-[14px] border-0 border-l-[length:var(--bar-width)] border-l-transparent bg-transparent text-left cursor-pointer hover:bg-bg-primary",
-                        isSelected &&
-                          "bg-accent-structural-tint border-l-accent-structural",
-                      )}
-                      aria-pressed={isSelected}
-                      onClick={() => selectDiscipline(item.id)}
-                    >
-                      <span className="min-w-0 flex flex-col gap-[2px]">
-                        <span className="text-[15px] font-medium text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
-                          {item.name}
-                        </span>
-                        <span className="font-mono text-[11px] tabular-nums text-text-muted">
-                          {item.status === "trashed" ? (
-                            <>
-                              {`${t("disciplines.meta.trashedAt")}: ${formatTimestamp(item.trashedAt)}`}
-                              {itemRetention ? (
-                                <>
-                                  {" · "}
-                                  <span
-                                    className={cn(
-                                      itemRetention.status === "expired" &&
-                                        "text-danger",
-                                    )}
-                                  >
-                                    {formatTrashRetentionLabel(itemRetention)}
-                                  </span>
-                                </>
-                              ) : null}
-                            </>
-                          ) : (
-                            item.id.slice(0, 8)
-                          )}
-                        </span>
-                      </span>
-                      <StatusTag variant={item.status}>
-                        {item.status === "active"
-                          ? t("disciplines.status.active")
-                          : t("disciplines.status.trashed")}
-                      </StatusTag>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <KnowledgeTree
+              filter={filter}
+              disciplines={items}
+              subjects={subjects}
+              disciplineNamesById={disciplineNamesById}
+              selectedNode={selectedNode}
+              expandedIds={expandedIds}
+              clock={clock}
+              onSelectNode={selectNode}
+              onToggleExpanded={toggleExpanded}
+            />
           )}
         </div>
 
         <aside className="flex flex-col min-w-0 border-l-[length:var(--bar-width)] border-l-accent-structural bg-bg-elevated">
-          {selectedDiscipline ? (
+          {selectedSubject ? (
+            <SubjectInspector
+              subject={selectedSubject}
+              parentDisciplineName={
+                disciplineNamesById[selectedSubject.disciplineId] ?? null
+              }
+              isParentTrashed={items.some(
+                (d) =>
+                  d.id === selectedSubject.disciplineId &&
+                  d.status === "trashed",
+              )}
+              clock={clock}
+            />
+          ) : selectedDiscipline ? (
             <div className="px-[22px] py-6 flex flex-col gap-5 flex-1">
               <div>
                 <StatusTag variant={selectedDiscipline.status}>
