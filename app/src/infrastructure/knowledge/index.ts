@@ -20,5 +20,4 @@ export {
   fromSubjectRecord,
   toSubjectRecord,
 } from "./tauri-subject-repository";
-export { InMemorySubjectRepository } from "./in-memory-subject-repository";
 export { TauriKnowledgeTransactionRunner } from "./tauri-transaction-runner";
