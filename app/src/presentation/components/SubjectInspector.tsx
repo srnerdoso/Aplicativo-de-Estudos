@@ -35,6 +35,9 @@ function formatRetentionLabel(retention: TrashRetentionResult): string {
   if (retention.status === "expired") {
     return t("disciplines.retention.expired");
   }
+  if (retention.daysRemaining === 1) {
+    return t("disciplines.retention.oneDayRemaining");
+  }
   return t("disciplines.retention.daysRemaining", {
     count: retention.daysRemaining,
   });

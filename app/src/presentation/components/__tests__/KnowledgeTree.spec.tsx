@@ -262,6 +262,24 @@ describe("KnowledgeTree & SubjectInspector", () => {
           disciplineId: "d1",
           name: "Termodinâmica",
           status: "trashed",
+          trashedAt: "2026-12-02T12:00:00Z",
+          trashBatchId: "B1",
+        }}
+        parentDisciplineName="Física"
+        isParentTrashed={false}
+        clock={fixedClock}
+      />,
+    );
+
+    expect(screen.getByText(/1 dia restante/)).toBeInTheDocument();
+
+    rerender(
+      <SubjectInspector
+        subject={{
+          id: "12345678-aaaa-4bbb-8ccc-1234567890ab",
+          disciplineId: "d1",
+          name: "Termodinâmica",
+          status: "trashed",
           trashedAt: "2026-12-01T12:00:00Z",
           trashBatchId: "B1",
         }}
@@ -313,7 +331,7 @@ describe("KnowledgeTree & SubjectInspector", () => {
     const retryButton = await screen.findByRole("button", {
       name: /Tentar novamente/i,
     });
-    expect(screen.queryByText(/Nenhuma disciplina ativa/i)).toBeNull();
+    expect(screen.queryByText(/Nenhuma disciplina cadastrada/i)).toBeNull();
 
     await user.click(retryButton);
 
