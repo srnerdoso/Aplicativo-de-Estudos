@@ -20,6 +20,12 @@ import {
   restoreDiscipline,
 } from "./restore-discipline";
 import {
+  ListSubjectsDeps,
+  ListSubjectsInput,
+  listSubjects,
+} from "./list-subjects";
+import { SubjectDto } from "./subject-dto";
+import {
   TrashDisciplineDeps,
   TrashDisciplineInput,
   trashDiscipline,
@@ -53,6 +59,22 @@ export function createDisciplineUseCases(
   };
 }
 
+export type SubjectUseCasesDeps = ListSubjectsDeps;
+
+export interface SubjectUseCases {
+  readonly list: (
+    input?: ListSubjectsInput,
+  ) => Promise<readonly SubjectDto[]>;
+}
+
+export function createSubjectUseCases(
+  deps: SubjectUseCasesDeps,
+): SubjectUseCases {
+  return {
+    list: (input) => listSubjects(deps, input),
+  };
+}
+
 export { createDiscipline } from "./create-discipline";
 export type {
   CreateDisciplineDeps,
@@ -66,6 +88,10 @@ export type {
   ListDisciplinesDeps,
   ListDisciplinesInput,
 } from "./list-disciplines";
+export { listSubjects } from "./list-subjects";
+export type { ListSubjectsDeps, ListSubjectsInput } from "./list-subjects";
+export { toSubjectDto } from "./subject-dto";
+export type { SubjectDto } from "./subject-dto";
 export { renameDiscipline } from "./rename-discipline";
 export type {
   RenameDisciplineDeps,
